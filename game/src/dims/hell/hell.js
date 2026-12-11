@@ -107,49 +107,78 @@ window.Hell = (() => {
   }
   // deterministic hash (mirrors World.hash2)
   function hash2(x, y) {
-    let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+    // v36: salt the world seed (seed 0 = legacy ground).
+    let _ws = 0; try { _ws = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0; } catch (e) { _ws = 0; }
+    let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(_ws | 0, 974711)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     h ^= h >>> 16;
     return (h >>> 0) / 4294967296;
   }
-  // Hell biome by distance + noise-ish hash. Castle core reads as town so
+  // Smooth value-noise field for biome blobs (v29): the old per-tile
+  // hash2 picks sprayed single-tile confetti (white noise has no spatial
+  // coherence), which is why hell read as tiny speckled patches. A
+  // low-frequency fbm gives continent-scale regions instead.
+  function hhash(ix, iy) {
+    let _ws2 = 0; try { _ws2 = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0; } catch (e) { _ws2 = 0; }
+    let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(_ws2 | 0, 974711)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function hsmooth(t) { return t * t * (3 - 2 * t); }
+  function hvn(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const a = hhash(xi, yi), b = hhash(xi + 1, yi), c = hhash(xi, yi + 1), d = hhash(xi + 1, yi + 1);
+    const u = hsmooth(xf), v = hsmooth(yf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function hfbm(x, y) { return hvn(x, y) * 0.6 + hvn(x * 2.3 + 7, y * 2.3 + 3) * 0.28 + hvn(x * 5.1 + 13, y * 5.1 + 29) * 0.12; }
+  // Hell biome by distance + smooth noise blobs. Castle core reads as town so
   // settlement baking paves it clean. v26: eight wild biomes — the alien
   // set (fungal mushroom forests, gloom violet wastes, verdant teal flats)
   // now outweighs the red ones (blood is rare, lava thin), so hell reads as
-  // an alien world first and a furnace second.
+  // an alien world first and a furnace second. v29: smooth low-frequency
+  // blobs (features hundreds of tiles across) replace the old per-tile
+  // hash confetti — every wild reads as a vast region now.
   function hellBiomeFor(gx, gy) {
     try {
       const d = dist(gx, gy, CENTER.x, CENTER.y);
       if (d < CASTLE_RADIUS + 2) return "town";
-      const h = hash2(gx * 3 + 11, gy * 5 + 7);
-      const h2 = hash2(gx * 7 + 1, gy * 9 + 3);
-      const m = hash2(gx * 13 + 41, gy * 11 + 29);
-      const n = hash2(gx * 17 + 5, gy * 13 + 53);
+      // v29 blob fields: low frequency (vast regions), decorrelated offsets.
+      const a = hfbm(gx * 0.006 + 11, gy * 0.006 + 7);
+      const b = hfbm(gx * 0.006 + 41, gy * 0.006 + 29);
+      const c = hfbm(gx * 0.006 + 73, gy * 0.006 + 53);
+      const e = hfbm(gx * 0.006 + 97, gy * 0.006 + 5);
       if (d < 400) {
-        if (h < 0.32) return "hell_obsidian";
-        if (h < 0.58) return "hell_ash";
-        if (m < 0.40) return "hell_fungal";
-        if (n < 0.40) return "hell_verdant";
-        if (h < 0.92) return "hell_bone";
-        return "hell_blood";
+        if (c > 0.64) return "hell_blood";
+        if (b > 0.58) return "hell_fungal";
+        if (e > 0.58) return "hell_verdant";
+        if (a > 0.60) return "hell_obsidian";
+        if (a > 0.46) return "hell_ash";
+        if (a > 0.34) return "hell_bone";
+        return "hell_ash";
       }
       if (d < 1200) {
-        if (h2 > 0.78) return "hell_flesh";
-        if (m > 0.74) return "hell_fungal";
-        if (n > 0.76) return "hell_gloom";
-        if (h > 0.68) return "hell_bone";
-        if (h > 0.45) return "hell_ash";
-        if (h > 0.25) return "hell_verdant";
-        return "hell_obsidian";
+        if (c > 0.66) return "hell_blood";
+        if (e > 0.62) return "hell_flesh";
+        if (b > 0.56) return "hell_fungal";
+        if (hfbm(gx * 0.006 + 17, gy * 0.006 + 61) > 0.56) return "hell_gloom";
+        if (a > 0.58) return "hell_bone";
+        if (a > 0.44) return "hell_ash";
+        if (a > 0.30) return "hell_verdant";
+        if (a > 0.16) return "hell_obsidian";
+        return "hell_ash";
       }
-      if (h2 > 0.88) return "hell_blood";
-      if (m > 0.80) return "hell_fungal";
-      if (n > 0.82) return "hell_gloom";
-      if (h > 0.70) return "hell_bone";
-      if (h > 0.45) return "hell_ash";
-      if (h > 0.25) return "hell_verdant";
-      if (h > 0.10) return "hell_obsidian";
-      return "hell_flesh";
+      if (c > 0.64) return "hell_blood";
+      if (e > 0.60) return "hell_flesh";
+      if (b > 0.54) return "hell_fungal";
+      if (hfbm(gx * 0.006 + 17, gy * 0.006 + 61) > 0.54) return "hell_gloom";
+      if (a > 0.58) return "hell_bone";
+      if (a > 0.44) return "hell_ash";
+      if (a > 0.30) return "hell_verdant";
+      if (a > 0.18) return "hell_obsidian";
+      return "hell_ash";
     } catch (e) { return "hell_ash"; }
   }
   // Map surface settlement types to demon equivalents inside hell ground.
@@ -166,9 +195,14 @@ window.Hell = (() => {
   // townstone heart. Returns tile id or null when outside any tower.
   function towerTile(gx, gy) {
     try {
+      // surf/hell only — heaven keeps no towers (its ground bakes clean and
+      // it runs its own hearth-gate travel; a surf disc there would slice
+      // angel buildings and strand a dead red portal).
+      const cd = curDim();
+      if (cd !== "surf" && cd !== "hell") return null;
       const T = window.CFG && window.CFG.T;
       if (!T) return null;
-      const all = curDim() === "hell" ? HELL_TOWERS : SURFACE_TOWERS;
+      const all = cd === "hell" ? HELL_TOWERS : SURFACE_TOWERS;
       for (const tw of all) {
         const d = dist(gx, gy, tw.x, tw.y);
         if (d > TOWER_RADIUS) continue;
@@ -291,6 +325,84 @@ window.Hell = (() => {
       return Object.keys(p.hellEarned || {}).length;
     } catch (e) { return 0; }
   }
+  // ---- SIN FRAGMENTS (hell delves pay these instead of hell fragments) ----
+  // Distinct per-delve ledger mirroring the hell-fragment shape exactly:
+  // p.sinFragments (bid -> 1), p.sinEarned, p.sinClaimTs, p.sinFragmentsRemote.
+  // Surface and hell delves share coordinate-based baseIds across dims, so
+  // the two ledgers stay separate — the same baseId can pay once as hell
+  // (surface side) and once as sin (hell side).
+  function sinFragmentCount(p) {
+    try {
+      p = p || player();
+      if (!p) return 0;
+      if (p.sinFragments && typeof p.sinFragments === "object") return Object.keys(p.sinFragments).length;
+      // legacy: count items
+      let n = 0;
+      try { const inv = Array.isArray(p.inventory) ? p.inventory : (Array.isArray(p.pack) ? p.pack : []); for (const s of inv) if (s && s.id === "sin_fragment") n += (s.n | 0); } catch (e) {}
+      return n;
+    } catch (e) { return 0; }
+  }
+  function ensureSinEarned(p) {
+    try {
+      if (!p || typeof p !== "object") return;
+      if (!p.sinEarned || typeof p.sinEarned !== "object" || Array.isArray(p.sinEarned)) {
+        p.sinEarned = {};
+        try { for (const k of Object.keys(p.sinFragments || {})) if (k && k.indexOf("gift_") !== 0) p.sinEarned[k] = 1; } catch (e) {}
+      }
+      if (!p.sinClaimTs || typeof p.sinClaimTs !== "object" || Array.isArray(p.sinClaimTs)) p.sinClaimTs = {};
+      if (!p.sinFragments || typeof p.sinFragments !== "object" || Array.isArray(p.sinFragments)) p.sinFragments = {};
+      if (!p.sinFragmentsRemote || typeof p.sinFragmentsRemote !== "object" || Array.isArray(p.sinFragmentsRemote)) p.sinFragmentsRemote = {};
+    } catch (e) {}
+  }
+  function sinEarnedCount(p) {
+    try {
+      p = p || player();
+      if (!p) return 0;
+      ensureSinEarned(p);
+      return Object.keys(p.sinEarned || {}).length;
+    } catch (e) { return 0; }
+  }
+  function ownsSinFragmentBid(p, bid) {
+    try {
+      if (typeof p === "string" && bid == null) { bid = p; p = player(); }
+      p = p || player();
+      if (!p || !bid) return false;
+      bid = String(bid).replace(/_L\d+$/, "").slice(0, 64);
+      return !!(p.sinFragments && p.sinFragments[bid]);
+    } catch (e) { return false; }
+  }
+  function sinClaimTsFor(p, bid) {
+    try {
+      if (typeof p === "string" && bid == null) { bid = p; p = player(); }
+      p = p || player();
+      if (!p || !bid) return 0;
+      bid = String(bid).replace(/_L\d+$/, "").slice(0, 64);
+      const t = +((p.sinClaimTs || {})[bid] || 0);
+      return (isFinite(t) && t > 0) ? t : 0;
+    } catch (e) { return 0; }
+  }
+  function revokeSinFragmentClaim(bid, name) {
+    try {
+      const p = player();
+      if (!p) return false;
+      bid = String(bid || "").replace(/_L\d+$/, "").slice(0, 64);
+      if (!bid) return false;
+      ensureProg(p); ensureSinEarned(p);
+      if (!p.sinFragments || !p.sinFragments[bid]) return false;
+      delete p.sinFragments[bid];
+      try { delete p.sinEarned[bid]; } catch (e) {}
+      try { delete p.sinClaimTs[bid]; } catch (e2) {}
+      try { if (window.Items && window.Items.removeItem) window.Items.removeItem(p, "sin_fragment", 1); } catch (e) {}
+      if (!p.sinFragmentsRemote || typeof p.sinFragmentsRemote !== "object") p.sinFragmentsRemote = {};
+      p.sinFragmentsRemote[bid] = { by: String(name || "A fellow traveler").slice(0, 16), at: Date.now() };
+      try {
+        if (window.UI && window.UI.toast) window.UI.toast(`😈 This hell delve's sin shard was already taken${name ? " — first taken by " + String(name).slice(0, 16) : ""} — yours fades back into the dark.`, 5000);
+        if (window.UI && window.UI.updateHUD) window.UI.updateHUD();
+        if (window.Game && window.Game.saveGame) window.Game.saveGame(true);
+      } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
   function ownsFragmentBid(p, bid) {
     try {
       if (typeof p === "string" && bid == null) { bid = p; p = player(); }
@@ -348,18 +460,24 @@ window.Hell = (() => {
   }
   // Claim a delve's distinct shard: call when the hero steps through
   // the final floor's portal to the surface (no boss kill needed).
-  // Hell delves never pay; each delve pays once in its lifetime.
+  // Hell delves pay SIN fragments, mirage castles pay MYTHRIL GEAR (no
+  // shard at all — see claimMirageGear), surface delves pay HELL fragments.
+  // Each delve pays once in its lifetime.
   function claimDelveFragment(baseId) {
     try {
       const p = player();
       if (!p) return null;
       if (!baseId || typeof baseId !== "string") return null;
-      // hell delves never pay fragments (they pay hell loot instead).
-      // NOTE: dimension decides, not the disc — delves share coordinates
-      // across dims, so a surface delve near spawn sits inside the hell
-      // disc without being a hell delve.
-      try { if (isHellDelveRun(baseId)) return { dup: true, hell: true, count: fragmentCount(p) }; } catch (e) {}
-      if (String(baseId).indexOf("hell_god") >= 0) return { dup: true, hell: true, count: fragmentCount(p) };
+      // mirage castles pay mythril steel, never shards (dimension decides
+      // the rest, not the disc — delves share coordinates across dims, so
+      // a surface delve near spawn sits inside the hell disc without being
+      // a hell delve).
+      try { if (isMirageRun(baseId)) return claimMirageGear(baseId); } catch (e) {}
+      // hell delves pay sin fragments instead (dimension decides, not the
+      // disc — delves share coordinates across dims, so a surface delve near
+      // spawn sits inside the hell disc without being a hell delve).
+      try { if (isHellDelveRun(baseId)) return claimSinDelveFragment(baseId); } catch (e) {}
+      if (String(baseId).indexOf("hell_god") >= 0) return claimSinDelveFragment(baseId);
       ensureProg(p);
       if (!p.hellFragments || typeof p.hellFragments !== "object") p.hellFragments = {};
       const bid = String(baseId).replace(/_L\d+$/, "");
@@ -394,6 +512,52 @@ window.Hell = (() => {
       return { dup: false, count: c };
     } catch (e) { return null; }
   }
+  // Mirage castles (`_M` delves, single-floor desert shimmers) pay NO
+  // shard at all — the bottom portal folds the castle's shimmer into steel
+  // instead: one random mythril-grade equipment piece per castle. Gear is
+  // loot, not a unique shard, so each hero earns their own roll (local
+  // ledger, nothing broadcasts, no first-claimer race). Delves that already
+  // paid a Hell Fragment (pre-mythril saves) stay paid — one payout per
+  // delve lifetime, whichever it was.
+  function isMirageRun(baseId) {
+    try { return /_M$/.test(String(baseId || "").replace(/_L\d+$/, "")); } catch (e) { return false; }
+  }
+  const MIRAGE_FALLBACK_POOL = ["mythril_sword", "mythril_dagger", "mythril_whip", "mythril_axe", "mythril_hammer", "mythril_spear", "mythril_plate", "mythril_shield"];
+  // The mythril band: exactly the floor-3 surface-gated finished gear
+  // (ammo/consumables excluded — equipment only).
+  function miragePool() {
+    try {
+      const It = window.Items;
+      if (It && Array.isArray(It.SURF_FLOOR3_GEAR) && It.ITEMS) {
+        const pool = It.SURF_FLOOR3_GEAR.filter((id) => { try { const it = It.ITEMS[id]; return !!(it && it.type === "equipment"); } catch (e) { return false; } });
+        if (pool.length) return pool;
+      }
+    } catch (e) {}
+    return MIRAGE_FALLBACK_POOL.slice();
+  }
+  function claimMirageGear(baseId) {
+    try {
+      const p = player();
+      if (!p) return null;
+      if (!baseId || typeof baseId !== "string") return null;
+      ensureProg(p);
+      if (!p.mirageGear || typeof p.mirageGear !== "object" || Array.isArray(p.mirageGear)) p.mirageGear = {};
+      const bid = String(baseId).replace(/_L\d+$/, "");
+      if (p.hellFragments && p.hellFragments[bid]) return { dup: true, mirage: true, count: Object.keys(p.mirageGear).length };
+      if (p.mirageGear[bid]) return { dup: true, mirage: true, count: Object.keys(p.mirageGear).length };
+      const pool = miragePool();
+      const id = pool[(Math.random() * pool.length) | 0] || "mythril_sword";
+      p.mirageGear[bid] = id;
+      try { if (window.Items && window.Items.addItem) window.Items.addItem(p, id, 1); } catch (e) {}
+      let nm = id;
+      try { const it = window.Items && window.Items.ITEMS && window.Items.ITEMS[id]; if (it && it.name) nm = it.name; } catch (e) {}
+      try {
+        if (window.UI && window.UI.toast) window.UI.toast(`🎁 The castle's shimmer folds into steel: +${nm} (no shard here — mirage castles pay mythril, not Hell Fragments).`, 6000);
+        if (window.Game && window.Game.saveGame) window.Game.saveGame(true);
+      } catch (e) {}
+      return { dup: false, mirage: true, itemId: id, count: Object.keys(p.mirageGear).length };
+    } catch (e) { return null; }
+  }
   // Remote claim record: a fellow traveler took a delve's shard first.
   // Their delve is spent for us too — our later portal trip pays nothing
   // (but our own earned shards are never touched). Persists on the save.
@@ -408,6 +572,60 @@ window.Hell = (() => {
       if (!p.hellFragmentsRemote || typeof p.hellFragmentsRemote !== "object") p.hellFragmentsRemote = {};
       if (p.hellFragmentsRemote[bid]) return false;
       p.hellFragmentsRemote[bid] = { by: String(name || "A fellow traveler").slice(0, 16), at: Date.now() };
+      try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
+  // Claim a HELL delve's distinct sin shard (see claimDelveFragment routing).
+  function claimSinDelveFragment(baseId) {
+    try {
+      const p = player();
+      if (!p) return null;
+      if (!baseId || typeof baseId !== "string") return null;
+      ensureProg(p); ensureSinEarned(p);
+      if (!p.sinFragments || typeof p.sinFragments !== "object") p.sinFragments = {};
+      const bid = String(baseId).replace(/_L\d+$/, "");
+      if (p.sinFragments[bid]) return { dup: true, sin: true, count: sinFragmentCount(p) };
+      // multiplayer first-claimer wins: a fellow traveler already took
+      // this hell delve's sin shard — this portal pays nothing.
+      try {
+        if (p.sinFragmentsRemote && p.sinFragmentsRemote[bid]) {
+          const by = p.sinFragmentsRemote[bid].by;
+          try { if (window.UI && window.UI.toast) window.UI.toast(`😈 This hell delve's sin shard is already claimed${by ? " — first taken by " + by : ""}.`, 3500); } catch (eT) {}
+          return { dup: true, remote: true, sin: true, count: sinFragmentCount(p) };
+        }
+      } catch (eR) {}
+      p.sinFragments[bid] = 1;
+      try { p.sinEarned[bid] = 1; p.sinClaimTs[bid] = Date.now(); } catch (eE) {}
+      try {
+        if (window.Items && window.Items.addItem) window.Items.addItem(p, "sin_fragment", 1);
+      } catch (e) {}
+      const c = sinFragmentCount(p);
+      try {
+        if (window.UI && window.UI.toast) {
+          window.UI.toast(`😈 Sin Fragment claimed (${c} distinct hell ${c === 1 ? "delve" : "delves"}).`, 4500);
+        }
+        if (window.Game && window.Game.saveGame) window.Game.saveGame(true);
+      } catch (e) {}
+      // multiplayer: first player through takes the hell delve — tell fellow
+      // travelers so their later portal trips pay nothing for this delve.
+      try { if (window.MP && window.MP.notifyFragmentClaimed) window.MP.notifyFragmentClaimed(bid, "sin"); } catch (eN) {}
+      return { dup: false, sin: true, count: c };
+    } catch (e) { return null; }
+  }
+  // Remote sin-claim record: a fellow traveler took a hell delve's sin
+  // shard first. Spent for us too — our later portal trip pays nothing.
+  function noteRemoteSinFragmentClaim(bid, name) {
+    try {
+      const p = player();
+      if (!p) return false;
+      bid = String(bid || "").replace(/_L\d+$/, "").slice(0, 64);
+      if (!bid) return false;
+      ensureProg(p); ensureSinEarned(p);
+      if (p.sinFragments && p.sinFragments[bid]) return false;
+      if (!p.sinFragmentsRemote || typeof p.sinFragmentsRemote !== "object") p.sinFragmentsRemote = {};
+      if (p.sinFragmentsRemote[bid]) return false;
+      p.sinFragmentsRemote[bid] = { by: String(name || "A fellow traveler").slice(0, 16), at: Date.now() };
       try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
       return true;
     } catch (e) { return false; }
@@ -479,6 +697,77 @@ window.Hell = (() => {
           const who = name ? " from " + String(name).slice(0, 16) : "";
           if (c >= 12) window.UI.toast(`🩸 Hell Fragments ${c}/12${who} — the set is complete! Join them (🎒 Inventory) into a Hell Sphere.`, 6000);
           else window.UI.toast(`🩸 Hell Fragment claimed (${c}/12 distinct)${who}.`, 4500);
+        }
+        if (window.UI && window.UI.updateHUD) window.UI.updateHUD();
+        if (window.Game && window.Game.saveGame) window.Game.saveGame(true);
+      } catch (e) {}
+      return added;
+    } catch (e) { return 0; }
+  }
+  // Take up to n owned SIN shard-claims off this hero to hand to a fellow
+  // traveler (multiplayer giving). Mirrors takeFragmentBids for the sin ledger.
+  function takeSinFragmentBids(n) {
+    try {
+      const p = player();
+      if (!p) return [];
+      ensureProg(p); ensureSinEarned(p);
+      n = Math.max(1, Math.min(99, n | 0 || 1));
+      if (!p.sinFragments || typeof p.sinFragments !== "object") return [];
+      const keys = Object.keys(p.sinFragments).slice(0, n);
+      for (const k of keys) { try { delete p.sinFragments[k]; } catch (e) {} }
+      try { for (const k of keys) { try { delete p.sinEarned[k]; } catch (e2) {} try { delete p.sinClaimTs[k]; } catch (e3) {} } } catch (eE) {}
+      try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
+      return keys;
+    } catch (e) { return []; }
+  }
+  // Receive SIN shard-claims handed over by a fellow traveler. Mirrors
+  // receiveFragmentBids: spent-markers clear, already-owned doubles and any
+  // remainder beyond the handed keys land as gift_ marks so the item stack
+  // and the distinct count never drift apart.
+  function receiveSinFragmentBids(bids, n, name) {
+    try {
+      const p = player();
+      if (!p) return 0;
+      ensureProg(p); ensureSinEarned(p);
+      n = Math.max(1, Math.min(99, n | 0 || 1));
+      if (!p.sinFragments || typeof p.sinFragments !== "object") p.sinFragments = {};
+      if (!p.sinFragmentsRemote || typeof p.sinFragmentsRemote !== "object") p.sinFragmentsRemote = {};
+      let added = 0;
+      const clean = (s) => {
+        try {
+          if (s && typeof s === "object" && s.b != null) return String(s.b || "").replace(/_L\d+$/, "").slice(0, 64);
+        } catch (e) {}
+        return String(s || "").replace(/_L\d+$/, "").slice(0, 64);
+      };
+      const giftKey = () => ("gift_" + Date.now().toString(36) + "_" + ((Math.random() * 0xffffff) | 0).toString(36) + "_" + (added + Object.keys(p.sinFragments).length)).slice(0, 64);
+      try {
+        const list = Array.isArray(bids) ? bids : [];
+        for (const raw of list.slice(0, n)) {
+          if (added >= n) break;
+          const bid = clean(raw);
+          if (!bid) continue;
+          if (p.sinFragments[bid]) {
+            let g = giftKey();
+            while (p.sinFragments[g]) g = giftKey() + ((Math.random() * 0xff) | 0).toString(36);
+            p.sinFragments[g] = 1;
+          } else {
+            try { delete p.sinFragmentsRemote[bid]; } catch (e) {}
+            p.sinFragments[bid] = 1;
+          }
+          added++;
+        }
+        while (added < n) {
+          let g = giftKey();
+          while (p.sinFragments[g]) g = giftKey() + ((Math.random() * 0xff) | 0).toString(36);
+          p.sinFragments[g] = 1;
+          added++;
+        }
+      } catch (e) {}
+      const c = sinFragmentCount(p);
+      try {
+        if (window.UI && window.UI.toast) {
+          const who = name ? " from " + String(name).slice(0, 16) : "";
+          window.UI.toast(`😈 Sin Fragment claimed (${c} distinct)${who}.`, 4500);
         }
         if (window.UI && window.UI.updateHUD) window.UI.updateHUD();
         if (window.Game && window.Game.saveGame) window.Game.saveGame(true);
@@ -730,6 +1019,8 @@ window.Hell = (() => {
       // dim-namespaced, so nothing writes into the wrong world).
       try { if (window.World && window.World.setDim) window.World.setDim(destDim); } catch (e) {}
       try { p.dim = destDim; } catch (e) {}
+      // Veil up: the new ground streams in behind it, never over the old.
+      try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(destDim === "hell" ? "🔥 Descending into Hell…" : "✨ Returning to the surface…"); } catch (e) {}
       try {
         if (p.posByDim && p.posByDim[destDim]) p.posByDim[destDim] = { x: dx, y: dy };
         else { p.posByDim = p.posByDim || {}; p.posByDim[destDim] = { x: dx, y: dy }; }
@@ -753,6 +1044,7 @@ window.Hell = (() => {
           if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround();
           else if (window.Game.G) window.Game.G._groundVer = (window.Game.G._groundVer || 0) + 1;
         } catch (e2) {}
+        try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(null); } catch (e3) {}
         try { if (isSurface) window.UI.toast(`🔥 The sphere flares — HELL. (${Math.round(Math.hypot(dx - CENTER.x, dy - CENTER.y))} from the dark castle)`, 4500); else window.UI.toast(`✨ Daylight again.`, 3500); } catch (e) {}
         try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
         try { if (window.UI && window.UI.drawMinimap) window.UI.drawMinimap(); } catch (e) {}
@@ -792,6 +1084,7 @@ window.Hell = (() => {
       try { if (window.World && window.World.setDim) window.World.setDim("surf"); } catch (e) {}
       try { p.dim = "surf"; } catch (e) {}
       try { p.posByDim.surf = { x: dx, y: dy }; } catch (e) {}
+      try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil("🗼 The tower road delivers you…"); } catch (e) {}
       try {
         p.x = dx; p.y = dy;
         p.targetId = null; p.targetRef = null; p.hostileUntil = 0;
@@ -804,6 +1097,7 @@ window.Hell = (() => {
           if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround();
           else if (window.Game.G) window.Game.G._groundVer = (window.Game.G._groundVer || 0) + 1;
         } catch (e2) {}
+        try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(null); } catch (e3) {}
         try { window.UI.toast(`🗼 The tower road delivers you — Hell Tower ${tw.x | 0},${tw.y | 0}, daylight side. E on its heart returns.`, 5000); } catch (e) {}
         try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
         try { if (window.UI && window.UI.drawMinimap) window.UI.drawMinimap(); } catch (e) {}
@@ -859,8 +1153,11 @@ window.Hell = (() => {
     towerPin, towersUnlocked, unlockAllTowers,
     isHellGround, isCastleGround, hellBiomeFor, demonTypeFor, towerTile, towerAt, castleTile,
     hasSphere, fragmentCount, canJoinSphere, joinSphere, onDungeonBossKilled, claimDelveFragment, noteRemoteFragmentClaim,
+    isMirageRun, claimMirageGear,
     earnedFragmentCount, ownsFragmentBid, claimTsFor, revokeFragmentClaim,
     takeFragmentBids, receiveFragmentBids,
+    sinFragmentCount, sinEarnedCount, ownsSinFragmentBid, sinClaimTsFor, revokeSinFragmentClaim,
+    claimSinDelveFragment, noteRemoteSinFragmentClaim, takeSinFragmentBids, receiveSinFragmentBids,
     isHellGroundOfDungeon, isHellDelveRun, isHellDungeonActive, isHellOverworld, isHellResident,
     useTower, portalToSurfaceTower, maybeSuccubusAmbush,
   };

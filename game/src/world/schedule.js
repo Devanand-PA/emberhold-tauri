@@ -20,14 +20,14 @@ window.Schedule = (() => {
     runesmith: ["great_forge", "forge_works", "rune_chapel", "forge", "runestone_hut"],
     innkeeper: ["inn", "mead_hall", "tea_house", "caravanserai", "tavern_hall"],
     merchant: ["shop", "market", "warehouse", "storehouse", "souk_stall", "grand_bazaar", "turquoise_shop", "fish_market", "counting_house", "black_market", "arcane_shop", "library", "bookstore"],
-    guard: ["barracks", "guildhall", "great_hall", "castle_keep", "grand_castle", "city_watch", "village_keep", "town_keep", "city_citadel", "tide_keep", "sakura_castle", "sun_keep", "gilt_keep", "harbor_keep"],
+    guard: ["barracks", "guildhall", "great_hall", "castle_keep", "grand_castle", "city_watch", "village_keep", "town_keep", "city_citadel", "tide_keep", "sakura_castle", "sun_keep", "gilt_keep", "harbor_keep", "steppe_keep", "mesa_keep", "palace", "courthouse", "ice_hall"],
     samurai: ["dojo", "barracks", "castle_keep", "grand_castle", "sakura_castle"],
-    warrior: ["barracks", "guildhall", "dojo", "castle_keep", "grand_castle", "village_keep", "town_keep", "city_citadel", "tide_keep", "sun_keep", "gilt_keep", "harbor_keep"],
-    knight: ["barracks", "castle_keep", "grand_castle", "guildhall", "city_watch", "town_keep", "city_citadel", "tide_keep", "harbor_keep"],
-    marshal: ["castle_keep", "grand_castle", "barracks", "city_watch", "city_citadel", "sakura_castle", "tide_keep", "sun_keep", "gilt_keep", "harbor_keep"],
-    monarch: ["palace", "castle_keep", "grand_castle"],
+    warrior: ["barracks", "guildhall", "dojo", "castle_keep", "grand_castle", "village_keep", "town_keep", "city_citadel", "tide_keep", "sakura_castle", "sun_keep", "gilt_keep", "harbor_keep", "steppe_keep", "mesa_keep", "great_hall", "palace", "courthouse", "ice_hall"],
+    knight: ["barracks", "castle_keep", "grand_castle", "guildhall", "city_watch", "town_keep", "city_citadel", "tide_keep", "harbor_keep", "village_keep", "sakura_castle", "sun_keep", "gilt_keep", "steppe_keep", "mesa_keep", "palace", "courthouse", "ice_hall", "great_hall"],
+    marshal: ["castle_keep", "grand_castle", "barracks", "city_watch", "city_citadel", "sakura_castle", "tide_keep", "sun_keep", "gilt_keep", "harbor_keep", "steppe_keep", "mesa_keep", "village_keep", "town_keep", "palace", "courthouse", "ice_hall", "great_hall"],
+    monarch: ["palace", "castle_keep", "grand_castle", "village_keep", "town_keep", "city_citadel", "tide_keep", "sakura_castle", "sun_keep", "gilt_keep", "harbor_keep", "steppe_keep", "mesa_keep", "great_hall", "ice_hall", "courthouse"],
     noble: ["manor", "noble_villa", "palace", "merchant_villa"],
-    chancellor: ["chancery", "palace", "castle_keep", "grand_castle", "guildhall"],
+    chancellor: ["chancery", "palace", "castle_keep", "grand_castle", "guildhall", "courthouse", "city_citadel", "town_keep"],
     highpriest: ["cathedral", "high_temple", "sun_temple", "church", "chapel", "tide_temple", "shrine"],
     guildmaster: ["guildhall", "grand_bazaar", "counting_house", "market"],
     magistrate: ["chancery", "guildhall", "city_watch", "courthouse"],
@@ -56,7 +56,7 @@ window.Schedule = (() => {
     if (classKey === "great_hall") return 3;
     if (classKey === "castle_keep") return 6;
     if (classKey === "village_keep" || classKey === "town_keep") return 3;
-    if (classKey === "city_citadel" || classKey === "tide_keep" || classKey === "sakura_castle" || classKey === "sun_keep" || classKey === "gilt_keep" || classKey === "harbor_keep") return 4;
+    if (classKey === "city_citadel" || classKey === "tide_keep" || classKey === "sakura_castle" || classKey === "sun_keep" || classKey === "gilt_keep" || classKey === "harbor_keep" || classKey === "steppe_keep" || classKey === "mesa_keep" || classKey === "ice_hall" || classKey === "courthouse") return 4;
     if (classKey === "palace") return 4;
     if (classKey === "grand_castle") return 8;
     if (classKey === "market" || classKey === "black_market") return 3;

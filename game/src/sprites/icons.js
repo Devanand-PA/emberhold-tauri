@@ -216,7 +216,6 @@ window.Icons = (() => {
       case "unicorn_hair": { const o = cv(24, 24), g = o.getContext("2d"); for (let i = 0; i < 4; i++) px(g, 6 + i * 3, 5 + ((i % 2) * 2), 2, 14, "#f2f2ff"); px(g, 5, 5, 14, 2, "#ffd93d"); return o; }
       case "dragon_bone": { const o = cv(24, 24), g = o.getContext("2d"); px(g, 5, 10, 14, 3, "#e8dcbc"); px(g, 5, 8, 3, 7, "#e8dcbc"); px(g, 16, 8, 3, 7, "#e8dcbc"); px(g, 6, 9, 1, 1, "#fff"); px(g, 17, 9, 1, 1, "#fff"); return o; }
       case "dragon_horn": { const o = cv(24, 24), g = o.getContext("2d"); px(g, 8, 5, 8, 3, "#ffb02e"); px(g, 9, 8, 6, 4, "#e8dcbc"); px(g, 10, 12, 4, 7, "#d9cfae"); px(g, 10, 12, 1, 7, "#fff"); return o; }
-      case "dawnstone_shard": return gemIcon("#ffd93d");
       case "wolf_hide": { const o = cv(24, 24), g = o.getContext("2d"); px(g, 5, 7, 14, 11, "#9c8a6a"); px(g, 5, 7, 14, 2, "#c9b98a"); px(g, 8, 10, 8, 5, "#7a6a4e"); px(g, 5, 16, 3, 3, "#9c8a6a"); px(g, 16, 16, 3, 3, "#9c8a6a"); return o; }
       case "herb": return herbIcon("#4a9a4a");
       case "sage_herb": return herbIcon("#5a8a6a");
@@ -274,7 +273,11 @@ window.Icons = (() => {
       if (/heavenly/i.test(id)) { px(g, 4, 10, 2, 4, "#fff7ae"); px(g, 18, 10, 2, 4, "#fff7ae"); }
       return o;
     }
-    if (/fragment/i.test(id)) { px(g, 9, 4, 6, 16, "#c22e1f"); px(g, 9, 4, 6, 2, "#ff9d2e"); R(g, 11, 8, "#ffd93d"); return o; }
+    if (/fragment/i.test(id)) {
+      const sin = /sin/i.test(id);
+      px(g, 9, 4, 6, 16, sin ? "#6a2ae0" : "#c22e1f"); px(g, 9, 4, 6, 2, sin ? "#c9a7ff" : "#ff9d2e"); R(g, 11, 8, sin ? "#e0ccff" : "#ffd93d");
+      return o;
+    }
     if (/holy_water/i.test(id)) return flaskIcon("#7fd6ff", "#c9a227", "#fff");
     // mysterious package: sealed parcel
     px(g, 5, 9, 14, 10, "#8a5a33"); px(g, 5, 9, 14, 1, "#b08355");

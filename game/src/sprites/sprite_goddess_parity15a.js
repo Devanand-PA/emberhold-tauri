@@ -2,7 +2,7 @@
  * Loaded AFTER sprite_celestial_parity.js. Rebuilds vs Goddess of Dawn v2:
  * aura+shadow+sparkles, layered garb/wings, ~100 rects, goddess face
  * (skin base+lite/dk+blush+lash/iris/pupil/glint+brow+mouth).
- * Kinds: sunbloom_tender, wyvern_fledgling, wreck_eel, vitrifier, kitsune_ninetails.
+ * Kinds: sunbloom_tender, wreck_eel, vitrifier, kitsune_ninetails.
  */
 (function(){
 "use strict";
@@ -13,7 +13,7 @@ function shade(hex,amt){
   r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
   return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
 }
-function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
 const D = {};
 function aura(g,hb,c1,c2){
   g.fillStyle=c1; g.beginPath(); g.ellipse(16,22+hb,13,15,0,0,7); g.fill();
@@ -100,56 +100,6 @@ D.sunbloom_tender = (g,tint,ph)=>{
   px(g,14+A.hx,2+hb,4,1,goldL); px(g,15+A.hx,3+hb,2,1,"#5a3a1a");
 };
 
-/* ============ 2. WYVERN FLEDGLING — downy baby wyvern (goddess bar) ============ */
-D.wyvern_fledgling = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const body=tint||"#5a9a4d", dk=shade(body,-40), lite=shade(body,35), pale="#f2ede2";
-  const belly="#e8d9b8", eye="#2a6a2a";
-  aura(g,hb,"rgba(140,220,140,0.20)","rgba(255,240,200,0.12)");
-  sparks(g,["#fff",lite]);
-  const flap=P.atk?2:(P.moving?(P.f%2):(P.idle?1:0));
-  // wings: downy baby wings, 3 feather layers each side
-  px(g,2-flap,14+hb,8,5,pale); px(g,2-flap,14+hb,8,1,"#fff"); px(g,3-flap,18+hb,5,2,body);
-  px(g,1-flap,19+hb,7,4,pale); px(g,2-flap,21+hb,3,2,body);
-  px(g,22+flap,14+hb,8,5,pale); px(g,22+flap,14+hb,8,1,"#fff"); px(g,24+flap,18+hb,5,2,body);
-  px(g,24+flap,19+hb,7,4,pale); px(g,27+flap,21+hb,3,2,body);
-  // tail nub + spade
-  const sw2=(P.moving?(P.f%2?1:-1):0);
-  px(g,4+sw2,27,6,4,body); px(g,4+sw2,27,6,1,lite); px(g,3+sw2,29,3,3,dk);
-  // legs: stubby + claws
-  px(g,11+A.lx,29+A.ld,3,6,body); px(g,18+A.rx,29+A.rd,3,6,body);
-  px(g,11+A.lx,29+A.ld,1,6,lite); px(g,21+A.rx,29+A.rd,1,6,dk);
-  px(g,10+A.lx,34+A.ld,5,2,dk); px(g,17+A.rx,34+A.rd,5,2,dk);
-  px(g,10+A.lx,34+A.ld,1,1,"#fff");
-  // chubby body: base + belly + back ridge knobs
-  px(g,10,22,12,9,body); px(g,10,22,12,2,lite); px(g,10,29,12,2,dk);
-  px(g,10,22,2,9,dk); px(g,20,22,2,9,dk);
-  px(g,12,25,8,5,belly); px(g,12,25,8,1,"#fff"); px(g,13,27,2,2,shade(belly,-25));
-  px(g,14,22,1,2,dk); px(g,17,22,1,2,dk);
-  // arms: tiny wing-arms
-  px(g,6+A.lax,22+A.la,4,4,body); px(g,22+A.rax,22+A.ra,4,4,body);
-  px(g,6+A.lax,22+A.la,4,1,lite);
-  // HUGE baby head: base + cheeks + snout
-  px(g,9+A.hx,8+hb,14,12,body);
-  px(g,9+A.hx,8+hb,14,2,lite); px(g,9+A.hx,18+hb,14,2,dk);
-  px(g,9+A.hx,8+hb,2,12,dk); px(g,21+A.hx,8+hb,2,12,dk);
-  px(g,11+A.hx,16+hb,10,4,belly); px(g,13+A.hx,17+hb,6,2,"#c9a95e");
-  px(g,15+A.hx,16+hb,1,1,"#5a3a1a"); px(g,16+A.hx,16+hb,1,1,"#5a3a1a");
-  px(g,14+A.hx,18+hb,4,1,"#7a5a33");
-  // big baby eyes: lash + white + green iris + pupil + double glint
-  px(g,11+A.hx,11+hb,5,1,"#2a3a1a"); px(g,18+A.hx,11+hb,4,1,"#2a3a1a");
-  px(g,11+A.hx,12+hb,5,4,"#fff"); px(g,18+A.hx,12+hb,4,4,"#fff");
-  px(g,12+A.hx,13+hb,3,3,eye); px(g,19+A.hx,13+hb,2,2,eye);
-  px(g,13+A.hx,14+hb,1,2,"#111"); px(g,19+A.hx,14+hb,1,1,"#111");
-  px(g,12+A.hx,13+hb,1,1,"#fff"); px(g,19+A.hx,13+hb,1,1,"#fff");
-  px(g,11+A.hx,10+hb,5,1,dk); px(g,18+A.hx,10+hb,4,1,dk);
-  px(g,12+A.hx,15+hb,1,1,"#f0a090"); px(g,19+A.hx,15+hb,1,1,"#f0a090");
-  // downy head fluff + nub horns
-  px(g,10+A.hx,5+hb,12,4,pale); px(g,10+A.hx,5+hb,12,1,"#fff");
-  px(g,11+A.hx,4+hb,3,2,"#fff"); px(g,18+A.hx,4+hb,3,2,"#fff");
-  px(g,8+A.hx,7+hb,2,3,dk); px(g,22+A.hx,7+hb,2,3,dk);
-  px(g,8+A.hx,7+hb,2,1,belly);
-};
 
 /* ============ 3. WRECK EEL — drowned-lightning eel (goddess bar) ============ */
 D.wreck_eel = (g,tint,ph)=>{
@@ -348,6 +298,10 @@ D.kitsune_ninetails = (g,tint,ph)=>{
   px(g,14,19,1,1,green); px(g,17,19,1,1,green);
   px(g,15,19,2,1,"#fff");
   px(g,15,20,1,2,"#fff"); px(g,16,20,1,2,deep);
+  px(g,11,19,3,2,lite); px(g,18,20,2,1,blueL); // bust swells
+  px(g,11,21,3,1,coatD); // underbust
+  px(g,15,21,2,1,deep); // cleavage shadow
+  px(g,9,27,2,3,coatD); px(g,21,27,2,3,blueD); // rounded hips
   px(g,15,22,1,2,deep);
   // black obi + gold top + pink cord bow
   px(g,11,24,10,3,obi); px(g,11,24,10,1,gold); px(g,11,24,10,1,goldL);
@@ -410,7 +364,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
     const c=cv(); const g=c.getContext("2d"); g.imageSmoothingEnabled=false;
-    g.clearRect(0,0,32,40);
+    try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
     g.fillStyle="rgba(0,0,0,0.25)"; g.beginPath(); g.ellipse(16,37,9,3,0,0,7); g.fill();
     try{ D[kind](g,tint||"#fff",P); }catch(e){}
     let out=c;

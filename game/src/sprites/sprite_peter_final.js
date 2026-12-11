@@ -150,8 +150,8 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     const ck="PETERF|"+(tint||"#fff")+"|"+bk;
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
-    const c=document.createElement("canvas"); c.width=32; c.height=40;
-    const g=c.getContext("2d"); g.imageSmoothingEnabled=false; g.clearRect(0,0,32,40);
+    const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2);
+    const g=c.getContext("2d"); g.imageSmoothingEnabled=false;try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
     try{ peter(g,tint||"#fff",P); }catch(e){}
     let out=c; try{ out=window.Sprites.genderFX(c,""); }catch(e){}
     try{ cache.set(ck,out); if(cache.size>400) cache.delete(cache.keys().next().value); }catch(e){}

@@ -64,10 +64,17 @@ window.MP = (() => {
     _sq: 0, // sender sequence counter (shared by every positional channel)
     _epoch: (Date.now() * 1000 + ((Math.random() * 1000) | 0)), // sender boot id: resets the per-sender seq gate when a tab reloads (seq restarts at 1)
     _svx: 0, _svy: 0, _lastPosX: 0, _lastPosY: 0, _lastPosT: 0, // sender velocity (tiles/sec, EMA)
-    // (appearance now rides every pos; party-look gating keeps its own sigs)
+    // Hero-look wire (v333+): the full packed look sends ONCE (on change or
+    // join) + a 3s repair, and every tick carries only the tiny look
+    // version (lkv) — receivers render the remembered look from memory.
+    // (Party-look gating keeps its own per-NPC sigs below.)
+    _lookSig: null, _lookSeq: 0, _lookSentAt: 0,
     _snapPPrev: new Map(), // id -> compact sig of last fast-pos send (delta filter)
     _snapPTick: 0,
     _partyAppSig: {}, // npcId -> last sent follower-look sig (resend on change)
+    _pVel: {}, // npcId -> {x,y,t,vx,vy} sender velocity for party members
+    _tVel: {}, // tameId -> {x,y,t,vx,vy} sender velocity for beasts
+    _seenSeq: 0, _seenSig: null, _seenSentAt: 0, // retired: ally hearth share removed
   };
   // Next positional sequence number (single counter for every channel, so seq
   // ordering stays comparable across pos + snap + snapP from the same sender).
@@ -145,7 +152,15 @@ window.MP = (() => {
      { urls: "turns:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
    ],
  };
-  function getIceServers() { try { return RTC_CFG.iceServers || []; } catch (e) { return []; } }
+  function getIceServers() {
+    try {
+      if (window.MP_ICE && typeof window.MP_ICE.getIceServers === "function") {
+        const s = window.MP_ICE.getIceServers();
+        if (Array.isArray(s) && s.length) return s;
+      }
+    } catch (e) {}
+    try { return RTC_CFG.iceServers || []; } catch (e) { return []; }
+  }
   function isHost() { try { return !!(M.active && M.hash && M.hostHash && String(M.hostHash).toLowerCase() === String(M.hash).toLowerCase()); } catch (e) { return false; } }
   // v18 dimension: same numbers, separate worlds. Overworld bubbles, sims and
   // tile/poi shares are per-dim; cross-dim remotes are filtered everywhere.
@@ -158,6 +173,98 @@ window.MP = (() => {
     return "surf";
   }
   function normMpDim(d) { return d === "heaven" ? "heaven" : d === "hell" ? "hell" : "surf"; }
+  // ---------- sender-proximity gates (anti-spoof for shared-world writes) ----
+  // Every game byte is relayed (no P2P), so `m.from` is hub-stamped and
+  // trustworthy — but the SENDER'S POSITION is self-reported. These helpers
+  // read it from our remotes map (fresh <8s, same dim) so a client can only
+  // touch what its visible body stands next to. Spoofing pos moves their
+  // visible body too (and hijacks their bubble elections), so the bar rises
+  // from "one forged packet from anywhere" to "maintain a forged presence".
+  function senderPos(hash) {
+    try {
+      const r = M.remotes.get(String(hash || "").toLowerCase());
+      if (!r || !isFinite(+r.x) || !isFinite(+r.y)) return null;
+      if (Date.now() - (r.lastUpdate || 0) > 8000) return null;
+      return { x: +r.x, y: +r.y, dim: (r.dim === "hell" || r.dim === "heaven" || r.dim === "surf") ? r.dim : mpDim(), dun: !!r.dun, dId: r.dId || null };
+    } catch (e) { return null; }
+  }
+  function senderNear(hash, x, y, dim, r) {
+    try {
+      const sp = senderPos(hash);
+      if (!sp || !isFinite(+x) || !isFinite(+y)) return false;
+      if (dim && (dim === "hell" || dim === "heaven" || dim === "surf") && sp.dim !== dim) return false;
+      if (sp.dun) return false; // delvers own no overworld bubble
+      return Math.hypot(sp.x - x, sp.y - y) <= (r || 16);
+    } catch (e) { return false; }
+  }
+  function senderInInstance(hash, did) {
+    try {
+      if (!did) return false;
+      const r = M.remotes.get(String(hash || "").toLowerCase());
+      if (!r || !r.dun || String(r.dId || "") !== String(did)) return false;
+      if (Date.now() - (r.lastUpdate || 0) > 8000) return false;
+      try { if ((r.dim === "hell" || r.dim === "heaven" || r.dim === "surf") && r.dim !== mpDim()) return false; } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
+  // Receiver-side copy of the delve-sim election: host if present in the
+  // instance, else the lowest hash among fresh same-dim occupants (self
+  // included). Used to verify kill-credit senders.
+  function senderIsDungeonSim(hash, did) {
+    try {
+      const h = String(hash || "").toLowerCase();
+      const hostH = String(M.hostHash || "").toLowerCase();
+      const occ = new Set();
+      try {
+        const G = window.Game && window.Game.G;
+        if (G && G.player && G.player.inDungeon) {
+          let myDid = null;
+          try { myDid = (G.dungeon && G.dungeon.id) || G.player.inDungeon; } catch (e) {}
+          if (String(myDid || "") === String(did)) occ.add(String(M.hash || "").toLowerCase());
+        }
+      } catch (e) {}
+      for (const r of M.remotes.values()) {
+        if (!r || !r.hash || !r.dun) continue;
+        if (String(r.dId || "") !== String(did)) continue;
+        if (Date.now() - (r.lastUpdate || 0) > 8000) continue;
+        occ.add(String(r.hash).toLowerCase());
+      }
+      if (!occ.has(h)) return false;
+      if (hostH && occ.has(hostH)) return h === hostH;
+      let min = null;
+      for (const o of occ) if (!min || o < min) min = o;
+      return h === min;
+    } catch (e) { return false; }
+  }
+  // Per-sender kill-credit rate: 20/min bursts at most (kills pay through
+  // this channel; a legit sim never credits faster).
+  const _kcredRate = new Map();
+  function kcreditRateOk(hash) {
+    try {
+      const h = String(hash || "").toLowerCase();
+      const now = Date.now();
+      let arr = _kcredRate.get(h);
+      if (!arr) { arr = []; _kcredRate.set(h, arr); }
+      while (arr.length && now - arr[0] > 60000) arr.shift();
+      if (arr.length >= 20) return false;
+      arr.push(now);
+      if (_kcredRate.size > 40) { const fk = _kcredRate.keys().next().value; _kcredRate.delete(fk); }
+      return true;
+    } catch (e) { return true; }
+  }
+  // Legacy wound-path throttle: one accepted wound per sender per entity per
+  // 400ms (the sender already throttles at 350ms; this bounds forged bursts).
+  const _hitThrottle = new Map();
+  function hitThrottleOk(from, id) {
+    try {
+      const k = String(from || "").toLowerCase() + ":" + String(id || "");
+      const now = Date.now();
+      if (now - (_hitThrottle.get(k) || 0) < 400) return false;
+      _hitThrottle.set(k, now);
+      if (_hitThrottle.size > 600) { const fk = _hitThrottle.keys().next().value; _hitThrottle.delete(fk); }
+      return true;
+    } catch (e) { return true; }
+  }
   // Area-simulator election: exactly ONE client simulates each bubble, everyone
   // else purely renders the host relay. Host owns any bubble it's inside of;
   // otherwise the lowest hash among the clients standing in the bubble wins.
@@ -280,13 +387,17 @@ window.MP = (() => {
   const WORLD_ID = "MPHOST", GUEST_ID = "MPJOIN";
   function worldId() { return WORLD_ID; }
   function guestId() { return GUEST_ID; }
+  // Relay transport preference (opt-in, P2P stays the default): the host's
+  // "Route via Perchance server" checkbox. Guests need no setting — the
+  // invite link is always #host= P2P.
+  const RELAY_PREF_KEY = "emberhold-mp-relay-v1";
+  function relayPreferred() { return false; }
+  function setRelayPreferred(v) {}
+  function isRelayActive() { return false; }
+  function roomInviteLink(roomCode) { return ""; }
+  function parseRoomInvite(input) { return ""; }
   function inviteLink(hostPeerId) {
-    try { if (window.MPNet && window.MPNet.inviteLink) return window.MPNet.inviteLink(hostPeerId); } catch (e) {}
     hostPeerId = String(hostPeerId || "").trim();
-    try {
-      const g = window.generatorName || "";
-      if (g) return "https://perchance.org/" + g + "#host=" + encodeURIComponent(hostPeerId);
-    } catch (e) {}
     try { return String(location.href).split("#")[0] + "#host=" + encodeURIComponent(hostPeerId); } catch (e) { return "#host=" + hostPeerId; }
   }
   // Back-compat alias: old title flows used channel links. New links use #host=.
@@ -332,14 +443,27 @@ window.MP = (() => {
     if (M.socket && M.sockOpen) return M.socket;
     if (M.connecting) return M.connecting;
     M.connecting = (async () => {
-      // PeerJS transport (no Perchance server): host serves its own hub
-      // locally; joiners open a DataConnection to the host's peer id.
+      // P2P transport (host serves its own
+      // hub locally; guests use a DataConnection).
       if (M.netMode === "host") {
         const p = M.pendingHost || {};
+        if (false && window.MPRelay && window.MPRelay.ensureHost) {
+          const s = await window.MPRelay.ensureHost({
+            hash: p.hash || M.hash, name: p.name || M.name,
+            spawnType: p.spawnType, spawnName: p.spawnName, worldSeed: p.worldSeed, worldSeedText: p.worldSeedText, partyMax: p.partyMax,
+            worldId: p.worldId, worldGen: p.worldGen, saveVer: p.saveVer, hostEpoch: p.hostEpoch,
+          });
+          M.socket = s; M.sockOpen = false;
+          s.addEventListener("message", onSockMsg);
+          s.addEventListener("close", onSockClose);
+          try { await s.opened; } catch (e) { throw new Error(String((e && e.message) || "could not reach the Perchance server — check your connection")); }
+          M.sockOpen = true;
+          return s;
+        }
         const s = await window.MPNet.ensureHost({
           hash: p.hash || M.hash, name: p.name || M.name,
-          spawnType: p.spawnType, spawnName: p.spawnName, partyMax: p.partyMax,
-          worldId: p.worldId,
+          spawnType: p.spawnType, spawnName: p.spawnName, worldSeed: p.worldSeed, worldSeedText: p.worldSeedText, partyMax: p.partyMax,
+          worldId: p.worldId, worldGen: p.worldGen, saveVer: p.saveVer, hostEpoch: p.hostEpoch,
         });
         M.socket = s; M.sockOpen = false;
         s.addEventListener("message", onSockMsg);
@@ -349,6 +473,19 @@ window.MP = (() => {
         return s;
       }
       const p = M.pendingJoin || {};
+      if (false && window.MPRelay && window.MPRelay.ensureJoin) {
+        const s = await window.MPRelay.ensureJoin({
+          roomCode: p.roomCode, hash: p.hash || M.hash, name: p.name || M.name,
+        });
+        M.socket = s; M.sockOpen = false;
+        s.addEventListener("message", onSockMsg);
+        s.addEventListener("close", onSockClose);
+        try { await s.opened; } catch (e) {
+          throw new Error(String((e && e.message) || "could not reach the host — check your connection"));
+        }
+        M.sockOpen = true;
+        return s;
+      }
       const s = await window.MPNet.ensureJoin({
         hostPeerId: p.hostPeerId || p.hostId || M.hostPeerId, hash: p.hash || M.hash, name: p.name || M.name,
       });
@@ -364,9 +501,33 @@ window.MP = (() => {
     try { return await M.connecting; }
     finally { M.connecting = null; }
   }
-  function onSockClose(ev) {
+  function onSockClose(ev, isSecondary) {
+    // A secondary link dropped (the other door still serves the same world):
+    // never touch the active session — just refresh the links.
+    if (isSecondary) {
+      try { if (window.UI && window.UI.toast) window.UI.toast("\uD83C\uDF10 One invite link closed — the world is still live on the other link.", 5000); } catch (e) {}
+      try { if (window.UI && window.UI.refreshMpHostShare) window.UI.refreshMpHostShare(); } catch (e) {}
+      return;
+    }
     M.sockOpen = false;
     if (!M.active) return;
+    // Permanent server-relay failures: never retry-loop (see server-plugin
+    // limits).
+    try {
+      const code = ev && ev.code;
+      if (code === 4403 || code === 4429) {
+        try { window.UI.toast("Could not reach the host — ask for a fresh P2P link.", 7000); } catch (e) {}
+        try { handleHostEnded("hub"); } catch (e) {}
+        return;
+      }
+      // Relay room died with the host (server sent host-left): the room is
+      // gone, so end the session straight away instead of retry-looping a
+      // dead invite (leaveChannel tears down the stale relay socket).
+      if (ev && ev.relayHostLeft) {
+        try { handleHostEnded("relay"); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
     // Accidental disconnects retry the SAME invite quietly (the host peer id
     // is still live). Only an explicit t:hostEnded ends the session.
     try { window.UI.toast("🌐 Connection lost — retrying…", 4000); } catch (e) {}
@@ -379,7 +540,7 @@ window.MP = (() => {
         try { window.UI.toast("🌐 Reconnected.", 3000); } catch (e) {}
       } catch (e) {
         try {
-          if (/ended|fresh link|Host not found|did not answer/i.test(String((e && e.message) || ""))) handleHostEnded("hub");
+          if (/ended|fresh|not found|gone|did not answer/i.test(String((e && e.message) || ""))) handleHostEnded("hub");
         } catch (e2) {}
       }
     }, 2500);
@@ -417,10 +578,11 @@ window.MP = (() => {
   // callers fail quiet instead of throwing ReferenceError at load).
   function meshRepair() { return { ok: false }; }
   function hostSessionId() {
+    /* P2P-only: no server relay */
     try {
       if (window.MPNet && window.MPNet.hostSessionId) return window.MPNet.hostSessionId();
     } catch (e) {}
-    try { return (M.socket && M.socket.hostPeerId) || M.hostPeerId || null; } catch (e) { return null; }
+    try { return (M.socket && (M.socket._roomCode || M.socket.hostPeerId)) || M.hostPeerId || (M.socket && M.socket._roomCode) || null; } catch (e) { return null; }
   }
   function pingChannel() {
     return Promise.reject(new Error("Ping is gone — paste the host's fresh invite link instead (host gets a new one every session)."));
@@ -443,6 +605,8 @@ window.MP = (() => {
         partyMax: clampPartyMax(w.partyMax),
         spawnType: String(w.spawnType || "").slice(0, 16),
         spawnName: String(w.spawnName || "").slice(0, 32),
+        worldSeed: (w.worldSeed >>> 0) || 0,
+        worldSeedText: String(w.worldSeedText || (w.worldSeed >>> 0 ? (w.worldSeed >>> 0).toString(36) : "") || "").slice(0, 32),
       }));
     } catch (e) { return []; }
   }
@@ -466,7 +630,15 @@ window.MP = (() => {
   function createHostWorld(name) {
     name = String(name || "My World").trim().slice(0, 32) || "My World";
     const arr = listHostWorlds();
-    const w = { id: genWorldId(), name: name, created: Date.now(), lastHosted: 0, partyMax: 4, spawnType: "", spawnName: "" };
+    // v36: hosted worlds own a seed (same seed => same ground for every guest).
+    let _ws = 0, _wst = "";
+    try {
+      if (window.crypto && window.crypto.getRandomValues) { const a = new Uint32Array(1); window.crypto.getRandomValues(a); _ws = a[0] >>> 0; }
+      else _ws = (Math.random() * 0xFFFFFFFF) >>> 0;
+    } catch (e) { _ws = (Math.random() * 0xFFFFFFFF) >>> 0; }
+    if (!_ws) _ws = 1;
+    _wst = _ws.toString(36);
+    const w = { id: genWorldId(), name: name, created: Date.now(), lastHosted: 0, partyMax: 4, spawnType: "", spawnName: "", worldSeed: _ws >>> 0, worldSeedText: _wst };
     arr.push(w); saveHostWorlds(arr);
     return w;
   }
@@ -516,6 +688,8 @@ window.MP = (() => {
         if (patch.partyMax != null) w.partyMax = clampPartyMax(patch.partyMax);
         if (typeof patch.spawnType === "string" && patch.spawnType) w.spawnType = patch.spawnType.slice(0, 16);
         if (typeof patch.spawnName === "string" && patch.spawnName) w.spawnName = patch.spawnName.slice(0, 32);
+        if (patch.worldSeed != null) { w.worldSeed = patch.worldSeed >>> 0; }
+        if (typeof patch.worldSeedText === "string" && patch.worldSeedText) w.worldSeedText = patch.worldSeedText.slice(0, 32);
         if (typeof patch.name === "string" && patch.name.trim()) w.name = patch.name.trim().slice(0, 32);
       }
       w.lastHosted = Date.now();
@@ -602,9 +776,18 @@ window.MP = (() => {
         if (m.lv) r.lv = m.lv | 0;
         if (m.role) r.role = String(m.role).slice(0, 16);
         if (m.tint) r.tint = String(m.tint).slice(0, 16);
-        // look: compact appearance + equipped ids (old clients send none)
+        // look: full packed body on change/repair (remembered from memory
+        // afterwards — every tick carries only the version). A present
+        // full look always wins and stamps its version; a version-only
+        // tick keeps the remembered body (a mismatch simply waits for the
+        // ≤3s repair). Old senders ship the full look every tick with no
+        // version — accepted exactly as before.
         try {
-          if (m.app && window.Appearance) r.app = window.Appearance.unpack(m.app);
+          if (m.app && window.Appearance) {
+            r.app = window.Appearance.unpack(m.app);
+            if (m.lkv != null && isFinite(+m.lkv)) r.lkv = (+m.lkv | 0);
+            else if (r.lkv !== undefined) { try { delete r.lkv; } catch (e2) {} }
+          }
           else if (m.appearance && window.Appearance) r.app = window.Appearance.sanitize(m.appearance);
         } catch (e) { }
         // "-" is the explicit unequipped sentinel (see sendPos): it CLEARS
@@ -632,7 +815,9 @@ window.MP = (() => {
         r.mountTint = (typeof m.mt === "string" && m.mt) ? m.mt.slice(0, 16) : null;
         try {
           if (Array.isArray(m.party)) {
-            r.party = m.party.slice(0, 12).map((q) => {              const _qe = {
+            const _nowP = Date.now();
+            if (!Array.isArray(r._pBuf)) r._pBuf = [];
+            r.party = m.party.slice(0, 12).map((q, _qi) => {              const _qe = {
                 n: String((q && q.n) || "Ally").slice(0, 24),
                 lv: Math.max(1, Math.min(125, (q && q.lv) | 0 || 1)),
                 hp: Math.max(0, Math.round(Number((q && q.hp) || 0))),
@@ -643,16 +828,56 @@ window.MP = (() => {
                 tint: (q && typeof q.tint === "string" && q.tint) ? String(q.tint).slice(0, 16) : undefined,
               };
               try { if (q && q.app && window.Appearance) _qe.app = window.Appearance.unpack(q.app); } catch (e2) {}
+              // companion gear (v300): "-" clears a stale blade (see sendPos).
+              try {
+                if (q && typeof q.w === "string" && q.w) _qe.w = (q.w === "-" ? null : q.w.slice(0, 32));
+                if (q && typeof q.a === "string" && q.a) _qe.a = (q.a === "-" ? null : q.a.slice(0, 32));
+                if (q && typeof q.s === "string" && q.s) _qe.s = (q.s === "-" ? null : q.s.slice(0, 32));
+              } catch (e2g) {}
+              // follower velocity (dead reckoning): sender ships EMA tiles/sec
+              // when moving; old senders omit it and the receiver derives it.
+              try {
+                if (isFinite(+q.vx) && isFinite(+q.vy)) { _qe.vx = +q.vx; _qe.vy = +q.vy; }
+              } catch (e2v) {}
+              // interpolation state lives on a persistent per-member rec (the
+              // party array itself is rebuilt every tick). Recs are keyed by
+              // member identity — sender id, else name+lv — so a roster
+              // reorder can't graft one member's trail onto another. Feed
+              // the sample and carry the current render position forward.
+              try {
+                if (isFinite(+_qe.x) && isFinite(+_qe.y)) {
+                  let _pkey = null;
+                  try { _pkey = (q && typeof q.id === "string" && q.id) ? ("id:" + q.id.slice(0, 48)) : ("n:" + String((q && (q.n || q.name)) || "?").slice(0, 16) + "|lv" + (((q && q.lv) | 0) || 1)); } catch (eK) { _pkey = null; }
+                  let _rec = null;
+                  try {
+                    if (_pkey != null) for (const _c of r._pBuf) { if (_c && _c._key === _pkey) { _rec = _c; break; } }
+                  } catch (eK2) { _rec = null; }
+                  if (!_rec) { _rec = { _key: _pkey, x: +_qe.x, y: +_qe.y, rx: +_qe.x, ry: +_qe.y, buf: [] }; }
+                  else if (!_rec.buf) { try { _rec.buf = []; } catch (eB) { } }
+                  r._pBuf[_qi] = _rec;
+                  if (_qe.vx != null && _qe.vy != null && isFinite(+_qe.vx) && isFinite(+_qe.vy)) {
+                    _rec.vx = +_qe.vx; _rec.vy = +_qe.vy; _rec._vxT = _nowP;
+                  }
+                  try { pushNetSample(_rec, +_qe.x, +_qe.y, _nowP); } catch (e3) {}
+                  _rec.x = +_qe.x; _rec.y = +_qe.y;
+                  if (_rec.rx == null || !isFinite(_rec.rx)) { _rec.rx = _rec.x; _rec.ry = _rec.y; }
+                  _qe.rx = _rec.rx; _qe.ry = _rec.ry;
+                }
+              } catch (e3b) {}
               return _qe;
             });
-          } else r.party = null;
+            try { if (r._pBuf.length > r.party.length) r._pBuf.length = r.party.length; } catch (e2) {}
+          } else { r.party = null; try { if (Array.isArray(r._pBuf)) r._pBuf.length = 0; } catch (e2) {} }
         } catch (e) { r.party = null; }
         // fellow travelers' beasts (wild-tamed, bought, lent): validated the
         // same way as the party roster; lent ones tack under their rider in
         // getRemotes. Old senders omit the field — null keeps "no beasts".
         try {
           if (Array.isArray(m.tm)) {
+            const _nowT = Date.now();
+            if (!Array.isArray(r._tBuf)) r._tBuf = [];
             const _tt = [];
+            let _bi = 0;
             for (const q of m.tm.slice(0, 8)) {
               if (!q) continue;
               const _qe = {
@@ -667,11 +892,40 @@ window.MP = (() => {
               };
               if (q && q.boss) _qe.boss = true;
               try { const _rr = (q && q.rider != null) ? (+q.rider | 0) : -1; if (_rr >= 0 && _rr < 12) _qe.rider = _rr; } catch (e2) {}
+              try {
+                if (isFinite(+q.vx) && isFinite(+q.vy)) { _qe.vx = +q.vx; _qe.vy = +q.vy; }
+              } catch (e2v) {}
+              try {
+                if (isFinite(+_qe.x) && isFinite(+_qe.y)) {
+                  // same identity-keyed recs as the party above: sender id,
+                  // else name+lv (tames shuffle when stabled/lent/ridden)
+                  let _tkey = null;
+                  try { _tkey = (q && typeof q.id === "string" && q.id) ? ("id:" + q.id.slice(0, 48)) : ("n:" + String((q && (q.n || q.name)) || "?").slice(0, 16) + "|lv" + (((q && q.lv) | 0) || 1)); } catch (eK) { _tkey = null; }
+                  let _rec = null;
+                  try {
+                    if (_tkey != null) for (const _c of r._tBuf) { if (_c && _c._key === _tkey) { _rec = _c; break; } }
+                  } catch (eK2) { _rec = null; }
+                  if (!_rec) { _rec = { _key: _tkey, x: +_qe.x, y: +_qe.y, rx: +_qe.x, ry: +_qe.y, buf: [] }; }
+                  else if (!_rec.buf) { try { _rec.buf = []; } catch (eB) { } }
+                  r._tBuf[_bi] = _rec;
+                  if (_qe.vx != null && _qe.vy != null && isFinite(+_qe.vx) && isFinite(+_qe.vy)) {
+                    _rec.vx = +_qe.vx; _rec.vy = +_qe.vy; _rec._vxT = _nowT;
+                  }
+                  try { pushNetSample(_rec, +_qe.x, +_qe.y, _nowT); } catch (e3) {}
+                  _rec.x = +_qe.x; _rec.y = +_qe.y;
+                  if (_rec.rx == null || !isFinite(_rec.rx)) { _rec.rx = _rec.x; _rec.ry = _rec.y; }
+                  _qe.rx = _rec.rx; _qe.ry = _rec.ry;
+                }
+              } catch (e3b) {}
               _tt.push(_qe);
+              _bi++;
             }
+            try { if (r._tBuf.length > _tt.length) r._tBuf.length = _tt.length; } catch (e2) {}
             r.tames = _tt.length ? _tt : null;
-          } else r.tames = null;
+          } else { r.tames = null; try { if (Array.isArray(r._tBuf)) r._tBuf.length = 0; } catch (e2) {} }
         } catch (e) { r.tames = null; }
+        // ally hearth share removed: ignore legacy seen/seenV fields.
+        try { if (r.seenList) { r.seenList = null; } } catch (e) {}
         // shadow-clone ditto positions (compact [x,y,hp] triples, cap 4).
         // Old senders omit the field — null keeps the last-known clear.
         try {
@@ -801,6 +1055,11 @@ window.MP = (() => {
           if (e.role) rec.role = String(e.role).slice(0, 24);
           if (e.tint) rec.tint = String(e.tint).slice(0, 16);
           try { if (e.app && window.Appearance) rec.app = window.Appearance.unpack(e.app); } catch (e2) { }
+          // NPC worn gear (v300): "-" clears a stale blade (see sendPos).
+          // Missing fields (old sender) keep the last known, like heroes.
+          if (typeof e.w === "string" && e.w) rec.w = (e.w === "-" ? null : e.w.slice(0, 32));
+          if (typeof e.a === "string" && e.a) rec.a = (e.a === "-" ? null : e.a.slice(0, 32));
+          if (typeof e.s === "string" && e.s) rec.s = (e.s === "-" ? null : e.s.slice(0, 32));
          if (isFinite(+e.face)) rec.face = +e.face;
          if (e.looted) rec.looted = true;
           if (e.tame) rec.tame = true;
@@ -877,6 +1136,10 @@ window.MP = (() => {
           if (e.name) rec.name = String(e.name).slice(0, 24);
           if (e.role) rec.role = String(e.role).slice(0, 16);
           if (e.tint) rec.tint = String(e.tint).slice(0, 16);
+          // NPC worn gear (v300): "-" clears a stale blade (see sendPos).
+          if (typeof e.w === "string" && e.w) rec.w = (e.w === "-" ? null : e.w.slice(0, 32));
+          if (typeof e.a === "string" && e.a) rec.a = (e.a === "-" ? null : e.a.slice(0, 32));
+          if (typeof e.s === "string" && e.s) rec.s = (e.s === "-" ? null : e.s.slice(0, 32));
           if (e.lv) rec.lv = clampRemoteLv(e.lv);
           if (e.maxHp) rec.maxHp = Math.max(1, clampRemoteHp(e.maxHp));
           rec.sub = !!e.sub; rec.voidH = !!e.voidH;
@@ -923,6 +1186,10 @@ window.MP = (() => {
           if (e.role) rec.role = String(e.role).slice(0, 16);
           if (e.tint) rec.tint = String(e.tint).slice(0, 16);
           try { if (e.app && window.Appearance) rec.app = window.Appearance.unpack(e.app); } catch (e2) { }
+          // NPC worn gear (v300): "-" clears a stale blade (see sendPos).
+          if (typeof e.w === "string" && e.w) rec.w = (e.w === "-" ? null : e.w.slice(0, 32));
+          if (typeof e.a === "string" && e.a) rec.a = (e.a === "-" ? null : e.a.slice(0, 32));
+          if (typeof e.s === "string" && e.s) rec.s = (e.s === "-" ? null : e.s.slice(0, 32));
          if (isFinite(+e.face)) rec.face = +e.face;
           if (e.looted) rec.looted = true;
           if (e.tame) rec.tame = true; else delete rec.tame;
@@ -934,6 +1201,10 @@ window.MP = (() => {
           if (e.qf) rec.qf = String(e.qf).slice(0, 40); else delete rec.qf;
           rec.sub = !!e.sub; rec.voidH = !!e.voidH;
           rec.dead = !!e.dead;
+          // death clock (fallback sim's schedule — the host merge adopts it
+          // so revives converge instead of restarting).
+          if (e.dt != null && isFinite(+e.dt)) rec.dt = +e.dt; else delete rec.dt;
+          if (e.du != null && isFinite(+e.du)) rec.du = +e.du; else delete rec.du;
           rec.owner = m.from;
           rec.hostAuth = false;
           if (e.gold != null && isFinite(+e.gold)) rec.gold = Math.max(0, Math.round(+e.gold)); else delete rec.gold;
@@ -1106,6 +1377,18 @@ window.MP = (() => {
       if (m.t === "hit") {
         if (m.from === M.hash) return;
         if (typeof m.id !== "string") return;
+        // legacy wound path (pre-intent clients, fallback sims): throttle +
+        // proximity — a client may only wound what its visible body stands
+        // next to, or any guest could execute any entity anywhere by id.
+        try { if (!hitThrottleOk(m.from, m.id.slice(0, 48))) return; } catch (e) {}
+        try {
+          const _hid = m.id.slice(0, 48);
+          let _ex = null, _ey = null, _ed = null;
+          try { const _r0 = M.shared.get(_hid); if (_r0 && isFinite(+_r0.x) && isFinite(+_r0.y)) { _ex = +_r0.x; _ey = +_r0.y; _ed = _r0.dim; } } catch (e) {}
+          if (_ex == null) { try { const _G0 = window.Game && window.Game.G; const _mo = (_G0.mobs || []).find(x => x && x.id === _hid); if (_mo && isFinite(+_mo.x) && isFinite(+_mo.y)) { _ex = +_mo.x; _ey = +_mo.y; } } catch (e) {} }
+          if (_ex == null) { try { const _G0 = window.Game && window.Game.G; const _n0 = (_G0.npcs || []).find(x => x && x.id === _hid); const _nx = _n0 ? (_n0.x ?? _n0.gx) : null, _ny = _n0 ? (_n0.y ?? _n0.gy) : null; if (_nx != null && isFinite(+_nx) && isFinite(+_ny)) { _ex = +_nx; _ey = +_ny; } } catch (e) {} }
+          if (_ex != null && !senderNear(m.from, _ex, _ey, _ed, 50)) return;
+        } catch (e) {}
         // host-side: the hit landed on the world server's sim — the victim
         // (and its guards) turn on the attacker's bubble, not thin air
         try { if (isHost() && window.Game && window.Game.noteRemoteHit) window.Game.noteRemoteHit(m.id.slice(0, 48), m.from); } catch (e2) {}
@@ -1150,14 +1433,21 @@ window.MP = (() => {
             }
           } catch (e2) {}
         } else {
-          // hit for an entity we haven't seen: plant a wound so the next
-          // snapshot/ents batch carries it instead of resurrecting the mob
-          try { M.shared.set(m.id.slice(0, 48), { id: m.id.slice(0, 48), kind: "mob", x: NaN, y: NaN, rx: NaN, ry: NaN, hp: +m.hp, dead: !!m.dead, owner: m.from, ts: Date.now(), lastUpdate: Date.now() }); } catch (e2) {}
+          // no hub record (e.g. the host's own live sim, which never
+          // snapshots itself): still honor the wound on a LIVE entity only.
+          // Nothing is planted — the sender's next ents batch carries the
+          // wound with position, so convergence loses nothing and NaN
+          // pre-plants can't ambush entities that materialize later.
           try {
             const G = window.Game && window.Game.G;
-            if (G) {
-              const mob = (G.mobs || []).find(x => x && x.id === m.id);
-              if (mob && isFinite(+m.hp)) { mob.hp = Math.min(mob.hp, Math.max(0, +m.hp)); if (m.dead && mob.hp > 0) mob.hp = 0; if (mob.hp <= 0 && !mob.corpse) { try { window.Game.onKill(m.from, mob); } catch (e2) {} } }
+            if (G && isFinite(+m.hp)) {
+              const _hid2 = m.id.slice(0, 48);
+              const mob = (G.mobs || []).find(x => x && x.id === _hid2);
+              if (mob && !(mob.hp <= 0 && mob.corpse)) { mob.hp = Math.min(mob.hp, Math.max(0, +m.hp)); if (m.dead && mob.hp > 0) mob.hp = 0; if (mob.hp <= 0 && !mob.corpse) { try { window.Game.onKill(m.from, mob); } catch (e2) {} } }
+              else {
+                const npc = (G.npcs || []).find(x => x && x.id === _hid2);
+                if (npc && !npc.inParty) { npc.hp = Math.min(npc.hp, Math.max(0, +m.hp)); if (m.dead && npc.hp > 0) npc.hp = 0; if (npc.hp <= 0 && !npc.deadUntil) { try { window.Game.onKill(m.from, npc); } catch (e2) {} } }
+              }
             }
           } catch (e2) {}
         }
@@ -1183,6 +1473,8 @@ window.MP = (() => {
               srcKind: String(m.srcKind || "").slice(0, 24),
               magic: !!m.magic, crit: !!m.crit, status: st,
               move: (typeof m.move === "string" && m.move) ? m.move.slice(0, 32) : null,
+              isStatus: !!m.isStatus, fam: (typeof m.fam === "string" && m.fam) ? m.fam.slice(0, 16) : "unarmed",
+              el: (typeof m.el === "string" && m.el) ? m.el.slice(0, 16) : "physical",
               // clone-indexed wound: lands on that copy, never the hero
               cloneIdx: (m.cl != null && isFinite(+m.cl)) ? (+m.cl | 0) : null,
             });
@@ -1225,6 +1517,16 @@ window.MP = (() => {
         try {
           if (String(m.to || "").toLowerCase() !== String(M.hash || "").toLowerCase()) return;
           if (m.from === M.hash) return;
+          // sim authority: overworld credit may only come from the host, delve
+          // credit only from that instance's elected sim — otherwise any guest
+          // could mint XP/quest/guild progress to anyone with fresh ids.
+          // Plus a per-sender rate cap (legit sims never credit faster).
+          try {
+            const _kdid = (typeof m.did === "string" && m.did) ? m.did.slice(0, 48) : null;
+            if (_kdid) { if (!senderIsDungeonSim(m.from, _kdid)) return; }
+            else if (String(m.from || "").toLowerCase() !== String(M.hostHash || "").toLowerCase()) return;
+            if (!kcreditRateOk(m.from)) return;
+          } catch (eK) { return; }
           if (typeof m.id !== "string" || !m.id) return;
           try {
             if (window.Game && window.Game.applyKillCredit) window.Game.applyKillCredit(m);
@@ -1243,9 +1545,19 @@ window.MP = (() => {
           if (String(m.to || "").toLowerCase() !== String(M.hash || "").toLowerCase()) return;
           if (m.from === M.hash) return;
           try {
-            const fh = String(m.fromHash || m.from || "").toLowerCase();
+            // authoritative sender only: the client-controlled fromHash could
+            // impersonate an ally (to dodge the gate) or a stranger (to
+            // redirect retaliation), so the relay-stamped from decides.
+            const fh = String(m.from || "").toLowerCase();
             if (fh && isAlliedHash(fh)) return;
           } catch (eA) {}
+          // PvP is close combat: the sender's visible body must stand near
+          // the victim, or anyone could snipe anyone cross-map.
+          try {
+            const Gp = window.Game && window.Game.G;
+            const _px = Gp && Gp.player ? +Gp.player.x : NaN, _py = Gp && Gp.player ? +Gp.player.y : NaN;
+            if (!senderNear(m.from, _px, _py, (m.dim === "hell" || m.dim === "heaven" || m.dim === "surf") ? m.dim : undefined, 30)) return;
+          } catch (eR) { return; }
           const amt = Math.max(1, Math.min(999999, Math.round(+m.amount || 0)));
           if (!(amt > 0)) return;
           let st = null;
@@ -1255,11 +1567,13 @@ window.MP = (() => {
               fromName: String(m.fromName || "Something").slice(0, 24),
               fromRole: String(m.fromRole || "").slice(0, 16),
               fromLv: m.fromLv | 0 || 1,
-              fromHash: String(m.fromHash || m.from || "").slice(0, 64),
+              fromHash: String(m.from || "").slice(0, 64),
               srcId: (typeof m.srcId === "string") ? m.srcId : null,
               srcKind: String(m.srcKind || "").slice(0, 24),
               magic: !!m.magic, crit: !!m.crit, status: st,
               move: (typeof m.move === "string" && m.move) ? m.move.slice(0, 32) : null,
+              isStatus: !!m.isStatus, fam: (typeof m.fam === "string" && m.fam) ? m.fam.slice(0, 16) : "unarmed",
+              el: (typeof m.el === "string" && m.el) ? m.el.slice(0, 16) : "physical",
               did: (typeof m.did === "string" && m.did) ? m.did.slice(0, 48) : null,
             });
           } catch (e2) {}
@@ -1274,12 +1588,21 @@ window.MP = (() => {
           if (String(m.to || "").toLowerCase() !== String(M.hash || "").toLowerCase()) return;
           if (m.from === M.hash) return;
           try {
-            const fh2 = String(m.fromHash || m.from || "").toLowerCase();
+            const fh2 = String(m.from || "").toLowerCase();
             if (fh2 && isAlliedHash(fh2)) return;
           } catch (eA2) {}
           const did = (typeof m.did === "string" && m.did) ? m.did : null;
           if (!did || did !== myDungeonId()) return;
           try { if ((m.dim === "hell" || m.dim === "heaven" || m.dim === "surf") && m.dim !== mpDim()) return; } catch (e) {}
+          // same-instance senders only share the delve, not a tile: the
+          // owner's body must still stand near the victim.
+          try {
+            if (!senderInInstance(m.from, did)) return;
+            const Gp2 = window.Game && window.Game.G;
+            const _px2 = Gp2 && Gp2.player ? +Gp2.player.x : NaN, _py2 = Gp2 && Gp2.player ? +Gp2.player.y : NaN;
+            const _sp2 = senderPos(m.from);
+            if (!_sp2 || !isFinite(_px2) || Math.hypot(_sp2.x - _px2, _sp2.y - _py2) > 30) return;
+          } catch (eR2) { return; }
           const amt = Math.max(1, Math.min(999999, Math.round(+m.amount || 0)));
           if (!(amt > 0)) return;
           let st = null;
@@ -1289,11 +1612,13 @@ window.MP = (() => {
               fromName: String(m.fromName || "Something").slice(0, 24),
               fromRole: String(m.fromRole || "").slice(0, 16),
               fromLv: m.fromLv | 0 || 1,
-              fromHash: String(m.fromHash || m.from || "").slice(0, 64),
+              fromHash: String(m.from || "").slice(0, 64),
               srcId: (typeof m.srcId === "string") ? m.srcId : null,
               srcKind: String(m.srcKind || "").slice(0, 24),
               magic: !!m.magic, crit: !!m.crit, status: st,
               move: (typeof m.move === "string" && m.move) ? m.move.slice(0, 32) : null,
+              isStatus: !!m.isStatus, fam: (typeof m.fam === "string" && m.fam) ? m.fam.slice(0, 16) : "unarmed",
+              el: (typeof m.el === "string" && m.el) ? m.el.slice(0, 16) : "physical",
               did,
             });
           } catch (e2) {}
@@ -1327,6 +1652,14 @@ window.MP = (() => {
           try {
             if (mob.role !== "mob" || mob.isTame || mob.inParty) return;
           } catch (e2) { return; }
+          // the reporter must stand near the mob they claim to have fought,
+          // or anyone could poison any sim's mob memory with fake wounds.
+          try {
+            if (!isFinite(+mob.x) || !isFinite(+mob.y)) return;
+            const _did2 = (typeof m.did === "string" && m.did) ? m.did : null;
+            if (_did2) { if (!senderInInstance(m.from, _did2)) return; }
+            else if (!senderNear(m.from, +mob.x, +mob.y, undefined, 50)) return;
+          } catch (eP) { return; }
           const fromKey = "p:" + String(m.from || "").toLowerCase();
           const mv = (typeof m.move === "string" && m.move) ? m.move.slice(0, 32) : "steel:strike";
           try {
@@ -1342,6 +1675,9 @@ window.MP = (() => {
           if (m.from === M.hash) return;
           const did = (typeof m.did === "string" && m.did) ? m.did.slice(0, 48) : null;
           if (!did) return;
+          // occupants only: a stranger outside the instance must not inject
+          // mobs/bosses into someone else's delve.
+          try { if (!senderInInstance(m.from, did)) return; } catch (e) { return; }
           // v18: same did string exists in both dims — only same-dim delves share.
           try {
             const _md = normMpDim(m.dim);
@@ -1352,10 +1688,10 @@ window.MP = (() => {
           try { M.lastDEnts = Date.now(); } catch (e2) {}
           try {
             if (Array.isArray(m.poi)) {
-              for (const op of m.poi) {
-                if (!op || typeof op.id !== "string") continue;
-                applyDungeonPoiOp(op.id.slice(0, 64), op.op === "revealed" ? "revealed" : op.op === "looted" ? "looted" : "opened", did, op.dim != null ? op.dim : m.dim);
-              }
+                for (const op of m.poi) {
+                  if (!op || typeof op.id !== "string") continue;
+                  applyDungeonPoiOp(op.id.slice(0, 64), op.op === "revealed" ? "revealed" : op.op === "looted" ? "looted" : "opened", did, op.dim != null ? op.dim : m.dim);
+                }
             }
           } catch (e2) {}
           const list = Array.isArray(m.list) ? m.list : [];
@@ -1413,6 +1749,9 @@ window.MP = (() => {
           if (m.from === M.hash) return;
           const did = (typeof m.did === "string" && m.did) ? m.did : null;
           if (!did || typeof m.id !== "string") return;
+          // instance members only (same gate as dEnts above).
+          try { if (!senderInInstance(m.from, did)) return; } catch (e) { return; }
+          try { if (!hitThrottleOk(m.from, m.id.slice(0, 48))) return; } catch (e) {}
           try {
             const _md = normMpDim(m.dim);
             const G0 = window.Game && window.Game.G;
@@ -1426,7 +1765,26 @@ window.MP = (() => {
             if (m.dead) rec.dead = true;
             rec.lastUpdate = Date.now();
           } else {
-            try { M.dShared.set(id, { id, kind: "mob", did, dim: normMpDim(m.dim), x: NaN, y: NaN, rx: NaN, ry: NaN, hp: +m.hp, dead: !!m.dead, owner: m.from, ts: Date.now(), lastUpdate: Date.now() }); } catch (e2) {}
+            // no NaN pre-plants (same rule as overworld hit): live entities
+            // below still honor the wound; the next dEnts batch converges.
+            try {
+              const G = window.Game && window.Game.G;
+              if (G && G.player && G.player.inDungeon && myDungeonId() === did && isFinite(+m.hp)) {
+                try { if ((G.dungeon.dim === "hell" || G.dungeon.dim === "heaven" || G.dungeon.dim === "surf") && G.dungeon.dim !== normMpDim(m.dim)) return; } catch (e2) {}
+                const mob = (G.mobs || []).find((x) => x && x.id === id);
+                if (mob && isFinite(+m.hp)) {
+                  if (+m.hp < mob.hp) mob.hp = Math.max(0, +m.hp);
+                  if (m.dead && mob.hp > 0) mob.hp = 0;
+                  if (mob.hp <= 0 && !mob.corpse) { try { window.Game.onKill(m.from, mob); } catch (e2) {} }
+                  try {
+                    const me = String(M.hash || "").toLowerCase();
+                    const oh = mob.ownerHash ? String(mob.ownerHash).toLowerCase() : null;
+                    if ((!oh || oh === me) && window.Game.noteDungeonHit) window.Game.noteDungeonHit(id, m.from, did);
+                  } catch (e2) {}
+                }
+              }
+            } catch (e2) {}
+            return;
           }
           try {
             const G = window.Game && window.Game.G;
@@ -1454,6 +1812,7 @@ window.MP = (() => {
           if (typeof m.id !== "string" || !m.id) return;
           const did = (typeof m.did === "string" && m.did) ? m.did : null;
           if (!did) return;
+          try { if (!senderInInstance(m.from, did)) return; } catch (e) { return; }
           const op = m.op === "revealed" ? "revealed" : m.op === "looted" ? "looted" : "opened";
           const _dd = normMpDim(m.dim);
           const dedupe = "dpoi:" + _dd + ":" + did + ":" + m.id + ":" + op;
@@ -1513,6 +1872,41 @@ window.MP = (() => {
           if (m.from === M.hash) return;
           if (typeof m.id !== "string" || !m.id) return;
           try { if ((m.dim === "hell" || m.dim === "heaven" || m.dim === "surf") && m.dim !== mpDim()) return; } catch (e) {}
+          // reviver's body must stand next to the patient (heal spell range),
+          // and true revives only land on the actually dead — otherwise any
+          // guest could resurrect/remote-heal anything anywhere (the revive
+          // half of the farm loop, boss respawns, aggro clears via stand-up).
+          try {
+            const _rid = m.id.slice(0, 48);
+            const _rdid = (typeof m.did === "string" && m.did) ? m.did.slice(0, 48) : null;
+            const _G = window.Game && window.Game.G;
+            let _ex = null, _ey = null, _isLiveCorpse = false, _liveHp = null, _isNpc = false;
+            try {
+              const _sr = _rdid ? M.dShared.get(_rid) : M.shared.get(_rid);
+              if (_sr && isFinite(+_sr.x) && isFinite(+_sr.y)) { _ex = +_sr.x; _ey = +_sr.y; }
+            } catch (e) {}
+            if (_G) {
+              try {
+                const _mo = (_G.mobs || []).find(x => x && x.id === _rid);
+                if (_mo) { if (isFinite(+_mo.x) && isFinite(+_mo.y) && _ex == null) { _ex = +_mo.x; _ey = +_mo.y; } _isLiveCorpse = !!_mo.corpse; _liveHp = +_mo.hp; }
+                else { const _n = (_G.npcs || []).find(x => x && x.id === _rid); if (_n) { const _nx = _n.x ?? _n.gx, _ny = _n.y ?? _n.gy; if (_ex == null && _nx != null && isFinite(+_nx) && isFinite(+_ny)) { _ex = +_nx; _ey = +_ny; } _isNpc = true; _liveHp = +_n.hp; } }
+              } catch (e) {}
+            }
+            // spawn-field fallback: a revive that materializes an unseen mob
+            // carries its coords in the message itself.
+            if (_ex == null && isFinite(+m.x) && isFinite(+m.y)) { _ex = +m.x; _ey = +m.y; }
+            if (_ex == null) return;
+            if (_rdid) { if (!senderInInstance(m.from, _rdid)) return; }
+            else {
+              const _rd = (m.dim === "hell" || m.dim === "heaven" || m.dim === "surf") ? m.dim : undefined;
+              if (!senderNear(m.from, _ex, _ey, _rd, 30)) return;
+            }
+            if (m.rv) {
+              // true revive on the living (non-corpse mob / hp>0 NPC) is a
+              // no-op below EXCEPT side effects — drop it here instead.
+              if (_liveHp != null && _liveHp > 0 && !_isLiveCorpse) return;
+            }
+          } catch (eR) { return; }
           if (window.Game && window.Game.applyRevive) window.Game.applyRevive(m.id.slice(0, 48), Math.max(1, Math.round(+m.hp || 0)), !!m.rv, (typeof m.did === "string" && m.did) ? m.did.slice(0, 48) : null, m);
         } catch (e) {}
         return;
@@ -1543,12 +1937,13 @@ window.MP = (() => {
           const from = String(m.from || "").toLowerCase();
           if (m.accept) {
             addAlly(from);
-            try { window.UI.toast("🤝 " + allyName(from) + " is now your ally — no damage either way, and you share the Known World map.", 6000); } catch (e) {}
+            try { window.UI.toast("🤝 " + allyName(from) + " is now your ally — no damage either way.", 6000); } catch (e) {}
               // they may have woken towers before we allied — catch up either way.
               try { shareTowersWithNewAlly(); } catch (e) {}
               try { shareFragmentsWithNewAlly(); } catch (e) {}
               try { sharePeterSlainWithNewcomer(); } catch (e) {}
               try { shareCommissionsWithNewAlly(); } catch (e) {}
+
             } else {
               try { window.UI.toast("🤝 " + allyName(from) + " declined your ally request.", 4000); } catch (e) {}
           }
@@ -1576,10 +1971,11 @@ window.MP = (() => {
           if (!offerId || typeof m.id !== "string" || !m.id) return;
           const from = String(m.from || "").toLowerCase();
           const oup = Math.max(0, Math.min(5, (m.up | 0) || 0));
+          const osin = Math.max(0, Math.min(5, (m.sin | 0) || 0));
           let onick = "";
           try { onick = String(m.nick == null ? "" : m.nick).trim().replace(/\s+/g, " ").slice(0, 24); } catch (e) { onick = ""; }
-          M.trade = { offerId, peer: from, peerName: allyName(from), dir: "in", myId: "", myN: 0, myUp: 0, myNick: "", theirId: m.id.slice(0, 40), theirN: Math.max(1, Math.min(99, m.n | 0 || 1)), theirUp: oup, theirNick: onick, stage: "offered", ts: Date.now() };
-          try { window.UI.toast("⚖️ " + allyName(from) + " offers " + tradeItemLabel(m.id, { up: oup, nick: onick }) + " ×" + M.trade.theirN + " — open ⚖️ Trade to answer.", 7000); } catch (e) {}
+          M.trade = { offerId, peer: from, peerName: allyName(from), dir: "in", myId: "", myN: 0, myUp: 0, myNick: "", mySin: 0, theirId: m.id.slice(0, 40), theirN: Math.max(1, Math.min(99, m.n | 0 || 1)), theirUp: oup, theirNick: onick, theirSin: osin, stage: "offered", ts: Date.now() };
+          try { window.UI.toast("⚖️ " + allyName(from) + " offers " + tradeLeg(m.id, M.trade.theirN, { up: oup, nick: onick, sin: osin }) + " — open ⚖️ Trade to answer.", 7000); } catch (e) {}
           try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e) {}
         } catch (e) {}
         return;
@@ -1594,9 +1990,10 @@ window.MP = (() => {
           tr.theirId = (typeof m.id === "string") ? m.id.slice(0, 40) : "";
           tr.theirN = tr.theirId ? Math.max(1, Math.min(99, m.n | 0 || 1)) : 0;
           tr.theirUp = Math.max(0, Math.min(5, (m.up | 0) || 0));
+          tr.theirSin = Math.max(0, Math.min(5, (m.sin | 0) || 0));
           try { tr.theirNick = String(m.nick == null ? "" : m.nick).trim().replace(/\s+/g, " ").slice(0, 24); } catch (e) { tr.theirNick = ""; }
           tr.stage = "countered";
-          try { window.UI.toast("⚖️ " + tr.peerName + (tr.theirId ? (" offers back " + tradeItemLabel(tr.theirId, { up: tr.theirUp, nick: tr.theirNick }) + " ×" + tr.theirN) : " asks for it as a gift") + " — approve in ⚖️ Trade.", 7000); } catch (e) {}
+          try { window.UI.toast("⚖️ " + tr.peerName + (tr.theirId ? (" offers back " + tradeLeg(tr.theirId, tr.theirN, { up: tr.theirUp, nick: tr.theirNick, sin: tr.theirSin || 0 })) : " asks for it as a gift") + " — approve in ⚖️ Trade.", 7000); } catch (e) {}
           try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e) {}
         } catch (e) {}
         return;
@@ -1684,6 +2081,18 @@ window.MP = (() => {
               else { try { if ((m.dim === "hell" || m.dim === "heaven" || m.dim === "surf") && m.dim !== mpDim()) return; } catch (e3) {} }
             }
           } catch (e2) {}
+          // the tamer's body must stand next to the beast, or any guest
+          // could despawn any mob anywhere (mass depop, boss denial).
+          try {
+            const _G = window.Game && window.Game.G;
+            let _tx = null, _ty = null, _td = null;
+            try { const _sr = M.shared.get(tid) || M.dShared.get(tid); if (_sr && isFinite(+_sr.x) && isFinite(+_sr.y)) { _tx = +_sr.x; _ty = +_sr.y; _td = _sr.dim; } } catch (e) {}
+            if (_tx == null) { try { const _mo2 = (_G.mobs || []).find(x => x && x.id === tid); if (_mo2 && isFinite(+_mo2.x) && isFinite(+_mo2.y)) { _tx = +_mo2.x; _ty = +_mo2.y; } } catch (e) {} }
+            if (_tx == null) return;
+            const _tdid2 = (typeof m.did === "string" && m.did) ? m.did : null;
+            if (_tdid2) { if (!senderInInstance(m.from, _tdid2)) return; }
+            else if (!senderNear(m.from, _tx, _ty, _td || undefined, 16)) return;
+          } catch (eT) { return; }
           const tdup = "tame:" + normMpDim(m.dim) + ":" + tid;
           if (netDedupe(tdup)) return;
           try { M.shared.delete(tid); } catch (e2) {}
@@ -1702,7 +2111,7 @@ window.MP = (() => {
         try {
           if (m.from === M.hash) return;
           if (typeof m.uid !== "string" || !m.uid) return;
-          if (window.Guild && window.Guild.onMpClaim) window.Guild.onMpClaim(m.uid.slice(0, 128), typeof m.boardId === "string" ? m.boardId.slice(0, 128) : "");
+          if (window.Guild && window.Guild.onMpClaim) window.Guild.onMpClaim(m.uid.slice(0, 128), typeof m.boardId === "string" ? m.boardId.slice(0, 128) : "", m.from);
         } catch (e) {}
         return;
       }
@@ -1779,6 +2188,12 @@ window.MP = (() => {
         // last-write-wins is safe; deduped by op so a doubled relay applies once.
         try {
           if (typeof m.id !== "string" || !m.id || m.id.length > 48) return;
+          // the opener's body must stand by the chest (chunk coords -> tiles),
+          // or anyone could loot/deny every chest on the map by id.
+          try {
+            if (!isFinite(+m.cx) || !isFinite(+m.cy)) return;
+            if (!senderNear(m.from, (+m.cx) * 16 + 8, (+m.cy) * 16 + 8, normMpDim(m.dim), 24)) return;
+          } catch (eP) { return; }
           const op = m.op === "removed" ? "removed" : "opened";
           const _pdim = normMpDim(m.dim);
           const did = "poi:" + _pdim + ":" + m.id + ":" + op;
@@ -1793,6 +2208,17 @@ window.MP = (() => {
         try {
           if (m.from === M.hash) return;
           if (typeof m.id !== "string" || !m.id || m.id.length > 48) return;
+          // the raider's body must stand by the corpse, or anyone could deny
+          // every corpse's loot cross-map by id.
+          try {
+            const _G = window.Game && window.Game.G;
+            let _lx = null, _ly = null;
+            try { const _lr = M.shared.get(m.id); if (_lr && isFinite(+_lr.x) && isFinite(+_lr.y)) { _lx = +_lr.x; _ly = +_lr.y; } } catch (e) {}
+            if (_lx == null && _G) { try { const _lm = (_G.mobs || []).find(x => x && x.id === m.id); if (_lm && isFinite(+_lm.x) && isFinite(+_lm.y)) { _lx = +_lm.x; _ly = +_lm.y; } } catch (e) {} }
+            if (_lx == null && _G) { try { const _ln = (_G.npcs || []).find(x => x && x.id === m.id); const _qx = _ln ? (_ln.x ?? _ln.gx) : null, _qy = _ln ? (_ln.y ?? _ln.gy) : null; if (_qx != null && isFinite(+_qx) && isFinite(+_qy)) { _lx = +_qx; _ly = +_qy; } } catch (e) {} }
+            if (_lx == null) return;
+            if (!senderNear(m.from, _lx, _ly, undefined, 14)) return;
+          } catch (eL) { return; }
           const did = "loot:" + m.id;
           if (netDedupe(did)) return;
           const rec = M.shared.get(m.id);
@@ -1829,6 +2255,24 @@ window.MP = (() => {
         try {
           if (!m.from || m.from === M.hash) return;
           if (netDedupe("peterSlain:" + String(m.from).toLowerCase() + ":" + String(m.did || ""))) return;
+          // stranger danger: a forged fall would otherwise close a stranger's
+          // campaign and despawn their live Peter. Witnesses (standing in
+          // that god-delve) accept regardless; everyone else only trusts
+          // allies — a stranger's claim is just a rumor toast.
+          try {
+            let _present = false;
+            try {
+              const _mine = myDungeonId();
+              if (_mine && m.did) {
+                const _b = (s) => String(s || "").replace(/_L\d+$/, "");
+                _present = (_b(_mine) === _b(m.did));
+              }
+            } catch (e) {}
+            if (!_present && !isAlliedHash(m.from)) {
+              try { window.UI.toast("👑 Word travels: " + String(m.name || "a traveler").slice(0, 16) + " claims Peter has fallen — but you share no bond to trust it.", 5000); } catch (e2) {}
+              return;
+            }
+          } catch (eA) { return; }
           applyRemotePeterSlain(m.did);
         } catch (e) {}
         return;
@@ -1838,36 +2282,71 @@ window.MP = (() => {
         // (no shard for us). Channel-wide like loot — no ally gate.
         // Simultaneous claims resolve deterministically on the hub-stamped
         // ts (ties break to the lower hash): the loser revokes their double
-        // so exactly one hero holds each dungeon's shard.
+        // so exactly one hero holds each dungeon's shard. Hell delves and
+        // surface delves share baseId numbers across dims, so sin claims
+        // (kind "sin") ride the separate sin ledger — same bid string, no
+        // collision.
         try {
           if (!m.from || m.from === M.hash) return;
-          const bids = m.t === "fragSync" && Array.isArray(m.bids) ? m.bids : [m.bid];
-          const tsArr = m.t === "fragSync" && Array.isArray(m.bidTs) ? m.bidTs : null;
-          const tag = m.t === "fragSync" ? "fragsync" : "fragclaim";
           const me = String(M.hash || "").toLowerCase();
-          for (let bi = 0; bi < bids.length; bi++) {
-            const raw = bids[bi];
+          const jobs = [];
+          try {
+            if (m.t === "fragSync") {
+              const bids = Array.isArray(m.bids) ? m.bids : [];
+              const tsArr = Array.isArray(m.bidTs) ? m.bidTs : null;
+              for (let bi = 0; bi < bids.length; bi++) {
+                const raw = bids[bi];
+                let kind = "hell";
+                try { if (raw && typeof raw === "object" && (raw.k === "sin" || raw.kind === "sin")) kind = "sin"; } catch (eK) {}
+                jobs.push({ raw, kind, ts: tsArr ? +tsArr[bi] : 0, sync: true });
+              }
+              const sBids = Array.isArray(m.sinBids) ? m.sinBids : [];
+              const sTsArr = Array.isArray(m.sinBidTs) ? m.sinBidTs : null;
+              for (let bi = 0; bi < sBids.length; bi++) jobs.push({ raw: sBids[bi], kind: "sin", ts: sTsArr ? +sTsArr[bi] : 0, sync: true });
+            } else {
+              let kind = (m.kind === "sin") ? "sin" : "hell";
+              try { if (m.bid && typeof m.bid === "object" && (m.bid.k === "sin" || m.bid.kind === "sin")) kind = "sin"; } catch (eK2) {}
+              jobs.push({ raw: m.bid, kind, ts: +m.ts, sync: false });
+            }
+          } catch (eJ) {}
+          for (let bi = 0; bi < jobs.length; bi++) {
+            const raw = jobs[bi].raw;
+            const kind = jobs[bi].kind === "sin" ? "sin" : "hell";
+            const isSync = !!jobs[bi].sync;
             const bid = String((raw && raw.b) || raw || "").replace(/_L\d+$/, "").slice(0, 64);
             if (!bid) continue;
-            if (netDedupe(tag + ":" + String(m.from).toLowerCase() + ":" + bid)) continue;
+            const tag = (isSync ? "fragsync" : "fragclaim") + ":" + kind + ":" + String(m.from).toLowerCase() + ":" + bid;
+            if (netDedupe(tag)) continue;
             let sts = 0;
             try {
-              const cand = tsArr ? +tsArr[bi] : +m.ts;
+              const cand = jobs[bi].ts;
               if (isFinite(cand) && cand > 0) sts = Math.min(cand, 4100000000000);
             } catch (eTs) { sts = 0; }
             let revoked = false;
             try {
               // live claims always carry the hub ts; sync entries without one
               // never revoke (legacy/unknown age loses to a known claim).
-              if (sts > 0 && window.Hell && window.Hell.ownsFragmentBid && window.Hell.ownsFragmentBid(bid) && window.Hell.claimTsFor && window.Hell.revokeFragmentClaim) {
-                const mineRaw = window.Hell.claimTsFor(bid);
-                const mine = (isFinite(+mineRaw) && +mineRaw > 0) ? +mineRaw : 0;
-                if (mine >= 0 && (sts < mine || (sts === mine && String(m.from).toLowerCase() < me))) {
-                  revoked = !!window.Hell.revokeFragmentClaim(bid, m.name);
+              if (sts > 0 && window.Hell) {
+                if (kind === "sin") {
+                  if (window.Hell.ownsSinFragmentBid && window.Hell.ownsSinFragmentBid(bid) && window.Hell.sinClaimTsFor && window.Hell.revokeSinFragmentClaim) {
+                    const mineRaw = window.Hell.sinClaimTsFor(bid);
+                    const mine = (isFinite(+mineRaw) && +mineRaw > 0) ? +mineRaw : 0;
+                    if (mine >= 0 && (sts < mine || (sts === mine && String(m.from).toLowerCase() < me))) {
+                      revoked = !!window.Hell.revokeSinFragmentClaim(bid, m.name);
+                    }
+                  }
+                } else {
+                  if (window.Hell.ownsFragmentBid && window.Hell.ownsFragmentBid(bid) && window.Hell.claimTsFor && window.Hell.revokeFragmentClaim) {
+                    const mineRaw = window.Hell.claimTsFor(bid);
+                    const mine = (isFinite(+mineRaw) && +mineRaw > 0) ? +mineRaw : 0;
+                    if (mine >= 0 && (sts < mine || (sts === mine && String(m.from).toLowerCase() < me))) {
+                      revoked = !!window.Hell.revokeFragmentClaim(bid, m.name);
+                    }
+                  }
                 }
               }
             } catch (eRv) { revoked = false; }
-            if (!revoked) { try { applyRemoteFragmentClaim(bid, m.name); } catch (e2) {} }
+            if (!revoked) { try { applyRemoteFragmentClaim(bid, m.name, kind); } catch (e2) {} }
           }
         } catch (e) {}
         return;
@@ -1876,6 +2355,10 @@ window.MP = (() => {
         if (m.hash === M.hash) return;
         try { window.UI.toast("🌐 " + (m.name || "A traveler") + " entered the channel.", 3000); } catch (e) {}
         try { refreshPeers(); } catch (e) {}
+        // look catch-up burst: a newcomer holds no remembered body, so
+        // ship the full look on the next tick (plus the 3s repair as
+        // backstop) instead of making them wait on a version-only tick.
+        try { M._lookSentAt = 0; } catch (e) {}
         // existing members dial the newcomer when we are the lower hash
         try { if (String(M.hash || "") < String(m.hash || "")) ensurePeer(m.hash, true); } catch (e) {}
         // catch-up burst: the newcomer missed our tower wake + delve claims.
@@ -1932,20 +2415,36 @@ window.MP = (() => {
       }
       if (m.t === "give") {
         const gup = Math.max(0, Math.min(5, (m.up | 0) || 0));
+        const gsin = Math.max(0, Math.min(5, (m.sin | 0) || 0));
         let gnick = "";
         try { gnick = String(m.nick == null ? "" : m.nick).trim().replace(/\s+/g, " ").slice(0, 24); } catch (e) { gnick = ""; }
-        const did = "give:" + String(m.from) + ":" + String(m.to) + ":" + String(m.id) + ":" + String(m.n) + ":" + gup + ":" + gnick + ":" + String(m.ts || "");
+        const did = "give:" + String(m.from) + ":" + String(m.to) + ":" + String(m.id) + ":" + String(m.n) + ":" + gup + ":" + gnick + ":" + gsin + ":" + String(m.ts || "");
         if (netDedupe(did)) return;
         if (m.to === M.hash) {
           try {
-            window.Items.addItem(window.Game.G.player, m.id, m.n, { up: gup, nick: gnick });
-            // hell fragments arrive WITH their delve-claims: the handed bids
-            // become OURS (spent-markers cleared) so the pooled hero can reach
-            // 12/12 and forge the sphere. Spheres just work — E on a far
-            // tower wakes the whole network.
+            // the server routes but never debits: only real items may arrive
+            // (a forged id would otherwise corrupt the pack), counts are
+            // clamped, and fragment bids ride only on real fragment gifts.
+            try {
+              const _gid = String(m.id || "");
+              if (_gid !== "gold" && !(window.Items && window.Items.ITEMS && window.Items.ITEMS[_gid])) return;
+            } catch (eG0) { return; }
+            const _gn = (String(m.id) === "gold") ? Math.max(1, Math.min(9999999, m.n | 0 || 1)) : Math.max(1, Math.min(99, m.n | 0 || 1));
+            // gold arrives as a balance bump, not an inventory stack
+            if (String(m.id) === "gold") {
+              try { const pp = window.Game.G.player; pp.gold = ((pp.gold | 0) || 0) + _gn; } catch (eG) {}
+            } else {
+              window.Items.addItem(window.Game.G.player, m.id, _gn, { up: gup, nick: gnick, sin: gsin });
+            }
+            // hell + sin fragments arrive WITH their delve-claims: the handed
+            // bids become OURS (spent-markers cleared) so the pooled hero's
+            // distinct count grows with the stack. Spheres just work — E on a
+            // far tower wakes the whole network.
             try {
               if (m.id === "hell_fragment" && window.Hell && window.Hell.receiveFragmentBids) {
-                window.Hell.receiveFragmentBids(m.bids, m.n | 0 || 1, m.fromName);
+                window.Hell.receiveFragmentBids(m.bids, _gn, m.fromName);
+              } else if (m.id === "sin_fragment" && window.Hell && window.Hell.receiveSinFragmentBids) {
+                window.Hell.receiveSinFragmentBids(m.bids, _gn, m.fromName);
               } else if (m.id === "hell_sphere" && window.UI && window.UI.toast) {
                 window.UI.toast("🔮 A Hell Sphere hums in your pack — E on a far hell tower (1000 out) to wake every tower.", 6000);
               }
@@ -1959,11 +2458,11 @@ window.MP = (() => {
               if (ref && tr && tr.offerId === ref && tr.dir === "in" && tr.stage === "countered") {
                 tr.stage = "done";
                 if (tr.myId) {
-                const backId = tr.myId, backN = tr.myN, backV = { up: tr.myUp || 0, nick: tr.myNick || "" };
+                const backId = tr.myId, backN = tr.myN, backV = { up: tr.myUp || 0, nick: tr.myNick || "", sin: tr.mySin || 0 };
                 (async () => {
                   try {
                     await give(String(m.from || "").toLowerCase(), backId, backN, undefined, backV);
-                    window.UI.toast("⚖️ Trade complete — you give " + itemLabel(backId, backV) + " ×" + backN + " back.", 6000);
+                    window.UI.toast("⚖️ Trade complete — you give " + tradeLeg(backId, backN, backV) + " back.", 6000);
                   } catch (e2) { window.UI.toast("⚠️ " + (e2.message || "Counter-give failed."), 5000); }
                   try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e3) {}
                 })();
@@ -1974,10 +2473,10 @@ window.MP = (() => {
             } catch (e) {}
             window.Game.saveGame(true);
             try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) {}
-            window.UI.toast("🎁 " + (m.fromName || "A traveler") + " gave you " + m.n + "× " + itemLabel(m.id, { up: gup, nick: gnick }) + ".", 5000);
+            window.UI.toast("🎁 " + (m.fromName || "A traveler") + " gave you " + tradeLeg(m.id, _gn, { up: gup, nick: gnick, sin: gsin }) + ".", 5000);
           } catch (e) {}
         } else if (m.from !== M.hash) {
-          pushSys("🎁 " + (m.fromName || "Someone") + " gave " + m.n + "× " + itemLabel(m.id, { up: gup, nick: gnick }) + ".");
+          pushSys("🎁 " + (m.fromName || "Someone") + " gave " + tradeLeg(m.id, m.n, { up: gup, nick: gnick, sin: gsin }) + ".");
         }
         return;
       }
@@ -1986,11 +2485,21 @@ window.MP = (() => {
         if (netDedupe(did)) return;
         if (m.to === M.hash) {
           try {
+            // heals only land from a nearby body (heal-spell range): no more
+            // cross-map godmode healing — or cross-map boss healing to deny
+            // someone else's kill. Amount is clamped; the min() cap already
+            // bounds it to maxHp.
+            try {
+              const _Gp = window.Game && window.Game.G;
+              const _hx = _Gp && _Gp.player ? +_Gp.player.x : NaN, _hy = _Gp && _Gp.player ? +_Gp.player.y : NaN;
+              if (!senderNear(m.from, _hx, _hy, undefined, 16)) return;
+            } catch (eH0) { return; }
+            const _hamt = Math.max(1, Math.min(999999, Math.round(+m.amount || 0)));
             const p = window.Game.G.player;
-            p.hp = Math.min(p.maxHp, p.hp + m.amount);
-            try { window.Game.addFloatText(p.x, p.y - 0.5, "+" + m.amount, "#5dd68a"); } catch (e) {}
+            p.hp = Math.min(p.maxHp, p.hp + _hamt);
+            try { window.Game.addFloatText(p.x, p.y - 0.5, "+" + _hamt, "#5dd68a"); } catch (e) {}
             try { window.Sfx.heal(); } catch (e) {}
-            window.UI.toast("💚 " + (m.fromName || "A traveler") + " heals you (+" + m.amount + " HP).", 4000);
+            window.UI.toast("💚 " + (m.fromName || "A traveler") + " heals you (+" + _hamt + " HP).", 4000);
             try { window.UI.updateHUD(); } catch (e) {}
           } catch (e) {}
         }
@@ -2002,11 +2511,18 @@ window.MP = (() => {
         return;
       }
       if (m.t === "sleepDone") {
+        // hub-originated only (mpSleep RPC fans it out with no dayTime):
+        // forged dayTimes from members are dropped. The hub's message
+        // carries no `from`, so any stamped sender is a forgery.
+        try { if (m.from) return; } catch (e) { return; }
         onSleepDone(m.dayTime);
         return;
       }
       if (m.t === "partyMax") {
         try {
+          // host-only setting (mpPartyMax RPC enforces it server-side too):
+          // belt-and-braces so a forged relay message can't change caps.
+          try { if (String(m.from || "").toLowerCase() !== String(M.hostHash || "").toLowerCase()) return; } catch (e) { return; }
           const _pm = clampPartyMax(+m.partyMax);
           if (_pm !== M.partyMax) {
             M.partyMax = _pm;
@@ -2096,7 +2612,8 @@ window.MP = (() => {
   // drop it instead of parading a frozen ghost for the full 60s backstop.
   // Clocks stay comparable because both stamps are hub-clock (our own
   // lastSeen minus theirs). Reconnecting is seamless: the next accepted
-  // pos recreates the entry, and name/look/gear ride every pos.
+  // pos recreates the entry; name/gear ride every pos while the full look
+  // ships on change/join/repair (version-only ticks otherwise).
   function noteHubRoster(members) {
     try {
       const now = Date.now();
@@ -2147,6 +2664,10 @@ window.MP = (() => {
   }
   function applyJoin(j) {
     M.spawnType = j.spawnType; M.spawnName = j.spawnName;
+    // v36: the host seed salts every guest's ground for this channel.
+    try {
+      if (j && j.worldSeed != null) { M.worldSeed = j.worldSeed >>> 0; M.worldSeedText = String(j.worldSeedText || M.worldSeedText || M.worldSeed); }
+    } catch (e) {}
     // Clock comes from the host's live snapshots, not the join reply. The hub
     // sends a constant compat filler; never let it clobber the local clock.
     M.hostHash = j.host ? String(j.host).toLowerCase() : (M.hostHash || null);
@@ -2445,6 +2966,56 @@ window.MP = (() => {
     try { await rpc("mpSave", { channelId: M.channelId, hash: M.hash }); } catch (e) {}
     return true;
   }
+  // Host handoff support: force the remembered-traveler roll to disk NOW
+  // (saveNow throttles it to every 30s) so a channel export packs fresh
+  // guests, and so the next host inherits every traveler's character.
+  async function flushVisitorsNow() { try { return await flushVisitorsToDisk(true); } catch (e) { return false; } }
+  // ---------- multiplayer world import (take over hosting) ----------
+  // Writes a channel-backup file into local storage and registers it as a
+  // hostable world: same world code when it's free here (one world, new
+  // host), a fresh code when the caller asks (opts.fresh) or the payload
+  // carries no usable code. The seed rides the registry record, so the new
+  // host bakes the same ground — same town, same builds, same remembered
+  // travelers. Must be called while offline (never mid-channel).
+  async function importHostWorld(payload, opts) {
+    try {
+      if (!payload || typeof payload !== "object") return { ok: false, error: "That file is not an Emberhold save (unreadable JSON)." };
+      if (payload.app && payload.app !== "emberhold") return { ok: false, error: "That file is not an Emberhold save." };
+      if (payload.kind !== "channel-backup") return { ok: false, error: "That file is a singleplayer slot backup — import it from Save files, not here." };
+      if (M.active) return { ok: false, error: "Leave the multiplayer channel first — imports land while offline." };
+      if (!window.World || !window.World.importChannelData) return { ok: false, error: "Import isn't ready — reload the page." };
+      opts = (opts && typeof opts === "object") ? opts : {};
+      let id = null;
+      if (opts.fresh) id = genWorldId();
+      else {
+        const want = String(opts.targetId || payload.channelId || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+        id = MP_WORLD_RE.test(want) ? want : genWorldId();
+      }
+      const meta = (payload.world && typeof payload.world === "object") ? payload.world : {};
+      let seed = (meta.worldSeed >>> 0) || 0;
+      let seedText = (typeof meta.worldSeedText === "string" && meta.worldSeedText) ? meta.worldSeedText.slice(0, 32) : "";
+      if (seed && !seedText) { try { seedText = seed.toString(36); } catch (e) { seedText = ""; } }
+      const res = await window.World.importChannelData(id, payload);
+      if (!res || !res.ok) return res;
+      const existing = getHostWorld(id);
+      const now = Date.now();
+      const rawName = (typeof meta.name === "string" && meta.name.trim()) ? meta.name.trim().slice(0, 32) : "";
+      const rec = {
+        id,
+        name: (rawName || (existing && existing.name) || "Imported World").slice(0, 32) || "Imported World",
+        created: (existing && existing.created) || now,
+        lastHosted: 0,
+        partyMax: clampPartyMax(meta.partyMax != null ? meta.partyMax : (existing ? existing.partyMax : 4)),
+        spawnType: (typeof meta.spawnType === "string" && meta.spawnType ? meta.spawnType : (existing ? existing.spawnType : "")).slice(0, 16),
+        spawnName: (typeof meta.spawnName === "string" && meta.spawnName ? meta.spawnName : (existing ? existing.spawnName : "")).slice(0, 32),
+        worldSeed: seed >>> 0,
+        worldSeedText: seedText,
+      };
+      const arr = listHostWorlds().filter((w) => w.id !== id);
+      arr.push(rec); saveHostWorlds(arr);
+      return { ok: true, world: rec, counts: res.counts, skippedHeroes: res.skippedHeroes || 0, keptId: id === String(payload.channelId || "").toUpperCase(), seedMissing: !seed };
+    } catch (e) { return { ok: false, error: "Import failed — try again." }; }
+  }
   // Planted torches ride the pos channel change-gated (like appearance):
   // torch layouts barely change, so resend only on change (+ a 20s repair
   // so joiners converge). Compact [x, y, scope, lvl] arrays: scope 0 =
@@ -2572,6 +3143,48 @@ window.MP = (() => {
       return undefined;
     } catch (e) { return undefined; }
   }
+  // ---- follower/beast sender velocity (tiles/sec, EMA per entity) ----
+  // Receivers extrapolate along it when a tick is late, exactly like the
+  // hero velocity above. Resets on time gaps and teleports. Keyed by entity
+  // id so each companion keeps its own motion state; pruned when the roster
+  // shrinks.
+  function followerVel(map, id, x, y, nowT) {
+    try {
+      id = String(id || "");
+      if (!id || !isFinite(x) || !isFinite(y)) return [0, 0];
+      let st = map[id];
+      if (!st) { st = { x, y, t: nowT, vx: 0, vy: 0 }; map[id] = st; return [0, 0]; }
+      const dt = (nowT - (st.t || 0)) / 1000;
+      if (st.t && dt > 0.005 && dt < 1) {
+        const dx = x - st.x, dy = y - st.y;
+        if (Math.hypot(dx, dy) > 14) { st.vx = 0; st.vy = 0; }
+        else {
+          const ivx = Math.max(-30, Math.min(30, dx / dt));
+          const ivy = Math.max(-30, Math.min(30, dy / dt));
+          st.vx = st.vx * 0.6 + ivx * 0.4;
+          st.vy = st.vy * 0.6 + ivy * 0.4;
+          if (Math.hypot(st.vx, st.vy) < 0.12) { st.vx = 0; st.vy = 0; }
+        }
+      } else if (!(st.t && dt < 1)) { st.vx = 0; st.vy = 0; }
+      st.x = x; st.y = y; st.t = nowT;
+      return [st.vx, st.vy];
+    } catch (e) { return [0, 0]; }
+  }
+  function pruneVelMap(map, keepIds) {
+    try {
+      for (const k of Object.keys(map)) if (!keepIds.has(k)) delete map[k];
+      if (Object.keys(map).length > 40) {
+        const ks = Object.keys(map);
+        for (let i = 0; i < ks.length - 40; i++) delete map[ks[i]];
+      }
+    } catch (e) {}
+  }
+  // ---- ally hearth share: REMOVED ----
+  // Every hearth pin already travels (visited or unexplored preview), so
+  // allies no longer exchange visited-hearth lists. Stubs stay so old
+  // callers/remotes don't break; they send/receive nothing.
+  function localHearthEntries() { return []; }
+  function allySeenOut() { return {}; }
   function sendPos() {
     if (!M.active) return;
     try {
@@ -2617,19 +3230,37 @@ window.MP = (() => {
         } else if (!(M._lastPosT && dtS < 1)) { vx = 0; vy = 0; }
       } catch (e) {}
       M._svx = vx; M._svy = vy; M._lastPosX = px; M._lastPosY = py; M._lastPosT = nowT;
-      // Appearance rides EVERY pos (like equipped weapon/armor ids), not
-      // change-gated: hot state travels the unordered unreliable fast lane
-      // whenever it is open, and the seq gate drops any message that
-      // arrives after a newer one. A gated look (1 in ~24 messages, and the
-      // biggest one — systematically the most likely to arrive late) then
-      // takes many 3s repairs to converge, so newcomers render the default
-      // human for ~half a minute while movement looks perfect. ~100 bytes
-      // per tick is negligible next to the equipment ids already here.
-      // Absent (no local look yet) keeps the peer's last-known, as before.
-      let appOut = undefined;
+      // Hero look rides versioned (v333+), not every tick: the full packed
+      // look (~100 bytes) sends ONCE when it changes (or a newcomer
+      // arrives, or the 3s repair fires) and receivers remember it;
+      // every tick carries only the tiny version (lkv). Absent keeps the
+      // peer's last-known look, as before. Unordered-lane safety comes
+      // from the repair + join burst (not per-tick spam): a newcomer or
+      // a dropped full converges on the next full, ≤3s out. Gear ids
+      // (w/a/s/o) still ride every tick — they change mid-fight.
+      // Reincarnation just swaps p.appearance: the sig changes, the
+      // version bumps, and the new body ships on the next tick.
+      let appOut = undefined, lookV = undefined;
       try {
-        if (window.Appearance && p.appearance) appOut = window.Appearance.pack(p.appearance) || undefined;
-      } catch (e) { appOut = undefined; }
+        if (window.Appearance && p.appearance) {
+          const packed = window.Appearance.pack(p.appearance) || null;
+          if (packed) {
+            let sig = null;
+            try { sig = JSON.stringify(packed); } catch (e2) { sig = null; }
+            if (sig !== M._lookSig) {
+              M._lookSig = sig;
+              M._lookSeq = ((M._lookSeq | 0) + 1) & 0x7fffffff;
+              if (!(M._lookSeq > 0)) M._lookSeq = 1;
+              appOut = packed;
+              M._lookSentAt = nowT;
+            } else if (nowT - (M._lookSentAt || 0) > 3000) {
+              appOut = packed;
+              M._lookSentAt = nowT;
+            }
+            lookV = M._lookSeq || undefined;
+          }
+        }
+      } catch (e) { appOut = undefined; lookV = undefined; }
     // Disciples of Shadow, seen by everyone else: living clone positions
     // (+hp for the ditto bar) so fellow travelers render perfect copies of
     // the hero and host-side mobs can be fooled. Compact triples, cap 4.
@@ -2664,12 +3295,32 @@ window.MP = (() => {
         for (const _n of _G.npcs) {
           if (!_n || !_n.inParty) continue;
           const _pe = { n: String(_n.name || "Ally").slice(0, 24), lv: Math.max(1, Math.min(125, _n.lv | 0 || 1)), hp: Math.max(0, Math.ceil(_n.hp || 0)), maxHp: Math.max(1, _n.maxHp || 40) };
+          // stable identity for the receiver's interp recs (roster order
+          // shifts when members join/leave — index alone misattributes)
+          try { if (_n.id) _pe.id = String(_n.id).slice(0, 48); } catch (e2i) {}
           try {
             const _nx = +(_n.x ?? _n.gx), _ny = +(_n.y ?? _n.gy);
-            if (isFinite(_nx) && isFinite(_ny)) { _pe.x = +_nx.toFixed(2); _pe.y = +_ny.toFixed(2); }
+            if (isFinite(_nx) && isFinite(_ny)) {
+              _pe.x = +_nx.toFixed(2); _pe.y = +_ny.toFixed(2);
+              try {
+                const _pv = followerVel(M._pVel, _n.id, _nx, _ny, nowT);
+                if (_pv && (Math.abs(_pv[0]) > 0.05 || Math.abs(_pv[1]) > 0.05)) {
+                  _pe.vx = +_pv[0].toFixed(2); _pe.vy = +_pv[1].toFixed(2);
+                }
+              } catch (e2v) {}
+            }
           } catch (e2) {}
           if (_n.role) _pe.role = String(_n.role).slice(0, 16);
           if (_n.tint) _pe.tint = String(_n.tint).slice(0, 16);
+          // worn gear rides along (v300) so fellow travelers see gifted
+          // steel on our companions, not empty hands. "-" clears a stale
+          // blade on the other side when we unequip (same sentinel as hero
+          // gear — relay JSON drops null/undefined, so only "-" clears).
+          try {
+            _pe.w = (_n.equipment && _n.equipment.weapon) || "-";
+            _pe.a = (_n.equipment && _n.equipment.armor) || "-";
+            _pe.s = (_n.equipment && _n.equipment.shield) || "-";
+          } catch (e2g) { }
           try {
             const _psig = (window.Appearance && _n.appearance) ? JSON.stringify(window.Appearance.pack(_n.appearance)) : "-";
             if (_psig !== M._partyAppSig[_n.id] || _appTick) { M._partyAppSig[_n.id] = _psig; if (_psig !== "-") _pe.app = window.Appearance.pack(_n.appearance); }
@@ -2701,9 +3352,19 @@ window.MP = (() => {
           if (!_t || _t.stabled || !(_t.hp > 0) || _t.breeding) continue;
           if (_rideId && String(_t.id) === _rideId) continue;
           const _te = { k: String(_t.kind || "beast").slice(0, 24), n: String(_t.name || _t.kind || "Beast").slice(0, 24), lv: Math.max(1, Math.min(125, _t.lv | 0 || 1)), hp: Math.max(0, Math.ceil(_t.hp || 0)), maxHp: Math.max(1, _t.maxHp || 40) };
+          // stable identity for the receiver's interp recs (see party above)
+          try { if (_t.id) _te.id = String(_t.id).slice(0, 48); } catch (e2i) {}
           try {
             const _tx = +_t.x, _ty = +_t.y;
-            if (isFinite(_tx) && isFinite(_ty)) { _te.x = +_tx.toFixed(2); _te.y = +_ty.toFixed(2); }
+            if (isFinite(_tx) && isFinite(_ty)) {
+              _te.x = +_tx.toFixed(2); _te.y = +_ty.toFixed(2);
+              try {
+                const _tv = followerVel(M._tVel, _t.id, _tx, _ty, nowT);
+                if (_tv && (Math.abs(_tv[0]) > 0.05 || Math.abs(_tv[1]) > 0.05)) {
+                  _te.vx = +_tv[0].toFixed(2); _te.vy = +_tv[1].toFixed(2);
+                }
+              } catch (e2v) {}
+            }
           } catch (e2) {}
           if (typeof _t.tint === "string" && _t.tint) _te.tint = _t.tint.slice(0, 16);
           if (_t.isBoss) _te.boss = true;
@@ -2714,6 +3375,23 @@ window.MP = (() => {
         if (!tameOut.length) tameOut = null;
       }
     } catch (e) { tameOut = null; }
+    // prune departed companions from the velocity maps (bounds the EMA state)
+    try {
+      const _pk = new Set();
+      try { for (const _n of ((_G && _G.npcs) || [])) if (_n && _n.inParty && _n.id) _pk.add(String(_n.id)); } catch (e) {}
+      pruneVelMap(M._pVel, _pk);
+    } catch (e) {}
+    try {
+      const _tk = new Set();
+      try {
+        const _G2b = window.Game && window.Game.G;
+        const _p2b = _G2b && _G2b.player;
+        const _tsb = (_p2b && window.Entities && window.Entities.activeTames) ? window.Entities.activeTames(_p2b) : ((_p2b && _p2b.tames) || []);
+        for (const _t of (_tsb || [])) if (_t && _t.id) _tk.add(String(_t.id));
+      } catch (e) {}
+      pruneVelMap(M._tVel, _tk);
+    } catch (e) {}
+    // ally hearth share removed: nothing to send.
       const obj = {
         t: "pos", channelId: M.channelId, hash: M.hash,
         sq: nextSq(), st: nowT, ep: M._epoch,
@@ -2740,6 +3418,7 @@ window.MP = (() => {
         // the other side when someone unequips. Old clients read "-" as
         // "no such item" and draw empty hands — same visual, no breakage.
         app: appOut,
+        lkv: lookV,
         w: (p.equipment && p.equipment.weapon) || "-",
         party: partyOut,
         tm: tameOut,
@@ -2757,6 +3436,7 @@ window.MP = (() => {
         // player-built overlays (change-gated above: home portals, charter
         // stalls, placed furniture near the sender; old senders omit it).
         pl: placeOut(),
+        // ally hearth share removed (was: seen/seenV).
       };
       // Shooter-style split: P2P carries every tick (~20Hz) for direct-path
       // smoothness. The relay is fallback + durable hub — but it must NOT
@@ -2796,13 +3476,29 @@ window.MP = (() => {
     try { if (window.Game && window.Game.G && window.Game.G.player && window.Game.G.player.inDungeon) return; } catch (e) {}
     // the host's snap is the authority — hosts don't also emit area batches
     if (isHost()) return;
-    // host fresh (<6s): stay silent, its truth wins. Otherwise fall back to
+    // Host-missing fallback: even while the host is fresh, entities it never
+    // snapshotted (a remote bubble it hasn't loaded — the far-away client
+    // case) still need a publisher, or kills there are dropped by the host
+    // (no ent) while the guest waits for a snapshot that never comes. Publish
+    // ONLY those host-missing ids (everything else stays silent so truths
+    // never double-count). When the host goes quiet, fall back to full
     // area-sim publishing until its snapshots resume.
-    try { if (Date.now() - (M.lastHostSnap || 0) < 6000) return; } catch (e) {}
+    let missingOnly = false;
+    try { missingOnly = (Date.now() - (M.lastHostSnap || 0) < 6000); } catch (e) { missingOnly = false; }
     // thin-client rule: only the elected area simulator publishes positions.
     // Everyone else stays silent here (hits still flow instantly via sendHit),
     // so one client owns each NPC/mob and the host relays a single truth.
     try { if (!amAreaSim()) return; } catch (e) {}
+    const hostMissing = (id) => {
+      try {
+        if (!missingOnly) return true;
+        if (!id) return false;
+        const rec = M.shared.get(String(id).slice(0, 48));
+        if (!rec || !rec.hostAuth) return true;
+        if (Date.now() - (rec.lastUpdate || 0) > 8000) return true;
+        return false;
+      } catch (e) { return true; }
+    };
     try {
       const G = window.Game && window.Game.G;
       if (!G || !G.player) return;
@@ -2811,7 +3507,7 @@ window.MP = (() => {
       try {
         const npcs = (G.npcs || []).slice()
           .map(n => ({ n, d: Math.hypot((n.x ?? n.gx ?? px) - px, (n.y ?? n.gy ?? py) - py) }))
-          .filter(o => o.d < 40 && o.n && o.n.id && !o.n.inParty)
+          .filter(o => o.d < 40 && o.n && o.n.id && !o.n.inParty && hostMissing(o.n.id))
           .sort((a, b) => a.d - b.d).slice(0, 15);
         for (const { n } of npcs) {
           list.push({
@@ -2822,15 +3518,22 @@ window.MP = (() => {
             role: String(n.role || "villager").slice(0, 16), tint: String(n.tint || "").slice(0, 16), ts: Date.now(),
             face: isFinite(n.faceAng) ? +(+n.faceAng).toFixed(2) : 0,
             app: (window.Appearance && n.appearance) ? window.Appearance.pack(n.appearance) : undefined,
+            // worn gear (v300): "-" clears a stale blade (see sendPos).
+            w: (n.equipment && n.equipment.weapon) || "-",
+            a: (n.equipment && n.equipment.armor) || "-",
+            s: (n.equipment && n.equipment.shield) || "-",
           });
           if (n.looted) list[list.length - 1].looted = true;
+          // death clock rides so whoever absorbs the kill (host merge)
+          // revives on the sim's schedule instead of a fresh one.
+          if (!(n.hp > 0)) { if (n.deadAt) list[list.length - 1].dt = n.deadAt; if (n.deadUntil) list[list.length - 1].du = n.deadUntil; }
         }
       } catch (e) {}
       try {
         const mobs = (G.mobs || []).slice()
           // corpses ride along while lootable (see sendSnap): the kill must
           // leave a body on every screen, not just the simulator's.
-          .filter(mo => mo && mo.id && !(mo.remoteOwned) && (!mo.corpse || !mo.looted))
+          .filter(mo => mo && mo.id && !(mo.remoteOwned) && (!mo.corpse || !mo.looted) && hostMissing(mo.id))
           .map(mo => ({ mo, d: Math.hypot((mo.x || 0) - px, (mo.y || 0) - py) }))
           .filter(o => o.d < 34)
           .sort((a, b) => a.d - b.d).slice(0, 12);
@@ -2844,6 +3547,9 @@ window.MP = (() => {
             gold: (mo.corpse ? Math.max(0, Math.round(mo.corpseGold || 0)) : undefined),
           });
           if (mo.looted) list[list.length - 1].looted = true;
+          // death clock rides so whoever absorbs the kill revives on the
+          // sim's schedule instead of a fresh one.
+          if (!(mo.hp > 0)) { if (mo.deadAt) list[list.length - 1].dt = mo.deadAt; if (mo.deadUntil) list[list.length - 1].du = mo.deadUntil; }
           // quest-contract tags (fallback publisher path — see sendSnap)
           if (mo.questGuild) list[list.length - 1].qg = String(mo.questGuild).slice(0, 48);
           if (mo.questKind) list[list.length - 1].qk = String(mo.questKind).slice(0, 24);
@@ -2994,6 +3700,7 @@ window.MP = (() => {
       broadcastNet({
         t: "dHurt", channelId: M.channelId, hash: M.hash, from: M.hash, to: toHash,
         did: String(did).slice(0, 48), dim: mpDim(), amount, magic: !!info.magic, crit: !!info.crit, status: st,
+        isStatus: !!info.isStatus, el: String(info.el || "physical").slice(0, 16), fam: String(info.fam || "unarmed").slice(0, 16),
         move: (typeof info.move === "string" && info.move) ? info.move.slice(0, 32) : null,
         fromName: String(info.fromName || "Something").slice(0, 24),
         fromRole: String(info.fromRole || "").slice(0, 16),
@@ -3148,6 +3855,7 @@ window.MP = (() => {
       broadcastNet({
         t: "phit", channelId: M.channelId, hash: M.hash, from: M.hash, to: toHash,
         amount, magic: !!info.magic, crit: !!info.crit, status: st,
+        isStatus: !!info.isStatus, el: String(info.el || "physical").slice(0, 16), fam: String(info.fam || "unarmed").slice(0, 16),
         move: (typeof info.move === "string" && info.move) ? info.move.slice(0, 32) : null,
         fromName: String(info.fromName || "Something").slice(0, 24),
         fromRole: String(info.fromRole || "").slice(0, 16),
@@ -3269,7 +3977,7 @@ window.MP = (() => {
             broadcastNet({
               t: "hurt", channelId: M.channelId, hash: M.hash, from: M.hash, to: toHash,
               amount: amt0, magic: !!info0.magic, crit: !!info0.crit,
-              status: st0,
+              status: st0, isStatus: !!info0.isStatus,
               move: (typeof info0.move === "string" && info0.move) ? info0.move.slice(0, 32) : null,
               el: String(info0.el || "physical").slice(0, 16),
               fam: String(info0.fam || "unarmed").slice(0, 16),
@@ -3307,7 +4015,7 @@ window.MP = (() => {
         broadcastNet({
           t: "hurt", channelId: M.channelId, hash: M.hash, from: M.hash, to: k,
           amount: amt, magic: !!info.magic, crit: !!info.crit,
-          status: st,
+          status: st, isStatus: !!info.isStatus,
           move: (typeof info.move === "string" && info.move) ? info.move.slice(0, 32) : null,
           el: String(info.el || "physical").slice(0, 16),
           fam: String(info.fam || "unarmed").slice(0, 16),
@@ -3396,7 +4104,7 @@ window.MP = (() => {
         o.abId = String(evt.abId || "").slice(0, 24);
         o.color = String(evt.color || "#ffffff").slice(0, 16);
         if (isFinite(+evt.r)) o.r = Math.max(0.3, Math.min(8, +evt.r));
-        if (isFinite(+evt.life)) o.life = Math.max(0.5, Math.min(9, +evt.life));
+        if (isFinite(+evt.life)) o.life = Math.max(0.5, Math.min(20, +evt.life));
         if (isFinite(+evt.pulseR)) o.pulseR = Math.max(0.5, Math.min(8, +evt.pulseR));
         if (isFinite(+evt.ang)) o.ang = +evt.ang;
         if (isFinite(+evt.seed)) o.seed = +evt.seed;
@@ -3408,7 +4116,7 @@ window.MP = (() => {
         o.mode = evt.mode === "orbit" ? "orbit" : "homing";
         if (isFinite(+evt.vx)) o.vx = Math.max(-30, Math.min(30, +evt.vx));
         if (isFinite(+evt.vy)) o.vy = Math.max(-30, Math.min(30, +evt.vy));
-        if (isFinite(+evt.life)) o.life = Math.max(0.5, Math.min(9, +evt.life));
+        if (isFinite(+evt.life)) o.life = Math.max(0.5, Math.min(20, +evt.life));
         if (isFinite(+evt.ang)) o.ang = +evt.ang;
         if (isFinite(+evt.angSpd)) o.angSpd = Math.max(0.5, Math.min(8, +evt.angSpd));
         if (isFinite(+evt.radius)) o.radius = Math.max(0.5, Math.min(5, +evt.radius));
@@ -3822,16 +4530,7 @@ window.MP = (() => {
   }
   // Measure relay round-trip (rpc echo) for the presence readout. Cheap (~2/s
   // max, 5s cadence) and never blocks gameplay on failure.
-  async function pingRelay() {
-    if (!M.active || !M.sockOpen) return null;
-    try {
-      const t0 = performance.now();
-      await rpc("mpPeers", { channelId: M.channelId });
-      const ms = Math.round((performance.now() - t0) * 10) / 10;
-      try { M.netStats.relayMs = ms; M.netStats.lastPing = Date.now(); } catch (e) {}
-      return ms;
-    } catch (e) { return null; }
-  }
+  async function pingRelay() { return null; }
   // ---- shared corpse raids: one raider per corpse ----
   function notifyLooted(id) {
     if (!M.active) return;
@@ -3975,8 +4674,117 @@ window.MP = (() => {
     if (cur.length) out.push(cur);
     return out.length ? out : [[]];
   }
+  // Fallback-sim absorption (host only): an elected guest sim owns every
+  // bubble the host doesn't occupy — while the host delves, is suspended,
+  // or quiet. Its kills/loot live only in the fallback batches, so without
+  // absorbing them the host's DB never records the death and its next
+  // snapshot resurrects the body on every screen (the instant die/revive
+  // loop). Adoption is wounds-only — HP can only drop, the dead stay dead,
+  // loot stays raided, never the reverse — plus the sim's death clock, so
+  // revives converge instead of flapping. Runs on the snap timer even while
+  // the host delves (called at the top of sendSnap, before its dungeon gate).
+  function absorbFallbackSims() {
+    try {
+      if (!M.active || !isHost()) return;
+      const G = window.Game && window.Game.G;
+      if (!G || !G.player) return;
+      const now = Date.now();
+      let hpx = null, hpy = null, hostOverworld = false;
+      try {
+        if (!G.player.inDungeon && isFinite(+G.player.x) && isFinite(+G.player.y)) {
+          hpx = +G.player.x; hpy = +G.player.y; hostOverworld = true;
+        }
+      } catch (e) {}
+      for (const s of M.shared.values()) {
+        try {
+          if (!s || !s.id || s.hostAuth) continue;
+          if (!isFinite(+s.x) || !isFinite(+s.y)) continue;
+          if (now - (s.lastUpdate || 0) > 12000) continue;
+          // dimension guard: surf/hell/heaven share coordinates but are
+          // separate worlds — never adopt a wound across sides, or a heaven
+          // trip resurrects (or kills) surf villagers and vice versa.
+          try {
+            const _hd = mpDim();
+            const _sd = normMpDim(s.dim);
+            if (_sd !== _hd) continue;
+          } catch (eD) {}
+          // own bubble: host truth wins, never absorb (guests only publish
+          // where the host isn't).
+          if (hostOverworld && Math.hypot(+s.x - hpx, +s.y - hpy) < 46) continue;
+          // owner proximity: only absorb wounds from a publisher whose visible
+          // body stands near the wound — otherwise any guest could execute
+          // any entity anywhere (forged ents with hp:0) and the host would
+          // dutifully kill + snapshot the death.
+          try {
+            const _ow = String(s.owner || "").toLowerCase();
+            const _me = String(M.hash || "").toLowerCase();
+            if (_ow && _ow !== _me) {
+              const _op = senderPos(_ow);
+              if (!_op || _op.dun) continue;
+              try { if (_op.dim !== normMpDim(s.dim)) continue; } catch (e) {}
+              if (Math.hypot(+s.x - _op.x, +s.y - _op.y) > 60) continue;
+            }
+          } catch (eO) { continue; }
+          if (s.kind === "npc") {
+            let n = null;
+            try { n = (G.npcs || []).find(x => x && x.id === s.id) || null; } catch (e) {}
+            // host delving: its live list holds party only — reach the
+            // overworld record in mem instead so the DB still records it.
+            if (!n) { try { n = (window.World && window.World._mem && window.World._mem.npcs.get(s.id)) || null; } catch (e) {} }
+            if (!n || n.inParty || n.inInn) continue;
+            let changed = false;
+            if (typeof s.hp === "number") {
+              const nh = Math.max(0, s.hp);
+              if ((n.hp || 0) > nh) {
+                const wasAlive = n.hp > 0;
+                n.hp = nh; changed = true;
+                if (wasAlive && nh <= 0) {
+                  try { window.Game.onKill(null, n); } catch (e) {}
+                  try { if (s.dt) n.deadAt = s.dt; if (s.du) n.deadUntil = s.du; } catch (e2) {}
+                }
+              }
+            }
+            if (s.dead && (n.hp || 0) > 0) {
+              try { window.Game.onKill(null, n); } catch (e) {}
+              try { if (s.dt) n.deadAt = s.dt; if (s.du) n.deadUntil = s.du; } catch (e2) {}
+              changed = true;
+            }
+            if (s.looted && !n.looted) { n.looted = true; changed = true; }
+            if (changed) { try { window.World.saveNpc(n); } catch (e) {} }
+          } else {
+            const mo = (G.mobs || []).find(x => x && x.id === s.id);
+            if (!mo || mo.remoteOwned || mo.isTame || mo.inParty) continue;
+            let changed = false;
+            if (typeof s.hp === "number") {
+              const nh = Math.max(0, s.hp);
+              if ((mo.hp || 0) > nh) {
+                const wasAlive = mo.hp > 0 && !mo.corpse;
+                mo.hp = nh; changed = true;
+                if (wasAlive && nh <= 0 && !mo.corpse) {
+                  try { window.Game.onKill(null, mo); } catch (e) {}
+                  try { if (s.dt) mo.deadAt = s.dt; if (s.du) mo.deadUntil = s.du; } catch (e2) {}
+                }
+              }
+            }
+            if (s.dead && (mo.hp || 0) > 0 && !mo.corpse) {
+              try { window.Game.onKill(null, mo); } catch (e) {}
+              try { if (s.dt) mo.deadAt = s.dt; if (s.du) mo.deadUntil = s.du; } catch (e2) {}
+              changed = true;
+            }
+            if (s.looted && !mo.looted) { mo.looted = true; try { mo.corpseGold = 0; } catch (e) {} changed = true; }
+            if (mo.corpse && !mo.looted && isFinite(+s.gold) && +s.gold < (mo.corpseGold || 0)) {
+              try { mo.corpseGold = Math.max(0, Math.round(+s.gold)); } catch (e) {}
+            }
+          }
+        } catch (e) {}
+      }
+    } catch (e) {}
+  }
   function sendSnap() {
     if (!M.active || !isHost()) return;
+    // absorb elected-sim outcomes first (see above) — runs even while the
+    // host delves, so the DB records deaths the host never simulated.
+    try { absorbFallbackSims(); } catch (e) {}
     try {
       const G = window.Game && window.Game.G;
       if (!G || !G.player) return;
@@ -4001,6 +4809,10 @@ window.MP = (() => {
             role: String(n.role || "villager").slice(0, 16), tint: String(n.tint || "").slice(0, 16),
             face: isFinite(n.faceAng) ? +(+n.faceAng).toFixed(2) : 0,
             app: (window.Appearance && n.appearance) ? window.Appearance.pack(n.appearance) : undefined,
+            // worn gear (v300): "-" clears a stale blade (see sendPos).
+            w: (n.equipment && n.equipment.weapon) || "-",
+            a: (n.equipment && n.equipment.armor) || "-",
+            s: (n.equipment && n.equipment.shield) || "-",
           });
           if (n.looted) list[list.length - 1].looted = true;
         }
@@ -4105,7 +4917,7 @@ window.MP = (() => {
       const list = [];
       const consider = (id, e) => {
         try { alive.add(id); } catch (e2) {}
-        const sig = [e.x, e.y, e.hp, e.dead ? 1 : 0, e.face || 0, e.looted ? 1 : 0, e.sub ? 1 : 0, e.voidH ? 1 : 0, e.name || "", e.role || "", e.tint || "", e.lv || 0, e.qg || "", e.qk || "", e.qf || ""].join("|");
+        const sig = [e.x, e.y, e.hp, e.dead ? 1 : 0, e.face || 0, e.looted ? 1 : 0, e.sub ? 1 : 0, e.voidH ? 1 : 0, e.name || "", e.role || "", e.tint || "", e.lv || 0, e.qg || "", e.qk || "", e.qf || "", e.w || "", e.a || "", e.s || ""].join("|");
         const p = prev.get(id);
         const moved = !p || Math.hypot(e.x - p.x, e.y - p.y) > 0.03;
         if (!full && p && p.sig === sig && nowQ - (p.moveT || 0) >= 350) return; // idle: silent
@@ -4126,6 +4938,10 @@ window.MP = (() => {
             dead: !(n.hp > 0), name: String(n.name || "").slice(0, 24),
             role: String(n.role || "villager").slice(0, 16), tint: String(n.tint || "").slice(0, 16),
            face: isFinite(n.faceAng) ? +(+n.faceAng).toFixed(2) : 0,
+           // worn gear (v300): "-" clears a stale blade (see sendPos).
+           w: (n.equipment && n.equipment.weapon) || "-",
+           a: (n.equipment && n.equipment.armor) || "-",
+           s: (n.equipment && n.equipment.shield) || "-",
          };
           if (n.looted) e.looted = true;
           consider(e.id, e);
@@ -4273,6 +5089,36 @@ window.MP = (() => {
         const p = interpBuf(r, now);
         if (p[0] != null && isFinite(p[0])) r.rx = p[0];
         if (p[1] != null && isFinite(p[1])) r.ry = p[1];
+        // followers + beasts ride the same snapshot buffer so they glide like
+        // heroes/NPCs instead of jumping each pos tick. Their recs live in
+        // r._pBuf/_tBuf (persistent across ticks); rx/ry mirror onto the
+        // plain party/tame entries that getRemotes renders from.
+        try {
+          if (Array.isArray(r.party) && Array.isArray(r._pBuf)) {
+            for (let _i = 0; _i < r.party.length && _i < r._pBuf.length; _i++) {
+              const _q = r.party[_i], _rec = r._pBuf[_i];
+              if (!_q || !_rec || !isFinite(+_q.x) || !isFinite(+_q.y)) continue;
+              try {
+                const _pp = interpBuf(_rec, now);
+                if (_pp[0] != null && isFinite(_pp[0])) { _rec.rx = _pp[0]; _q.rx = _pp[0]; }
+                if (_pp[1] != null && isFinite(_pp[1])) { _rec.ry = _pp[1]; _q.ry = _pp[1]; }
+              } catch (e2) {}
+            }
+          }
+        } catch (e2) {}
+        try {
+          if (Array.isArray(r.tames) && Array.isArray(r._tBuf)) {
+            for (let _j = 0; _j < r.tames.length && _j < r._tBuf.length; _j++) {
+              const _t = r.tames[_j], _rec = r._tBuf[_j];
+              if (!_t || !_rec || !isFinite(+_t.x) || !isFinite(+_t.y)) continue;
+              try {
+                const _tp = interpBuf(_rec, now);
+                if (_tp[0] != null && isFinite(_tp[0])) { _rec.rx = _tp[0]; _t.rx = _tp[0]; }
+                if (_tp[1] != null && isFinite(_tp[1])) { _rec.ry = _tp[1]; _t.ry = _tp[1]; }
+              } catch (e3) {}
+            }
+          }
+        } catch (e3) {}
       }
       for (const s of M.shared.values()) {
         if (s.rx == null) { s.rx = s.x; s.ry = s.y; continue; }
@@ -4318,7 +5164,16 @@ window.MP = (() => {
       try {
         if (!isHost() && Date.now() - (M.lastHostSnap || 0) < 6000) {
           const G2 = window.Game && window.Game.G;
-          if (G2 && !(G2.player && G2.player.inDungeon)) return;
+          if (G2 && !(G2.player && G2.player.inDungeon)) {
+            // host-missing exception: the host never snapshotted this id
+            // (a bubble it doesn't occupy), so the wound still rides the
+            // fallback channel — otherwise kills there are dropped silently.
+            try {
+              const rec = M.shared.get(String(tgt.id).slice(0, 48));
+              const hostHas = rec && rec.hostAuth && (Date.now() - (rec.lastUpdate || 0) < 8000);
+              if (hostHas) return;
+            } catch (e2) { return; }
+          }
         }
       } catch (e) {}
       sendHit(tgt.id, Math.max(0, Math.round(tgt.hp || 0)), dead);
@@ -4395,6 +5250,17 @@ window.MP = (() => {
                   try { if (s.app && window.Appearance) n.appearance = window.Appearance.sanitize(s.app); } catch (e3b) { }
                   if (s.lv) n.lv = s.lv | 0;
                   if (s.maxHp) n.maxHp = s.maxHp;
+                  // worn gear mirror (v300, visual only — no recalc: the host
+                  // owns the numbers, we just wear the same steel). Null
+                  // clears (unequipped); missing keeps the last known.
+                  try {
+                    if ("w" in s || "a" in s || "s" in s) {
+                      n.equipment = n.equipment || { weapon: null, armor: null, trinket: null, shield: null };
+                      if ("w" in s) n.equipment.weapon = s.w || null;
+                      if ("a" in s) n.equipment.armor = s.a || null;
+                      if ("s" in s) n.equipment.shield = s.s || null;
+                    }
+                  } catch (e3g) {}
                 } catch (e3) {}
               }
               // authority positions win for non-simulators: glide to the
@@ -4440,6 +5306,15 @@ window.MP = (() => {
                   if (s.lv) mk.lv = s.lv | 0;
                   if (s.maxHp) mk.maxHp = s.maxHp;
                   if (typeof s.hp === "number") mk.hp = Math.max(0, s.hp);
+                  // born wearing the host's steel (v300, visual only).
+                  try {
+                    if (s.w || s.a || s.s) {
+                      mk.equipment = mk.equipment || { weapon: null, armor: null, trinket: null, shield: null };
+                      if (s.w) mk.equipment.weapon = String(s.w).slice(0, 32);
+                      if (s.a) mk.equipment.armor = String(s.a).slice(0, 32);
+                      if (s.s) mk.equipment.shield = String(s.s).slice(0, 32);
+                    }
+                  } catch (e4g) {}
                   mk.hostTx = gx; mk.hostTy = gy; mk.hostLockUntil = now + 2500;
                   mk.fallback = false;
                   G.npcs.push(mk);
@@ -4948,42 +5823,85 @@ window.MP = (() => {
     try { if (window.UI.renderMpPresence) window.UI.renderMpPresence(); } catch (e) {}
     try { saveNow(); } catch (e) {}
   }
-  async function createChannel(name, partyMax, worldId) {
+  async function createChannel(name, partyMax, worldId, opts) {
     name = String(name || "Wanderer").slice(0, 16) || "Wanderer";
     partyMax = clampPartyMax(partyMax == null ? 4 : partyMax);
+    const relay = false; // P2P-only build (server relay removed)
     // Host a CHOSEN world: its id namespaces the Hub + save folders, so the
     // same town, builds and heroes persist across sessions. Discovery stays
-    // the fresh PeerJS id in the invite link (never this id).
+    // the fresh PeerJS id — or the relay room code — in the invite link
+    // (never this id).
     let w = getHostWorld(worldId);
     if (!w) w = defaultHostWorld();
     // Reuse the world's stored spawn so rehosts (and fresh guests) land in
     // the same starting town every session — not a new random one.
     let spawnType = (w.spawnType && w.spawnName) ? w.spawnType : "", spawnName = (w.spawnType && w.spawnName) ? w.spawnName : "";
+    // v36: hosted worlds own a seed; the spawn hearth derives from it so the
+    // same world id always bakes the same ground for every guest. Legacy
+    // worlds without a seed keep a 0 salt (legacy ground) and their stored
+    // spawn.
+    // v340: one canonical world across transports — the host syncs this
+    // manifest with the Perchance server room at start (relay path) and both
+    // transports serve the same Hub record, so P2P<->relay switches (or dual
+    // links) never fork the world into two versions.
+    let _worldGen = 0, _saveVer = 0;
+    try { _worldGen = (window.World && window.World.WORLD_GEN | 0) || 0; } catch (eWG) {}
+    try { _saveVer = (window.CFG && window.CFG.SAVE_VERSION | 0) || 0; } catch (eSV) {}
+    const _hostEpoch = Date.now();
+    let worldSeed = (w.worldSeed >>> 0) || 0, worldSeedText = (typeof w.worldSeedText === "string" && w.worldSeedText) ? w.worldSeedText : "";
+    // legacy migration: a world that never owned a seed baked every past
+    // session under a throwaway salt, so explored ground is a patchwork of
+    // seeds (sliced buildings at chunk borders, half-grass halls). Minting
+    // the first real seed must rebake everything uniformly once — then the
+    // seed persists and the ground stays stable. Heroes, party and inn
+    // guests ride in the hero/npc stores untouched (same as single-player
+    // v331); only baked tiles go, and townsfolk re-anchor via schedule.
+    let _freshSeed = false;
+    if (!worldSeed) {
+      try {
+        if (window.crypto && window.crypto.getRandomValues) { const a = new Uint32Array(1); window.crypto.getRandomValues(a); worldSeed = a[0] >>> 0; }
+        else worldSeed = (Math.random() * 0xFFFFFFFF) >>> 0;
+      } catch (e) { worldSeed = (Math.random() * 0xFFFFFFFF) >>> 0; }
+      if (!worldSeed) worldSeed = 1;
+      worldSeedText = worldSeed.toString(36);
+      _freshSeed = true;
+    }
     if (!spawnType || !spawnName) {
       try {
-        const types = (window.CFG && window.CFG.SPAWN_TYPES) || ["town"];
-        spawnType = types[(Math.random() * types.length) | 0] || "town";
+        if (window.World && window.World.spawnForSeed) {
+          const sf = window.World.spawnForSeed(worldSeed);
+          spawnType = sf.type; spawnName = sf.name;
+        } else throw new Error("no seed");
+      } catch (e) {
         try {
-          spawnName = (window.Names && window.Names.settlement(spawnType, (Math.random() * 0x7fffffff) | 0)) || spawnType;
-        } catch (e) {
-          const pools = (window.CFG && window.CFG.SPAWN_NAMES) || {};
-          const pool = (pools[spawnType] && pools[spawnType].length) ? pools[spawnType] : [spawnType];
-          spawnName = pool[(Math.random() * pool.length) | 0] || spawnType;
-        }
-      } catch (e) { spawnType = "town"; spawnName = "Cinderford"; }
+          const types = (window.CFG && window.CFG.SPAWN_TYPES) || ["town"];
+          spawnType = types[(Math.random() * types.length) | 0] || "town";
+          try {
+            spawnName = (window.Names && window.Names.settlement(spawnType, (Math.random() * 0x7fffffff) | 0)) || spawnType;
+          } catch (e2) {
+            const pools = (window.CFG && window.CFG.SPAWN_NAMES) || {};
+            const pool = (pools[spawnType] && pools[spawnType].length) ? pools[spawnType] : [spawnType];
+            spawnName = pool[(Math.random() * pool.length) | 0] || spawnType;
+          }
+        } catch (e3) { spawnType = "town"; spawnName = "Cinderford"; }
+      }
     }
     try { storeName(name); } catch (e) {}
     const channelId = w.id;
     const hash = getHash();
     M.netMode = "host";
-    M.pendingHost = { spawnType, spawnName, partyMax, hash, name, worldId: w.id };
+    M.pendingHost = { spawnType, spawnName, worldSeed, worldSeedText, partyMax, hash, name, worldId: w.id, relay, worldGen: _worldGen, saveVer: _saveVer, hostEpoch: _hostEpoch };
     M.pendingJoin = null;
     await ensureSocket();
     try { await seedVisitorsFromDisk(w.id); } catch (e) {}
-    try { touchHostWorld(w.id, { spawnType, spawnName, partyMax }); } catch (e) {}
+    try { touchHostWorld(w.id, { spawnType, spawnName, worldSeed, worldSeedText, partyMax }); } catch (e) {}
+    // legacy migration (see seed mint above): drop the patchwork ground so
+    // it rebakes uniformly under the new kept seed. Same-seed rehosts skip
+    // this — their baked terrain IS the canonical world.
+    if (_freshSeed) { try { await wipeChannelTerrain(w.id); } catch (eW) {} }
     let _hid = null;
-    try { _hid = (window.MPNet && window.MPNet.hostSessionId && window.MPNet.hostSessionId()) || (M.socket && M.socket.hostPeerId) || null; } catch (e) {}
-    const j = { ok: true, channelId, hostPeerId: _hid, spawnType, spawnName, dayTime: 480, host: hash.toLowerCase(), partyMax };
+    try { _hid = hostSessionId() || (window.MPNet && window.MPNet.hostSessionId && window.MPNet.hostSessionId()) || (M.socket && (M.socket._roomCode || M.socket.hostPeerId)) || null; } catch (e) {}
+    const j = { ok: true, channelId, hostPeerId: _hid, spawnType, spawnName, worldSeed, worldSeedText, dayTime: 480, host: hash.toLowerCase(), partyMax, relay };
     try { M.partyMax = clampPartyMax(j && isFinite(+j.partyMax) ? +j.partyMax : partyMax); } catch (e) {}
     return j;
   }
@@ -5039,6 +5957,31 @@ window.MP = (() => {
       } catch (e) { resolve("error"); }
     });
   }
+  // Guest terrain resync: drop locally baked channel ground (chunks + delves
+  // across all dims) when the canonical seed changes. Keeps heroes + NPCs
+  // (party/inn live in the npc store, untouched) — only baked tiles are
+  // stale, and they re-bake with the canonical seed on next stream. Hosts
+  // never call this: their baked terrain IS the canonical world.
+  async function wipeChannelTerrain(cid) {
+    try {
+      cid = String(cid || M.channelId || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+      if (!/^[A-Z0-9]{6,16}$/.test(cid)) return false;
+      const folders = [`wchunks_ch_${cid}`, `wchunks_ch_${cid}_hell`, `wchunks_ch_${cid}_heaven`, `wdungeons_ch_${cid}`, `wdungeons_ch_${cid}_hell`, `wdungeons_ch_${cid}_heaven`];
+      for (const fname of folders) {
+        try {
+          let st = null;
+          try { st = window.LocalKv && window.LocalKv[fname]; } catch (e) { st = null; }
+          if (!st) { try { st = window.root && window.root.kv && window.root.kv[fname]; } catch (e2) { st = null; } }
+          if (!st) continue;
+          let ks = []; try { ks = await st.keys(); } catch (e) { ks = []; }
+          for (const k of (ks || [])) { try { await st.delete(k); } catch (e) {} }
+        } catch (e) {}
+      }
+      try { if (window.World && window.World._mem) { try { window.World._mem.chunks.clear(); } catch (e) {} try { window.World._mem.dungeons.clear(); } catch (e2) {} } } catch (e) {}
+      try { if (window.Game && window.Game.G) { try { window.Game.G.chunks = new Map(); } catch (e) {} try { window.Game.G.dungeon = null; } catch (e2) {} } } catch (e) {}
+      return true;
+    } catch (e) { return false; }
+  }
   async function joinChannel(hostPeerIdOrLink, name, appearance = null, tint = null, opts = null) {
     // Two entries: (a) host enter right after createChannel — our own Hub is
     // already open (loopback join, no peer id needed); (b) guest join with a
@@ -5063,25 +6006,51 @@ window.MP = (() => {
         try { liveWid = (window.MPHost && window.MPHost.Hub.channelId()) || null; } catch (e2) {}
         if (!/^[A-Z0-9]{6,16}$/.test(String(liveWid || ""))) throw new Error("Host world is not open — host it from the title first.");
         channelId = String(liveWid);
-        if (!M.pendingHost) M.pendingHost = { hash, name: joinName, spawnType: M.spawnType || "town", spawnName: M.spawnName || "Cinderford", partyMax: clampPartyMax(M.partyMax), worldId: channelId };
-        else { try { M.pendingHost.hash = hash; M.pendingHost.name = joinName; M.pendingHost.worldId = channelId; } catch (e2) {} }
+        // Reload path: Hub is already open (seed lives on the Hub channel).
+        // Carry the known seed forward so the host-enter below keeps baking
+        // the same ground even though createChannel didn't run this session.
+        let _phSeed = 0, _phSeedText = "";
+        try {
+          if (M.worldSeed != null) { _phSeed = M.worldSeed >>> 0; _phSeedText = String(M.worldSeedText || ""); }
+          else if (window.MPHost && window.MPHost.Hub && window.MPHost.Hub.probe) { const _pr = window.MPHost.Hub.probe() || {}; _phSeed = (_pr.worldSeed >>> 0) || 0; _phSeedText = String(_pr.worldSeedText || ""); }
+        } catch (e2) {}
+        if (!M.pendingHost) M.pendingHost = { hash, name: joinName, spawnType: M.spawnType || "town", spawnName: M.spawnName || "Cinderford", partyMax: clampPartyMax(M.partyMax), worldId: channelId, worldSeed: _phSeed, worldSeedText: _phSeedText };
+        else { try { M.pendingHost.hash = hash; M.pendingHost.name = joinName; M.pendingHost.worldId = channelId; if (_phSeed && !M.pendingHost.worldSeed) { M.pendingHost.worldSeed = _phSeed; M.pendingHost.worldSeedText = _phSeedText; } } catch (e2) {} }
         M.pendingJoin = null;
         M._hostEnter = true;
       } else {
+        // P2P invites (a bare host peer id or full #host= link).
+        // ids are ~36 chars, so this is unambiguous in practice).
+        const roomCode = parseRoomInvite(hostPeerIdOrLink);
+        if (roomCode) {
+          M.netMode = "join";
+          M.pendingJoin = { roomCode, hash, name: joinName };
+          M.pendingHost = null;
+          M._hostEnter = false;
+        } else {
+          const hostPeerId = parseHostInvite(hostPeerIdOrLink);
+          if (!hostPeerId) throw new Error("That host code looks wrong — paste the host's code or full invite link.");
+          M.netMode = "join";
+          M.pendingJoin = { hostPeerId, hash, name: joinName };
+          M.pendingHost = null;
+          M._hostEnter = false;
+        }
+      }
+    } catch (e) {
+      const roomCode = parseRoomInvite(hostPeerIdOrLink);
+      if (roomCode) {
+        M.netMode = "join";
+        M.pendingJoin = { roomCode, hash, name: joinName };
+        M.pendingHost = null;
+        M._hostEnter = false;
+      } else {
         const hostPeerId = parseHostInvite(hostPeerIdOrLink);
-        if (!hostPeerId) throw new Error("That host code looks wrong — paste the host's code or full invite link.");
+        if (!hostPeerId) throw e;
         M.netMode = "join";
         M.pendingJoin = { hostPeerId, hash, name: joinName };
         M.pendingHost = null;
         M._hostEnter = false;
       }
-    } catch (e) {
-      const hostPeerId = parseHostInvite(hostPeerIdOrLink);
-      if (!hostPeerId) throw e;
-      M.netMode = "join";
-      M.pendingJoin = { hostPeerId, hash, name: joinName };
-      M.pendingHost = null;
-      M._hostEnter = false;
     }
     let raw = null;
     try {
@@ -5100,15 +6069,16 @@ window.MP = (() => {
     }
     const j = JSON.parse(raw);
     if (j && j.ended) { handleHostEnded("join"); throw new Error("That stream has ended — ask the host for a fresh link."); }
-    // Fixed world namespace; the SESSION is the ephemeral host peer id.
-    // Host-enter (loopback) has no invite arg: read the live peer id instead.
+    // Fixed world namespace; the SESSION is the ephemeral host peer id (P2P)
+    // or the relay room code (server path). Host-enter (loopback) has no
+    // invite arg: read the live session id instead.
     try {
       if (M._hostEnter) {
         let _hid2 = null;
-        try { _hid2 = (window.MPNet && window.MPNet.hostSessionId && window.MPNet.hostSessionId()) || (M.socket && M.socket.hostPeerId) || null; } catch (e3) {}
+        try { _hid2 = hostSessionId() || (M.socket && (M.socket._roomCode || M.socket.hostPeerId)) || null; } catch (e3) {}
         M.channelId = channelId; M.hash = hash; M.name = name; M.hostPeerId = _hid2;
       } else {
-        M.channelId = channelId; M.hash = hash; M.name = name; M.hostPeerId = (M.pendingJoin && M.pendingJoin.hostPeerId) || null;
+        M.channelId = channelId; M.hash = hash; M.name = name; M.hostPeerId = (M.pendingJoin && (M.pendingJoin.hostPeerId || M.pendingJoin.roomCode)) || null;
       }
     } catch (e3) { M.channelId = channelId; M.hash = hash; M.name = name; }
     M.hostHash = j.host ? String(j.host).toLowerCase() : null;
@@ -5121,6 +6091,23 @@ window.MP = (() => {
       if (!M._hostEnter && M.hostHash && String(hash || "").toLowerCase() === String(M.hostHash || "")) {
         try { if (window.UI && window.UI.toast) window.UI.toast("⚠️ Same hero identity as the host (same browser?) — open the guest in a different browser/profile, or you will be invisible to each other and take no damage.", 9000); } catch (e2) {}
         try { console.warn("[mp] guest joined with the host's own player hash — shared browser profile; sessions will ghost each other"); } catch (e2) {}
+      }
+    } catch (e) {}
+    // Canonical-world check: the host syncs this manifest with the server
+    // room at start, and the live Hub carries it on every join — same
+    // seed+versions+epoch means the same world. Anything else resyncs (or
+    // warns) instead of silently forking into two versions.
+    try {
+      M.hostWorldGen = (j.worldGen | 0) || 0; M.hostSaveVer = (j.saveVer | 0) || 0; M.hostEpoch = (+j.hostEpoch) || 0;
+      M.serverMeta = null;
+      try { const _sm = (M.socket && M.socket._serverMeta) || null; if (_sm && typeof _sm === "object") M.serverMeta = _sm; } catch (e2) {}
+      try {
+        if (M.serverMeta && M.serverMeta.seed != null && j.worldSeed != null && ((M.serverMeta.seed >>> 0) !== (j.worldSeed >>> 0))) { try { console.warn("[mp] server manifest seed differs from live Hub — Hub wins"); } catch (e3) {} }
+      } catch (e2) {}
+      if (!M._hostEnter && M.hostWorldGen) {
+        let _lw = 0;
+        try { _lw = (window.World && window.World.WORLD_GEN | 0) || 0; } catch (e3) {}
+        if (_lw && M.hostWorldGen !== _lw) { try { if (window.UI && window.UI.toast) window.UI.toast("⚠️ Host's world runs terrain v" + M.hostWorldGen + " but yours is v" + _lw + " — hard-refresh (Ctrl+Shift+R) so your ground matches theirs.", 9000); } catch (e3) {} }
       }
     } catch (e) {}
     M.peers.clear(); M.seenNet = new Set(); M.poiOps.clear(); M.dShared.clear(); M.dPoiOps.clear(); M.snapCount = 0; M.p2pOk = 0; M.ended = false;
@@ -5166,6 +6153,10 @@ window.MP = (() => {
       if (!picked) throw new Error("Pick a hero to join.");
       name = String(picked.name || "Wanderer").slice(0, 16) || "Wanderer";
       appearance = picked.appearance || null; tint = picked.tint || null;
+      // picked.seedText is deliberately ignored here: a joining guest never
+      // bakes its own seed — the fresh-hero path below adopts the host's
+      // canonical j.worldSeed, and returning heroes with a stale saved seed
+      // wipe their baked terrain and re-adopt it too.
     }
     if (!name) name = "Wanderer";
     try { M.name = name; storeName(name); } catch (e3) {}
@@ -5178,29 +6169,54 @@ window.MP = (() => {
        const strArr = (a, max, len) => {
          try { if (!Array.isArray(a)) return []; return a.filter(x => typeof x === "string" && x).map(x => x.slice(0, len)).slice(0, max); } catch (e) { return []; }
        };
+       const cloneQuests = (a) => {
+         try {
+           if (!Array.isArray(a)) return [];
+           return a.slice(0, 32).map(x => {
+             if (!x || typeof x !== "object") return x;
+             const c = { ...x };
+             try { if (Array.isArray(x.steps)) c.steps = x.steps.slice(0, 20).map(st => (st && typeof st === "object") ? { ...st } : st); } catch (e2) {}
+             return c;
+           });
+         } catch (e) { return []; }
+       };
        const cloneArr = (a) => {
          try { if (!Array.isArray(a)) return []; return a.map(x => (x && typeof x === "object") ? { ...x } : x); } catch (e) { return []; }
        };
-       const normEquip = (e2) => {
-         try {
-           if (!e2 || typeof e2 !== "object") return null;
-           const o = {};
-           for (const sl of ["weapon", "armor", "trinket", "shield"]) {
-             if (typeof e2[sl] === "string" && e2[sl] && e2[sl] !== "-") o[sl] = e2[sl].slice(0, 48);
-           }
-           if (!o.weapon && typeof e2.w === "string" && e2.w && e2.w !== "-") o.weapon = e2.w.slice(0, 48);
-           if (!o.armor && typeof e2.a === "string" && e2.a && e2.a !== "-") o.armor = e2.a.slice(0, 48);
+        const normEquip = (e2) => {
+          try {
+            if (!e2 || typeof e2 !== "object") return null;
+            const o = {};
+            for (const sl of ["weapon", "armor", "trinket", "shield", "focus"]) {
+              if (typeof e2[sl] === "string" && e2[sl] && e2[sl] !== "-") o[sl] = e2[sl].slice(0, 48);
+            }
+            if (!o.weapon && typeof e2.w === "string" && e2.w && e2.w !== "-") o.weapon = e2.w.slice(0, 48);
+            if (!o.armor && typeof e2.a === "string" && e2.a && e2.a !== "-") o.armor = e2.a.slice(0, 48);
            return Object.keys(o).length ? o : null;
          } catch (e) { return null; }
        };
        const eqNorm = normEquip(s.equipment);
+       const slotNorm = (v, dflt) => {
+         try {
+           if (v === -1 || v === "-1") return -1;
+           if (!isFinite(+v)) return dflt;
+           return Math.max(0, Math.min(11, Math.round(+v)));
+         } catch (e) { return dflt; }
+       };
        const hbNorm = (() => {
          try {
            if (!Array.isArray(s.hotbar) || !s.hotbar.length) return null;
            return s.hotbar.slice(0, 12).map(x => {
              if (!x) return null;
              if (typeof x === "string") return x.slice(0, 40);
-             if (typeof x === "object" && (x.kind === "ability" || x.kind === "item") && typeof x.id === "string" && x.id) return { kind: x.kind, id: x.id.slice(0, 40) };
+             if (typeof x === "object" && (x.kind === "ability" || x.kind === "item") && typeof x.id === "string" && x.id) {
+               const o = { kind: x.kind, id: x.id.slice(0, 40) };
+               if (x.kind === "item") {
+                 if (isFinite(+x.up) && (+x.up | 0) > 0) o.up = Math.max(0, Math.min(5, Math.round(+x.up)));
+                 if (typeof x.nick === "string" && x.nick) o.nick = x.nick.slice(0, 24);
+               }
+               return o;
+             }
              return null;
            });
          } catch (e) { return null; }
@@ -5217,7 +6233,12 @@ window.MP = (() => {
          hotbar: hbNorm || p.hotbar,
          stats: (s.stats && typeof s.stats === "object") ? { ...s.stats } : (p.stats ? { ...p.stats } : p.stats),
          party: strArr(s.party, 16, 48),
-         quests: cloneArr(s.quests),
+         quests: cloneQuests(s.quests),
+         questSeq: (isFinite(+s.questSeq) && (+s.questSeq) >= 1 ? Math.min(999999, Math.round(+s.questSeq)) : (p.questSeq || 1)),
+         tutorialDone: s.tutorialDone === true,
+         tutorialOffered: s.tutorialOffered === true,
+         defaultWeaponSlot: slotNorm(s.defaultWeaponSlot, (p.defaultWeaponSlot == null ? 0 : p.defaultWeaponSlot)),
+         offhandSlot: slotNorm(s.offhandSlot, (p.offhandSlot == null ? 3 : p.offhandSlot)),
          seenPlaces: (s.seenPlaces && s.seenPlaces.length) ? strArr(s.seenPlaces, 200, 48) : [j.spawnName],
          tames: (() => {
            try {
@@ -5236,6 +6257,28 @@ window.MP = (() => {
            } catch (e) { return []; }
          })(),
        });
+       // Tutorial flags predate the host-memory persist: old channel
+       // records carry a done Wayfarer Training with no tutorialDone flag,
+       // which used to re-offer training on every rejoin. Infer it here so
+       // a completed (or in-progress) tutorial never re-prompts.
+       try {
+         if (Array.isArray(p.quests)) {
+           let hasDoneTut = false, hasActiveTut = false, maxQ = 0;
+           for (const q of p.quests) {
+             if (!q || typeof q !== "object") continue;
+             try {
+               const m = /^q(\d+)$/.exec(String(q.id || ""));
+               if (m) maxQ = Math.max(maxQ, +m[1] | 0);
+             } catch (e3) {}
+             if (q.type !== "tutorial") continue;
+             if (q.status === "done") hasDoneTut = true;
+             else if (q.status === "active" || q.status === "turnin") hasActiveTut = true;
+           }
+           if (hasDoneTut && !p.tutorialDone) { p.tutorialDone = true; p.tutorialOffered = true; }
+           else if (hasActiveTut && !p.tutorialOffered) { p.tutorialOffered = true; }
+           if (maxQ >= (p.questSeq | 0)) p.questSeq = maxQ + 1;
+         }
+       } catch (eTut) {}
        // Look + race: the constructor sanitizes what it was given (packed
        // visitor looks included), but re-sanitize explicitly so a corrupted
        // appearance can never desync p.race from the face — that desync is
@@ -5295,7 +6338,7 @@ window.MP = (() => {
           if (s.equipmentUp && typeof s.equipmentUp === "object") {
             try {
               p.equipmentUp = {};
-              for (const sl of ["weapon", "armor", "trinket", "shield"]) {
+              for (const sl of ["weapon", "armor", "trinket", "shield", "focus"]) {
                 const v = Math.round(Number(s.equipmentUp[sl])) || 0;
                 p.equipmentUp[sl] = Math.max(0, Math.min(5, v));
               }
@@ -5304,7 +6347,7 @@ window.MP = (() => {
           if (s.equipmentNick && typeof s.equipmentNick === "object") {
             try {
               p.equipmentNick = {};
-              for (const sl of ["weapon", "armor", "trinket", "shield"]) {
+              for (const sl of ["weapon", "armor", "trinket", "shield", "focus"]) {
                 p.equipmentNick[sl] = (typeof s.equipmentNick[sl] === "string" && s.equipmentNick[sl]) ? s.equipmentNick[sl].slice(0, 24) : "";
               }
             } catch (e2) {}
@@ -5415,6 +6458,47 @@ window.MP = (() => {
         } catch (e) { }
         if (s.spawnType) p.spawnType = s.spawnType; else { p.spawnType = j.spawnType; }
         if (s.spawnName) p.spawnName = s.spawnName; else { p.spawnName = j.spawnName; }
+        // v36: channel ground is seed-salted — every client must bake the ONE
+        // canonical seed, or co-delvers walk through each other's walls. The
+        // Hub carries it; the host's returning hero DEFINES it (its terrain is
+        // already baked — adopting a different registry seed would reset the
+        // host's live world), everyone else adopts it.
+        try {
+          const _isHostEnter = !!M._hostEnter;
+          let _canon = (j && j.worldSeed != null) ? (j.worldSeed >>> 0) : null;
+          let _canonText = (j && (j.worldSeedText != null || j.worldSeed != null)) ? String(j.worldSeedText || _canon) : null;
+          if (_isHostEnter && s.worldSeed != null) {
+            // Host preserves its live world: its terrain was already baked
+            // with its own seed (including legacy 0-ground — 0 is a real salt,
+            // not a missing value). The Hub + registry follow the hero, never
+            // the reverse, so a rehost never resets the host's world.
+            _canon = s.worldSeed >>> 0;
+            _canonText = String(s.worldSeedText || _canon);
+            try { if (window.MPHost && window.MPHost.Hub && window.MPHost.Hub.setWorldSeed) window.MPHost.Hub.setWorldSeed(_canon, _canonText); } catch (eH) {}
+            try { touchHostWorld(channelId, { worldSeed: _canon, worldSeedText: _canonText }); } catch (eT) {}
+            try { if (M.pendingHost) { M.pendingHost.worldSeed = _canon; M.pendingHost.worldSeedText = _canonText; } } catch (eP) {}
+            // j feeds applyJoin below (M.worldSeed) — keep it canonical so a
+            // later applyJoin can't clobber the preserved seed.
+            try { j.worldSeed = _canon; j.worldSeedText = _canonText; } catch (eJ) {}
+          } else if (_isHostEnter && (_canon == null) && M.pendingHost && M.pendingHost.worldSeed != null) {
+            _canon = M.pendingHost.worldSeed >>> 0; _canonText = String(M.pendingHost.worldSeedText || _canon);
+          } else if (!_isHostEnter && _canon != null && s.worldSeed != null && ((s.worldSeed >>> 0) !== (_canon >>> 0))) {
+            // Guest seed changed: baked terrain with the old salt (chunks +
+            // delves) would desync every dungeon. Drop it; fresh ground
+            // re-bakes with the canonical seed below.
+            try { await wipeChannelTerrain(channelId); } catch (eW) {}
+          }
+          if (_canon == null) {
+            if (s.worldSeed != null) { _canon = s.worldSeed >>> 0; _canonText = String(s.worldSeedText || _canon); }
+            else if (M.worldSeed != null) { _canon = M.worldSeed >>> 0; _canonText = String(M.worldSeedText || _canon); }
+          }
+          if (_canon != null) {
+            p.worldSeed = _canon >>> 0; p.worldSeedText = String(_canonText || _canon);
+            try { M.worldSeed = p.worldSeed >>> 0; M.worldSeedText = p.worldSeedText; } catch (eM) {}
+            if (window.World && window.World.setWorldSeed) window.World.setWorldSeed(p.worldSeed >>> 0);
+            if (window.World && window.World.noteSlotSeed) { try { window.World.noteSlotSeed(window.World.getSlot(), p.worldSeed); } catch (eS) {} }
+          }
+        } catch (e) {}
         p.inDungeon = null; p.dungeonLevel = 1;
         try { window.Entities.migratePlayer(p); } catch (e) {}
         try { window.Entities.recalcDerived(p, true); } catch (e) {}
@@ -5430,6 +6514,20 @@ window.MP = (() => {
         const p = window.Entities.makePlayer(name, appearance, tint);
         p.spawnType = j.spawnType; p.spawnName = j.spawnName;
         p.party = []; p.quests = []; p.seenPlaces = [j.spawnName];
+        // New heroes bake the canonical channel seed from the start, or they
+        // bake legacy (0) ground while everyone else bakes the host's world.
+        try {
+          let _ns = (j && j.worldSeed != null) ? (j.worldSeed >>> 0) : null;
+          let _nt = (j && (j.worldSeedText != null || j.worldSeed != null)) ? String(j.worldSeedText || _ns) : null;
+          if (_ns == null && M.pendingHost && M.pendingHost.worldSeed != null) { _ns = M.pendingHost.worldSeed >>> 0; _nt = String(M.pendingHost.worldSeedText || _ns); }
+          if (_ns == null && M.worldSeed != null) { _ns = M.worldSeed >>> 0; _nt = String(M.worldSeedText || _ns); }
+          if (_ns != null) {
+            p.worldSeed = _ns >>> 0; p.worldSeedText = String(_nt || _ns);
+            try { M.worldSeed = p.worldSeed >>> 0; M.worldSeedText = p.worldSeedText; } catch (eM2) {}
+            if (window.World && window.World.setWorldSeed) window.World.setWorldSeed(p.worldSeed >>> 0);
+            if (window.World && window.World.noteSlotSeed) { try { window.World.noteSlotSeed(window.World.getSlot(), p.worldSeed); } catch (eS2) {} }
+          }
+        } catch (eN) {}
         p.inDungeon = null; p.dungeonLevel = 1;
         try { window.Entities.migratePlayer(p); } catch (e) {}
         try { window.Entities.recalcDerived(p, true); } catch (e) {}
@@ -5511,6 +6609,41 @@ window.MP = (() => {
     try { refreshPeers(); } catch (e) {}
     return j;
   }
+  // Second door onto the SAME live world (no Hub wipe, same seed/epoch): a
+  // P2P host gains a relay link for firewall-blocked guests, or vice versa.
+  // Both links serve the same Hub record and the same LocalKv folders — one
+  // world, two invite links, never two versions.
+  async function attachRelayLink() { throw new Error("Server relay removed in this P2P-only build."); }
+  async function attachP2PLink() {
+    if (!M.active || !isHost()) throw new Error("Only the host can add a link.");
+    if (!window.MPNet || !window.MPNet.ensureHost || !window.MPNet.hostPeerLive) throw new Error("P2P is unavailable here.");
+    try { if (window.MPNet.hostPeerLive()) return window.MPNet.hostSessionId(); } catch (e) {}
+    let pr = null;
+    try { pr = (window.MPHost && window.MPHost.Hub.probe && window.MPHost.Hub.probe()) || {}; } catch (e) {}
+    const params = { hash: M.hash, name: M.name || "Wanderer",
+      spawnType: pr.spawnType || M.spawnType || "town", spawnName: pr.spawnName || M.spawnName || "Cinderford",
+      partyMax: clampPartyMax(M.partyMax), worldId: M.channelId,
+      worldSeed: ((pr.worldSeed != null ? pr.worldSeed : M.worldSeed) >>> 0) || 0,
+      worldSeedText: String(pr.worldSeedText != null ? pr.worldSeedText : (M.worldSeedText || "")),
+      worldGen: (pr.worldGen | 0) || M.hostWorldGen || 0, saveVer: (pr.saveVer | 0) || M.hostSaveVer || 0,
+      hostEpoch: (+pr.hostEpoch) || M.hostEpoch || Date.now() };
+    const so = await window.MPNet.ensureHost(params);
+    try { so._secondary = true; } catch (e) {}
+    so.addEventListener("message", onSockMsg);
+    so.addEventListener("close", (ev) => onSockClose(ev, true));
+    try { M.hostWorldGen = params.worldGen; M.hostSaveVer = params.saveVer; M.hostEpoch = params.hostEpoch; } catch (e) {}
+    return window.MPNet.hostSessionId();
+  }
+  // Every live door onto this world (P2P peer id and/or relay room code).
+  // One world can have two links at once — both join the SAME session.
+  function hostSessionLinks() {
+    let p2p = null, relay = null;
+    try { if (window.MPNet && window.MPNet.hostPeerLive && window.MPNet.hostPeerLive() && window.MPNet.hostSessionId) p2p = window.MPNet.hostSessionId() || null; } catch (e) {}
+    try { relay = null; } catch (e) {} // P2P-only
+    let active = null;
+    try { active = isRelayActive() ? "relay" : (p2p ? "p2p" : null); } catch (e) {}
+    return { p2p: p2p, relay: relay, active: active };
+  }
   function startLoops() {
     stopLoops();
     // Send cadence: pos 50ms P2P (~20Hz, Minecraft rate) with relay throttled
@@ -5539,6 +6672,25 @@ window.MP = (() => {
     // loot convergence + latency probe on slow timers, off the hot path
     try { M.poiResendTimer = setInterval(() => { try { resendRecentPois(); } catch (e) {} }, 5000); } catch (e) {}
     try { pingRelay(); } catch (e2) {}
+    // background-tab keepalive: a held Web Lock exempts this page from the
+    // browser's intensive background-timer throttling, so the 1s background
+    // sim tick (game.js bgTick) and the send timers above keep firing while
+    // the host is minimized instead of decaying to ~1/min. Best-effort and
+    // fully guarded; released in stopLoops.
+    try {
+      if (!M._keepLock && typeof navigator !== "undefined" && navigator.locks && navigator.locks.request) {
+        M._keepLock = true;
+        const _acq = (opts) => {
+          try {
+            const pr = opts
+              ? navigator.locks.request("emberhold-mp-keepalive", opts, () => new Promise((res) => { M._keepLockRelease = res; }))
+              : navigator.locks.request("emberhold-mp-keepalive", () => new Promise((res) => { M._keepLockRelease = res; }));
+            if (pr && pr.catch) pr.catch(() => { M._keepLock = false; M._keepLockRelease = null; });
+          } catch (e) { M._keepLock = false; }
+        };
+        try { _acq({ ifAvailable: true }); } catch (e) { try { _acq(); } catch (e2) {} }
+      }
+    } catch (e) {}
   }
   function stopLoops() {
     try { clearInterval(M.posTimer); } catch (e) {}
@@ -5552,6 +6704,9 @@ window.MP = (() => {
     try { clearInterval(M.pingTimer); } catch (e) {}
     try { clearInterval(M.poiResendTimer); } catch (e) {}
     M.posTimer = M.pollTimer = M.saveTimer = M.entsTimer = M.dEntsTimer = M.snapTimer = M.fastTimer = M.pollTimer2 = M.pingTimer = M.poiResendTimer = 0;
+    // release the background-tab keepalive (see startLoops)
+    try { if (M._keepLockRelease) { M._keepLockRelease(); M._keepLockRelease = null; } } catch (e) {}
+    M._keepLock = false;
   }
   async function leaveChannel(silent) {
     const id = M.channelId, h = M.hash;
@@ -5584,6 +6739,7 @@ window.MP = (() => {
     } catch (e) {}
     try { if (M.socket && M.socket.destroy) M.socket.destroy(); } catch (e) {}
     try { if (window.MPNet) window.MPNet.destroy(); } catch (e) {}
+    /* P2P-only: no server relay */
     M.socket = null; M.sockOpen = false;
     M.netMode = null; M.pendingJoin = null; M.pendingHost = null;
     // Per-world saves persist on this machine (folders + hero records):
@@ -5591,6 +6747,7 @@ window.MP = (() => {
     try { window.World.setChannel(null); } catch (e) {}
     try { window.World.resetWorldState(); } catch (e) {}
     M.partyMax = 4; try { M._partyAppSig = {}; } catch (e) {}
+    try { M._lookSig = null; M._lookSeq = 0; M._lookSentAt = 0; } catch (e) {}
     M.channelId = null; M.hash = null; M.remotes.clear(); M.shared.clear(); M.dShared.clear(); M.dPoiOps.clear(); M.poiOps.clear(); M.chat = [];
     try { M.tileCache.clear(); } catch (e) {}
     try { if (window.UI.renderMpChat) window.UI.renderMpChat(); } catch (e) {}
@@ -5662,6 +6819,7 @@ window.MP = (() => {
     const raw = await rpc("mpPartyMax", { channelId: M.channelId, hash: M.hash, partyMax: n });
     const j = JSON.parse(raw);
     M.partyMax = clampPartyMax(j && j.partyMax);
+    try { if (window.MPRelay && window.MPRelay.hostRelayLive && window.MPRelay.hostRelayLive() && window.MPRelay.syncWorldMeta) window.MPRelay.syncWorldMeta({ partyMax: M.partyMax }); } catch (eSync) {}
     try { if (window.UI.renderMpPresence) window.UI.renderMpPresence(); } catch (e) {}
     return j;
   }
@@ -5673,10 +6831,14 @@ window.MP = (() => {
     let j = {};
     try { j = JSON.parse(raw); } catch (e) {}
     M.name = newName; storeName(newName);
+    // new soul, new body: drop the remembered wire sig so the next tick
+    // bumps the look version and ships the full reborn body at once.
+    try { M._lookSig = null; } catch (e) {}
     const G = window.Game.G;
     try {
       const p = window.Entities.makePlayer(newName, appearance, tint);
       p.spawnType = M.spawnType; p.spawnName = M.spawnName;
+      try { if (M.worldSeed != null) { p.worldSeed = M.worldSeed >>> 0; p.worldSeedText = String(M.worldSeedText || M.worldSeed); } } catch (e) {}
       p.party = []; p.seenPlaces = [M.spawnName];
       p.inDungeon = null; p.dungeonLevel = 1;
       try { window.Entities.migratePlayer(p); } catch (e) {}
@@ -5712,17 +6874,23 @@ window.MP = (() => {
       const dx = (r.x ?? r.rx ?? 0) - (r.rx ?? r.x ?? 0);
       const dy = (r.y ?? r.ry ?? 0) - (r.ry ?? r.y ?? 0);
       // follower + beast pin positions (render-only views, never simulated)
+      // Smoothed like heroes: rx/ry (snapshot-buffer output from tickInterp)
+      // wins, raw x/y is the fallback; only legacy senders without coords
+      // fall back to the ring around the owner.
       const partyViews = Array.isArray(r.party) ? r.party.map((q, qi) => {
         // real follower position when the sender runs new code; otherwise
         // the legacy ring around the owner (old senders omit x/y)
-        const _hx = (q && isFinite(+q.x)) ? +q.x : (r.rx ?? r.x ?? 0) + Math.cos(qi * 2.4 + 0.8) * 1.3;
-        const _hy = (q && isFinite(+q.y)) ? +q.y : (r.ry ?? r.y ?? 0) + Math.sin(qi * 2.4 + 0.8) * 1.3;
+        const _hx = (q && isFinite(+q.rx)) ? +q.rx : (q && isFinite(+q.x)) ? +q.x : (r.rx ?? r.x ?? 0) + Math.cos(qi * 2.4 + 0.8) * 1.3;
+        const _hy = (q && isFinite(+q.ry)) ? +q.ry : (q && isFinite(+q.y)) ? +q.y : (r.ry ?? r.y ?? 0) + Math.sin(qi * 2.4 + 0.8) * 1.3;
         return {
           id: "remote_" + r.hash + "_p" + qi, kind: "npc",
           name: (q && q.n) || "Ally", lv: (q && q.lv) || 1, hp: (q && q.hp) || 0, maxHp: (q && q.maxHp) || 40,
           x: _hx, y: _hy, gx: _hx, gy: _hy,
           role: (q && q.role) || "villager", tint: (q && q.tint) || "#4da3ff",
           appearance: (q && q.app) || null,
+          // companion gear (v300): seen on every screen, render-only.
+          w: (q && q.w) || null, a: (q && q.a) || null, s: (q && q.s) || null,
+          equipment: ((q && (q.w || q.a || q.s)) ? { weapon: (q && q.w) || null, armor: (q && q.a) || null, shield: (q && q.s) || null } : null),
           isRemoteParty: true, remoteHash: r.hash, ownerName: r.name || "Traveler",
         };
       }) : null;
@@ -5740,8 +6908,8 @@ window.MP = (() => {
               try { partyViews[_ri].mount = { kind: String(_q.k || "beast").slice(0, 24), tint: (typeof _q.tint === "string" && _q.tint) ? _q.tint.slice(0, 16) : null }; } catch (eM) {}
               continue;
             }
-            const _kx = isFinite(+_q.x) ? +_q.x : (r.rx ?? r.x ?? 0) + Math.cos(_ti * 2.1 + 0.3) * 1.6;
-            const _ky = isFinite(+_q.y) ? +_q.y : (r.ry ?? r.y ?? 0) + Math.sin(_ti * 2.1 + 0.3) * 1.6;
+            const _kx = isFinite(+_q.rx) ? +_q.rx : isFinite(+_q.x) ? +_q.x : (r.rx ?? r.x ?? 0) + Math.cos(_ti * 2.1 + 0.3) * 1.6;
+            const _ky = isFinite(+_q.ry) ? +_q.ry : isFinite(+_q.y) ? +_q.y : (r.ry ?? r.y ?? 0) + Math.sin(_ti * 2.1 + 0.3) * 1.6;
             _tv.push({
               id: "remote_" + r.hash + "_t" + _ti, kind: String((_q && _q.k) || "beast").slice(0, 24),
               name: (_q && _q.n) || "Beast", lv: (_q && _q.lv) || 1, hp: (_q && _q.hp) || 0, maxHp: (_q && _q.maxHp) || 40,
@@ -5803,46 +6971,63 @@ window.MP = (() => {
     return out;
   }
   // voluntary trade: remove locally, server moves it, recipient gets it live
-  // Copies travel whole: bench-work (up 0-5) and custom names ride along.
+  // Copies travel whole: bench-work (up 0-5), sin (0-5) and custom names ride along.
   function cleanVariant(v) {
-    let up = 0, nick = "";
+    let up = 0, nick = "", sin = 0;
     try {
       if (v && typeof v === "object") {
         up = Math.max(0, Math.min(5, (v.up | 0) || 0));
+        sin = Math.max(0, Math.min(5, (v.sin | 0) || 0));
         nick = String(v.nick == null ? "" : v.nick).trim().replace(/\s+/g, " ").slice(0, 24);
       }
     } catch (e) { }
-    return { up, nick };
+    return { up, nick, sin };
   }
   async function give(toHash, itemId, n, ref, variant) {
     if (!M.active) throw new Error("Not in a channel.");
     toHash = String(toHash || "").toLowerCase();
     itemId = String(itemId || "");
-    n = Math.max(1, Math.min(99, n | 0 || 1));
+    // gold travels as the pseudo-item "gold" through the same give path —
+    // balances move instead of inventory stacks (server cap raised for it)
+    const isGold = itemId === "gold";
+    n = isGold ? Math.max(1, Math.min(9999999, Math.round(Number(n) || 0) || 1)) : Math.max(1, Math.min(99, n | 0 || 1));
     const vv = cleanVariant(variant);
     const p = window.Game.G.player;
-    let have = 0;
-    try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) { }
-    if (have < n) throw new Error("You don't have that many of that copy.");
-    // hell fragments travel WITH their delve-claims: peek the bids we will
-    // hand over (removed locally only after the server accepts) so the
+    if (isGold) {
+      if (((p.gold | 0) || 0) < n) throw new Error("You don't have that much gold.");
+    } else {
+      let have = 0;
+      try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) { }
+      if (have < n) throw new Error("You don't have that many of that copy.");
+    }
+    // hell + sin fragments travel WITH their delve-claims: peek the bids we
+    // will hand over (removed locally only after the server accepts) so the
     // receiver's distinct set grows with the stack and they can forge.
     let bids = null;
     try {
       if (itemId === "hell_fragment" && window.Hell && p) {
         const keys = Object.keys(p.hellFragments || {}).slice(0, n);
         if (keys.length) bids = keys.map(k => String(k).slice(0, 64));
+      } else if (itemId === "sin_fragment" && window.Hell && p) {
+        const keys = Object.keys(p.sinFragments || {}).slice(0, n);
+        if (keys.length) bids = keys.map(k => String(k).slice(0, 64));
       }
     } catch (e) { bids = null; }
-    const raw = await rpc("mpGive", { channelId: M.channelId, fromHash: M.hash, toHash, id: itemId, n, ref: ref || undefined, bids: bids || undefined, up: vv.up || undefined, nick: vv.nick || undefined });
+    const raw = await rpc("mpGive", { channelId: M.channelId, fromHash: M.hash, toHash, id: itemId, n, ref: ref || undefined, bids: bids || undefined, up: vv.up || undefined, nick: vv.nick || undefined, sin: vv.sin || undefined });
     const j = JSON.parse(raw);
     n = j.n | 0 || n;
-    try { window.Items.removeItem(p, itemId, n, vv); } catch (e) { }
+    try {
+      if (isGold) p.gold = Math.max(0, ((p.gold | 0) || 0) - n);
+      else window.Items.removeItem(p, itemId, n, vv);
+    } catch (e) { }
     // drop the handed claims (the receiver now owns them) — only on success.
     try {
       if (itemId === "hell_fragment" && window.Hell && p && p.hellFragments) {
         const list = Array.isArray(bids) ? bids : [];
         for (const b of list.slice(0, n)) { try { delete p.hellFragments[String(b).replace(/_L\d+$/, "")]; } catch (e2) {} }
+      } else if (itemId === "sin_fragment" && window.Hell && p && p.sinFragments) {
+        const list = Array.isArray(bids) ? bids : [];
+        for (const b of list.slice(0, n)) { try { delete p.sinFragments[String(b).replace(/_L\d+$/, "")]; } catch (e2) {} }
       }
     } catch (e) {}
     try { await window.Game.saveGame(true); } catch (e) { }
@@ -5892,16 +7077,25 @@ window.MP = (() => {
   function allyName(h) { try { const r = M.remotes.get(String(h || "").toLowerCase()); return (r && r.name) || "Traveler"; } catch (e) { return "Traveler"; } }
   function tradeItemLabel(id, variant) {
     try {
+      if (String(id) === "gold") return "🪙 gold";
       const it = window.Items.ITEMS[id];
       if (it) {
         let nm = it.name;
         try {
           if (variant && (variant.up > 0 || variant.nick) && window.Items.variantName) nm = window.Items.variantName({ id, up: variant.up, nick: variant.nick });
+          if (variant && (variant.sin | 0) > 0) nm += ` 😈×${(variant.sin | 0) + 1}`;
         } catch (e) { }
         return nm;
       }
     } catch (e) {}
     return String(id).replace(/_/g, " ");
+  }
+  // one full trade leg as text: gold reads as an amount, items as a count
+  function tradeLeg(id, n, variant) {
+    try {
+      if (String(id) === "gold") return "🪙 " + (Math.max(1, Math.round(Number(n) || 1))) + " gold";
+      return (Math.max(1, Math.round(Number(n) || 1))) + "× " + tradeItemLabel(id, variant);
+    } catch (e) { return String(n) + "× " + tradeItemLabel(id, variant); }
   }
   function requestAlly(toHash) {
     if (!M.active) throw new Error("Not in a channel.");
@@ -5925,6 +7119,7 @@ window.MP = (() => {
       try { shareFragmentsWithNewAlly(); } catch (e) {}
       try { sharePeterSlainWithNewcomer(); } catch (e) {}
       try { shareCommissionsWithNewAlly(); } catch (e) {}
+      // (ally hearth share removed: nothing to force-push.)
     }
     broadcastNet({ t: "allyRes", channelId: M.channelId, hash: M.hash, from: M.hash, to: q.from, reqId, accept: !!accept }, { viaServer: true });
     try { if (window.UI && window.UI.renderAllyState) window.UI.renderAllyState(); } catch (e) {}
@@ -5937,6 +7132,10 @@ window.MP = (() => {
     try { if (window.UI && window.UI.renderAllyState) window.UI.renderAllyState(); } catch (e) {}
     return true;
   }
+  // ---------- ally hearth share: REMOVED (read side) ----------
+  // Stubs so old UI callers don't break; always empty (no shared map).
+  function getAllyHearths() { return []; }
+  function isAllyKnownHearth(name) { return false; }
   // ---------- friendly revive/heal broadcast (NPCs + mobs; host applies) ----------
   function sendRevive(id, hp, isRevive, did, extra) {
     if (!M.active) return;
@@ -5979,16 +7178,23 @@ window.MP = (() => {
     if (!M.active) throw new Error("Not in a channel.");
     toHash = String(toHash || "").toLowerCase();
     itemId = String(itemId || "");
-    n = Math.max(1, Math.min(99, n | 0 || 1));
+    if (M.trade && (M.trade.stage === "offered" || M.trade.stage === "countered")) throw new Error("Finish or cancel the current offer first.");
+    // gold travels as the pseudo-item "gold": balance-checked, not stacked
+    const isGold = itemId === "gold";
+    n = isGold ? Math.max(1, Math.min(9999999, Math.round(Number(n) || 0) || 1)) : Math.max(1, Math.min(99, n | 0 || 1));
     const vv = cleanVariant(variant);
     if (!toHash || toHash === M.hash || !itemId) throw new Error("Bad offer.");
     const p = window.Game.G.player;
-    let have = 0;
-    try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) {}
-    if (have < n) throw new Error("You don't have that many of that copy.");
+    if (isGold) {
+      if (((p.gold | 0) || 0) < n) throw new Error("You don't have that much gold.");
+    } else {
+      let have = 0;
+      try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) {}
+      if (have < n) throw new Error("You don't have that many of that copy.");
+    }
     const offerId = tradeId();
-    M.trade = { offerId, peer: toHash, peerName: allyName(toHash), dir: "out", myId: itemId, myN: n, myUp: vv.up, myNick: vv.nick, theirId: "", theirN: 0, stage: "offered", ts: Date.now() };
-    broadcastNet({ t: "tradeOffer", channelId: M.channelId, hash: M.hash, from: M.hash, to: toHash, offerId, id: itemId, n, up: vv.up || undefined, nick: vv.nick || undefined }, { viaServer: true });
+    M.trade = { offerId, peer: toHash, peerName: allyName(toHash), dir: "out", myId: itemId, myN: n, myUp: isGold ? 0 : vv.up, myNick: isGold ? "" : vv.nick, mySin: isGold ? 0 : vv.sin, theirId: "", theirN: 0, theirSin: 0, stage: "offered", ts: Date.now() };
+    broadcastNet({ t: "tradeOffer", channelId: M.channelId, hash: M.hash, from: M.hash, to: toHash, offerId, id: itemId, n, up: vv.up || undefined, nick: vv.nick || undefined, sin: vv.sin || undefined }, { viaServer: true });
     try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e) {}
     return offerId;
   }
@@ -5998,15 +7204,20 @@ window.MP = (() => {
     if (!tr || tr.offerId !== offerId || tr.dir !== "in" || tr.stage !== "offered") throw new Error("No such offer.");
     const vv = cleanVariant(variant);
     itemId = String(itemId || "");
-    n = Math.max(1, Math.min(99, n | 0 || 1));
+    const isGold = itemId === "gold";
+    n = isGold ? Math.max(1, Math.min(9999999, Math.round(Number(n) || 0) || 1)) : Math.max(1, Math.min(99, n | 0 || 1));
     if (itemId) {
       const p = window.Game.G.player;
-      let have = 0;
-      try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) {}
-      if (have < n) throw new Error("You don't have that many of that copy.");
+      if (isGold) {
+        if (((p.gold | 0) || 0) < n) throw new Error("You don't have that much gold.");
+      } else {
+        let have = 0;
+        try { have = window.Items.countVariant ? window.Items.countVariant(p, itemId, vv) : window.Items.countItem(p, itemId); } catch (e) {}
+        if (have < n) throw new Error("You don't have that many of that copy.");
+      }
     }
-    tr.myId = itemId; tr.myN = itemId ? n : 0; tr.myUp = vv.up; tr.myNick = vv.nick; tr.stage = "countered";
-    broadcastNet({ t: "tradeCounter", channelId: M.channelId, hash: M.hash, from: M.hash, to: tr.peer, offerId, id: itemId, n, up: vv.up || undefined, nick: vv.nick || undefined }, { viaServer: true });
+    tr.myId = itemId; tr.myN = itemId ? n : 0; tr.myUp = isGold ? 0 : vv.up; tr.myNick = isGold ? "" : vv.nick; tr.mySin = isGold ? 0 : vv.sin; tr.stage = "countered";
+    broadcastNet({ t: "tradeCounter", channelId: M.channelId, hash: M.hash, from: M.hash, to: tr.peer, offerId, id: itemId, n, up: vv.up || undefined, nick: vv.nick || undefined, sin: vv.sin || undefined }, { viaServer: true });
     try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e) {}
     return true;
   }
@@ -6197,18 +7408,19 @@ window.MP = (() => {
   async function approveTrade() {
     const tr = M.trade;
     if (!tr || tr.dir !== "out" || tr.stage !== "countered") throw new Error("Nothing to approve.");
-    await give(tr.peer, tr.myId, tr.myN, tr.offerId, { up: tr.myUp || 0, nick: tr.myNick || "" });
+    await give(tr.peer, tr.myId, tr.myN, tr.offerId, { up: tr.myUp || 0, nick: tr.myNick || "", sin: tr.mySin || 0 });
     tr.stage = "done";
     try { if (window.UI && window.UI.renderPlayerTrade) window.UI.renderPlayerTrade(); } catch (e) {}
-    try { window.UI.toast("⚖️ You give " + tradeItemLabel(tr.myId, tr) + " ×" + tr.myN + (tr.theirId ? (" — " + (tr.peerName || "they") + " give " + tradeItemLabel(tr.theirId, { up: tr.theirUp, nick: tr.theirNick }) + " back automatically.") : "."), 6000); } catch (e) {}
+    try { window.UI.toast("⚖️ You give " + tradeLeg(tr.myId, tr.myN, tr) + (tr.theirId ? (" — " + (tr.peerName || "they") + " give " + tradeLeg(tr.theirId, tr.theirN, { up: tr.theirUp, nick: tr.theirNick, sin: tr.theirSin || 0 }) + " back automatically.") : "."), 6000); } catch (e) {}
     return true;
   }
-  // ---------- hell fragments: first traveler through takes the delve.
+  // ---------- hell + sin fragments: first traveler through takes the delve.
   // The claimer applies locally (Hell.claimDelveFragment) and broadcasts;
   // receivers record the delve as spent WITHOUT granting themselves a
   // shard, so their later portal trips pay nothing. Receivers never
   // rebroadcast. A fresh alliance inherits the set both ways (each side
   // sends what it knows), so late joiners can't double-claim either.
+  // Sin claims ride kind "sin" on the separate sin ledger.
   function fragBidList() {
     try {
       const p = window.Game && window.Game.G && window.Game.G.player;
@@ -6220,13 +7432,26 @@ window.MP = (() => {
       return out;
     } catch (e) { return []; }
   }
-  function notifyFragmentClaimed(bid) {
+  function sinFragBidList() {
+    try {
+      const p = window.Game && window.Game.G && window.Game.G.player;
+      const out = [];
+      if (p) {
+        try { for (const k of Object.keys(p.sinFragments || {})) out.push(String(k).slice(0, 64)); } catch (e) {}
+        try { for (const k of Object.keys(p.sinFragmentsRemote || {})) out.push(String(k).slice(0, 64)); } catch (e) {}
+      }
+      return out;
+    } catch (e) { return []; }
+  }
+  function notifyFragmentClaimed(bid, kind) {
     if (!M.active) return false;
     try {
       bid = String(bid || "").replace(/_L\d+$/, "").slice(0, 64);
       if (!bid) return false;
+      const out = { t: "fragClaim", channelId: M.channelId, hash: M.hash, from: M.hash, name: String(M.name || "A fellow traveler").slice(0, 16), bid, ts: Date.now() };
       // ts rides along for old relays; the hub re-stamps it on its own clock.
-      broadcastNet({ t: "fragClaim", channelId: M.channelId, hash: M.hash, from: M.hash, name: String(M.name || "A fellow traveler").slice(0, 16), bid, ts: Date.now() }, { viaServer: true });
+      if (kind === "sin") out.kind = "sin";
+      broadcastNet(out, { viaServer: true });
       return true;
     } catch (e) { return false; }
   }
@@ -6234,7 +7459,9 @@ window.MP = (() => {
     if (!M.active) return false;
     try {
       const bids = fragBidList();
-      if (!bids.length) return false;
+      const sinBids = sinFragBidList();
+      if (!bids.length && !sinBids.length) return false;
+      const out = { t: "fragSync", channelId: M.channelId, hash: M.hash, from: M.hash, name: String(M.name || "A fellow traveler").slice(0, 16), bids: bids.slice(0, 64) };
       // parallel hub-clock claim times so receivers resolve doubles the
       // same way as live claims (zeros = legacy/unknown: never revokes).
       let bidTs = null;
@@ -6243,8 +7470,15 @@ window.MP = (() => {
           bidTs = bids.slice(0, 64).map((b) => { try { const t = +window.Hell.claimTsFor(b); return (isFinite(t) && t > 0) ? Math.min(Math.round(t), 4100000000000) : 0; } catch (e) { return 0; } });
         }
       } catch (e) { bidTs = null; }
-      const out = { t: "fragSync", channelId: M.channelId, hash: M.hash, from: M.hash, name: String(M.name || "A fellow traveler").slice(0, 16), bids: bids.slice(0, 64) };
       if (bidTs) out.bidTs = bidTs;
+      if (sinBids.length) {
+        out.sinBids = sinBids.slice(0, 64);
+        try {
+          if (window.Hell && window.Hell.sinClaimTsFor) {
+            out.sinBidTs = sinBids.slice(0, 64).map((b) => { try { const t = +window.Hell.sinClaimTsFor(b); return (isFinite(t) && t > 0) ? Math.min(Math.round(t), 4100000000000) : 0; } catch (e) { return 0; } });
+          }
+        } catch (e) {}
+      }
       broadcastNet(out, { viaServer: true });
       return true;
     } catch (e) { return false; }
@@ -6265,12 +7499,16 @@ window.MP = (() => {
       return true;
     } catch (e) { return false; }
   }
-  function applyRemoteFragmentClaim(bid, name) {
+  function applyRemoteFragmentClaim(bid, name, kind) {
     try {
       if (!bid) return false;
       const G = window.Game && window.Game.G;
       const p = G && G.player;
       if (!p || G.mode !== "playing") return false;
+      if (kind === "sin") {
+        if (window.Hell && window.Hell.noteRemoteSinFragmentClaim) return !!window.Hell.noteRemoteSinFragmentClaim(bid, name);
+        return false;
+      }
       if (window.Hell && window.Hell.noteRemoteFragmentClaim) return !!window.Hell.noteRemoteFragmentClaim(bid, name);
       return false;
     } catch (e) { return false; }
@@ -6424,13 +7662,14 @@ window.MP = (() => {
     ensureSocket, createChannel, hostGame, joinChannel, joinGame, leaveChannel, endHostStream, handleHostEnded,
     saveNow, sendPos, sendEnts, sendDEnts, sendHit, sendDHit, sendDHurt, sendHurt, sendTaken, sendSnap, sendSnapPos, sendAct, sendPlayerHit, sendHitIntent, sendKillCredit, tickInterp, reportHit, syncSharedToGame, syncDungeonToGame, refreshPeers, setSleeping, reincarnate,
     packSnap,
-    getRemotes, getShared, getDShared, pushChat, pushSys, give, healPlayer, whisper, sendChannelChat, partyCap, setPartyMax, getChannelSettings, setChannelPartyMax, isAlliedHash, allyList, loadAllies, requestAlly, respondAlly, removeAlly, shareQuest, questShareInbox, questShareAnswer, broadcastHellTowers, notifyPeterSlain, sendRevive, sendTame, tradeOffer, tradeCounter, tradeDeclineMsg, approveTrade,
+    getRemotes, getShared, getDShared, pushChat, pushSys, give, healPlayer, whisper, sendChannelChat, partyCap, setPartyMax, getChannelSettings, setChannelPartyMax, isAlliedHash, allyList, loadAllies, requestAlly, respondAlly, removeAlly, getAllyHearths, isAllyKnownHearth, shareQuest, questShareInbox, questShareAnswer, broadcastHellTowers, notifyPeterSlain, sendRevive, sendTame, tradeOffer, tradeCounter, tradeDeclineMsg, approveTrade,
     sendGuild,
-    notifyPoiLooted, applyPoiOp, applyCachedPois, notifyLooted, notifyDungeonPoi, applyDungeonPoiOp, applyCachedDPoi, notifyDungeonLoot, notifyFragmentClaimed, waitForInitialViewers,
+    notifyPoiLooted, applyPoiOp, applyCachedPois, notifyLooted, notifyDungeonPoi, applyDungeonPoiOp, applyCachedDPoi, notifyDungeonLoot, notifyFragmentClaimed, waitForInitialViewers, flushVisitorsNow, importHostWorld,
     listChannelHeroes, deleteChannelHero,
     listCreatedIds, markCreated, forgetCreated, listVisitedEntries, markVisited, forgetVisited,
     listHostWorlds, getHostWorld, createHostWorld, renameHostWorld, deleteHostWorld, touchHostWorld, defaultHostWorld,
     getIceServers, // ICE (STUN+TURN) config for PeerJS DataConnections (same as the RTC mesh)
+    roomInviteLink, parseRoomInvite, relayPreferred, setRelayPreferred, isRelayActive, hostSessionLinks, attachRelayLink, attachP2PLink,
     getWorldName, setWorldName, pingChannel, extractChannelCode, normChanId,
     isHost, p2pCount, p2pList, tryClaimHost, kickMember, meshRepair, handleNetMsg, amAreaSim, amDungeonSim, myDungeonId, dungeonOccupants,
     publishTiles, fetchTiles, applyCachedTiles, requestPoisFromHost, resendRecentPois, pingRelay,

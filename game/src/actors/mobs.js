@@ -11,7 +11,7 @@
     r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
     return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
   }
-  function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+  function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
   const D = {};
   // ---- classics (polished, keep identity but push to 8+) ----
   D.slime = (g,tint)=>{
@@ -1217,7 +1217,7 @@
       try { hit = mobCache.get(ck); } catch (e) { hit = null; }
       if (hit) return hit;
       const c=cv(); const g=c.getContext("2d"); g.imageSmoothingEnabled=false;
-      g.clearRect(0,0,32,40);
+      try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
       g.fillStyle="rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(16,37,9,3,0,0,7); g.fill();
       try{ D[kind](g,tint||"#fff",P); }catch(e){}
       let out = c;

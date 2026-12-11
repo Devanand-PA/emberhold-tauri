@@ -19,7 +19,7 @@ window.BossData = (() => {
   // boss's `flags:` is set true; managed keys NOT listed are removed — so the
   // file is the whole truth. Unknown template fields (mount, summonKind,
   // hellMech, ...) are left alone for forward-compat.
-  const FLAG_KEYS = ["archer", "aquatic", "diver", "undead", "lavaBorn",
+  const FLAG_KEYS = ["archer", "bomber", "hurler", "smoker", "aquatic", "diver", "undead", "lavaBorn",
     "burrower", "passive", "docile", "tamable", "guard", "civilized"];
 
   const state = {
@@ -136,12 +136,12 @@ window.BossData = (() => {
       if (b.hp != null) T.hp = num(b.hp, T.hp);
       if (b.mp != null) T.mp = num(b.mp, T.mp);
      if (b.atk != null) T.atk = num(b.atk, T.atk);
-      // independent spell stats: present rows set their own base, absent rows
-      // delete so the atk/def fallbacks below govern (the file stays the whole
-      // truth — no stale value can linger from a fallback or an old edit)
-      if (b.matk != null) T.matk = num(b.matk, T.matk); else delete T.matk;
+      // MATK/SDEF are required row stats (every bosses.yaml entry carries its
+      // own): absent rows keep the compiled default already in T — never
+      // deleted, never derived off ATK/DEF.
+      if (b.matk != null) T.matk = num(b.matk, T.matk);
       if (b.def != null) T.def = num(b.def, T.def);
-      if (b.sdef != null) T.sdef = num(b.sdef, T.sdef); else delete T.sdef;
+      if (b.sdef != null) T.sdef = num(b.sdef, T.sdef);
       if (b.spd != null) T.spd = num(b.spd, T.spd);
       if (b.xp != null) T.xp = num(b.xp, T.xp);
       if (Array.isArray(b.abilities)) T.abilities = b.abilities.slice();

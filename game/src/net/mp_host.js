@@ -12,7 +12,7 @@ var self = {}; // compat: ported handlers attach self.on* / self.rpc
 // Fast lane: continuous state (pos/snap/...) may ride per-guest unreliable
 // DataChannels when both ends negotiated them — same messages, cheaper path.
 // Hot-check + per-guest fast send are installed by the host transport.
-var __hubSends = new Map(); // hash(lower) -> fn(jsonString)
+var __hubSends = new Map(); // hash(lower) -> Set of fn(jsonString): one sender per transport, so a P2P guest and a relay guest (or a host serving both) never orphan each other
 var __hubLoopback = null; // fn(jsonString) — host client's own router
 var __hubFastSend = null; // fn(hashLower, jsonString) -> true when sent fast
 var __hubHotCheck = null; // fn(msgObj) -> true for loss-tolerant hot state
@@ -24,9 +24,16 @@ var pubsub = {
     try { msg = JSON.parse(s); } catch (e) { msg = null; }
     try { hot = !!(msg && __hubHotCheck && __hubHotCheck(msg)); } catch (e) { hot = false; }
     try {
-      __hubSends.forEach(function (fn, h) {
-        if (hot && __hubFastSend) { try { if (__hubFastSend(h, s)) return; } catch (e) {} }
-        try { fn(s); } catch (e) {}
+      __hubSends.forEach(function (fns, h) {
+        var sentFast = false;
+        try {
+          fns.forEach(function (fn) {
+            try {
+              if (hot && !sentFast && __hubFastSend) { try { if (__hubFastSend(h, s)) { sentFast = true; return; } } catch (e) {} }
+              fn(s);
+            } catch (e) {}
+          });
+        } catch (e) {}
       });
     } catch (e) {}
   },
@@ -76,14 +83,21 @@ function mpValidSignalKind(s) { s = String(s || ""); return s === "offer" || s =
 function mpTopic(id) { return "ch_" + id; }
 // Party cap per player (NPC companions): host-decided 0..8, default 4.
 function mpClampParty(v) { try { v = Math.round(Number(v)); if (!isFinite(v)) return 4; if (v < 0) v = 0; if (v > 8) v = 8; return v; } catch (e) { return 4; } }
-// Compact hero/NPC look {sk,hs,hc,ec,of,ac,ra}: validated field-wise, forwarded
-// as-is. Unknown/legacy clients simply omit it (undefined drops in JSON).
-// Accepts BOTH the packed wire keys and the full Appearance shape
-// ({skin,hairStyle,hairColor,eyeColor,outfit,accessory,race}) — the visitor
-// snapshot path hands us full hero objects, and reading only the packed
-// keys used to drop the whole look (every rejoin from host memory came
-// back a default human, and syncRace then even rewrote p.race to match).
-// Always returns the packed wire form.
+// v36 world seeds: the same seed salts every hash on every machine, so the
+// same seed bakes the same ground/delves everywhere. The Hub carries the
+// canonical seed (host's world seed) and every joiner adopts it — otherwise
+// each client bakes its own dungeon layout and co-delvers walk through
+// each other's walls. Legacy channels predate seeds: 0 = legacy ground.
+function mpCleanSeed(v) { try { if (v == null) return 0; v = Number(v); if (!isFinite(v)) return 0; return v >>> 0; } catch (e) { return 0; } }
+function mpCleanSeedText(s) { try { s = String(s == null ? "" : s); if (s.length > 32) s = s.slice(0, 32); return s; } catch (e) { return ""; } }
+// Canonical-manifest versions: baked-terrain gen + save shape + host session.
+// Guests compare these with their own build/seed and resync instead of forking.
+function mpCleanVer(v) { try { v = Math.round(Number(v)); if (!isFinite(v)) return 0; if (v < 0) v = 0; if (v > 9999) v = 9999; return v; } catch (e) { return 0; } }
+function mpCleanEpoch(v) { try { v = Math.round(Number(v)); if (!isFinite(v)) return 0; if (v < 0) v = 0; if (v > 9007199254740991) v = 9007199254740991; return v; } catch (e) { return 0; } }
+// Compact hero/NPC look {sk,hs,hc,ec,of,ac,ra}: validated field-wise,
+// forwarded as-is. Legacy physique numbers (bd/tl, build/torso) from old
+// saves/clients are stripped here and never forwarded; sanitize() drops
+// them on receipt too, so neither side sends nor receives them.
 function mpCleanApp(v) {
   try {
     if (!v || typeof v !== "object") return undefined;
@@ -212,11 +226,35 @@ function cleanVisitorHero(h) {
       race: str(p.race, 12), gender: str(p.gender, 12),
       equipment: eq ? { w: eqId(eq.weapon || eq.w), a: eqId(eq.armor || eq.a) } : undefined,
     };
+    // Tutorial completion must survive host-memory rejoins: without these a
+    // returning hero's Wayfarer Training re-offers every channel visit even
+    // after the reward was claimed (flags live on the player, not the quest).
+    if (p.tutorialDone === true || p.tutorialDone === 1) pl.tutorialDone = true;
+    else if (p.tutorialDone === false || p.tutorialDone === 0) pl.tutorialDone = false;
+    if (p.tutorialOffered === true || p.tutorialOffered === 1) pl.tutorialOffered = true;
+    else if (p.tutorialOffered === false || p.tutorialOffered === 0) pl.tutorialOffered = false;
+    if (isFinite(Number(p.questSeq))) pl.questSeq = Math.max(1, Math.min(999999, Math.round(Number(p.questSeq))));
     if (Array.isArray(p.abilities) && p.abilities.length <= 64) pl.abilities = p.abilities.filter(function (a) { return typeof a === 'string' && a; }).map(function (a) { return a.slice(0, 32); });
+    // Attack/off-hand slot authority must survive host-memory rejoins:
+    // without these a returning hero's default weapon + Q slot reset to 1
+    // and 4 every visit (migratePlayer heals null to 0/3).
+    try {
+      if (p.defaultWeaponSlot === -1 || p.defaultWeaponSlot === '-1') pl.defaultWeaponSlot = -1;
+      else if (isFinite(Number(p.defaultWeaponSlot))) pl.defaultWeaponSlot = Math.max(0, Math.min(11, Math.round(Number(p.defaultWeaponSlot))));
+      if (p.offhandSlot === -1 || p.offhandSlot === '-1') pl.offhandSlot = -1;
+      else if (isFinite(Number(p.offhandSlot))) pl.offhandSlot = Math.max(0, Math.min(11, Math.round(Number(p.offhandSlot))));
+    } catch (eSL) { }
     if (Array.isArray(p.hotbar) && p.hotbar.length <= 12) pl.hotbar = p.hotbar.map(function (s) {
       if (!s) return null;
       if (typeof s === 'string') return s.slice(0, 40);
-      if (typeof s === 'object' && (s.kind === 'ability' || s.kind === 'item') && typeof s.id === 'string' && s.id) return { kind: s.kind, id: s.id.slice(0, 40) };
+      if (typeof s === 'object' && (s.kind === 'ability' || s.kind === 'item') && typeof s.id === 'string' && s.id) {
+        var _o = { kind: s.kind, id: s.id.slice(0, 40) };
+        if (s.kind === 'item') {
+          if (isFinite(Number(s.up))) { var _up = Math.round(Number(s.up)) || 0; if (_up > 0) _o.up = Math.max(0, Math.min(5, _up)); }
+          if (typeof s.nick === 'string' && s.nick) _o.nick = s.nick.slice(0, 24);
+        }
+        return _o;
+      }
       return null;
     });
     // Party = NPC id list (the bodies persist in the owner's world folders;
@@ -307,7 +345,7 @@ function cleanVisitorHero(h) {
         var _eq2 = (p.equipment && typeof p.equipment === 'object') ? p.equipment : null;
         if (_eq2) {
           var _eqo = {};
-          var _slots = ['weapon', 'armor', 'trinket', 'shield'];
+          var _slots = ['weapon', 'armor', 'trinket', 'shield', 'focus'];
           for (var _qi = 0; _qi < _slots.length; _qi++) {
             var _sl = _slots[_qi];
             var _iv = _eq2[_sl];
@@ -451,6 +489,29 @@ function cleanVisitorHero(h) {
           var _qo = { id: _q2.id.slice(0, 48) };
           var _qstr = ['title', 'desc', 'story', 'objective', 'status', 'doneHow'];
           for (var _qs = 0; _qs < _qstr.length; _qs++) if (typeof _q2[_qstr[_qs]] === 'string') _qo[_qstr[_qs]] = _q2[_qstr[_qs]].slice(0, 2000);
+          if (typeof _q2.type === 'string' && _q2.type) _qo.type = _q2.type.slice(0, 16);
+          if (isFinite(Number(_q2.have))) _qo.have = Math.max(0, Math.min(999, Math.round(Number(_q2.have))));
+          if (isFinite(Number(_q2.need))) _qo.need = Math.max(0, Math.min(999, Math.round(Number(_q2.need))));
+          if (_q2.rewardOffered === true) _qo.rewardOffered = true;
+          // Tutorial lesson checklist: without steps + type the rejoin
+          // restore cannot recognize an in-progress Wayfarer Training, so it
+          // starts a duplicate on every visit.
+          try {
+            if (_q2.type === 'tutorial' && Array.isArray(_q2.steps) && _q2.steps.length <= 20) {
+              var _st = [];
+              for (var _si2 = 0; _si2 < _q2.steps.length; _si2++) {
+                var _s2 = _q2.steps[_si2];
+                if (!_s2 || typeof _s2 !== 'object' || typeof _s2.id !== 'string' || !_s2.id) continue;
+                var _so = { id: _s2.id.slice(0, 24), done: _s2.done === true };
+                if (typeof _s2.text === 'string' && _s2.text) _so.text = _s2.text.slice(0, 160);
+                _st.push(_so);
+              }
+              _qo.steps = _st;
+              if (isFinite(Number(_q2.startX))) _qo.startX = Number(_q2.startX);
+              if (isFinite(Number(_q2.startY))) _qo.startY = Number(_q2.startY);
+              if (isFinite(Number(_q2.startKills))) _qo.startKills = Math.max(0, Math.min(9999999, Math.round(Number(_q2.startKills))));
+            }
+          } catch (e2) { }
           if (isFinite(Number(_q2.createdAt))) _qo.createdAt = Number(_q2.createdAt);
           if (isFinite(Number(_q2.doneAt))) _qo.doneAt = Number(_q2.doneAt);
           try {
@@ -684,6 +745,9 @@ self.onmessage = function (ctx) {
          name: mpCleanStr(se.name, 24) || undefined, role: mpCleanStr(se.role, 16) || undefined,
          tint: mpCleanStr(se.tint, 16) || undefined,
          app: mpCleanApp(se.app),
+         // NPC worn gear (v300): weapon/armor/shield ids, "-" clears stale.
+         w: mpCleanStr(se.w, 32) || undefined, a: mpCleanStr(se.a, 32) || undefined,
+         s: mpCleanStr(se.s, 32) || undefined,
          face: isFinite(Number(se.face)) ? Math.round(Number(se.face) * 100) / 100 : undefined,
          looted: se.looted ? true : undefined,
           sub: se.sub ? true : undefined, voidH: se.voidH ? true : undefined,
@@ -751,6 +815,9 @@ self.onmessage = function (ctx) {
           dead: !!pe.dead,
           name: mpCleanStr(pe.name, 24) || undefined, role: mpCleanStr(pe.role, 16) || undefined,
           tint: mpCleanStr(pe.tint, 16) || undefined,
+          // NPC worn gear (v300): weapon/armor/shield ids, "-" clears stale.
+          w: mpCleanStr(pe.w, 32) || undefined, a: mpCleanStr(pe.a, 32) || undefined,
+          s: mpCleanStr(pe.s, 32) || undefined,
          face: isFinite(Number(pe.face)) ? Math.round(Number(pe.face) * 100) / 100 : undefined,
          looted: pe.looted ? true : undefined,
           sub: pe.sub ? true : undefined, voidH: pe.voidH ? true : undefined,
@@ -794,6 +861,9 @@ self.onmessage = function (ctx) {
           name: mpCleanStr(e.name, 24) || undefined, role: mpCleanStr(e.role, 16) || undefined,
           tint: mpCleanStr(e.tint, 16) || undefined,
           app: mpCleanApp(e.app),
+          // NPC worn gear (v300): weapon/armor/shield ids, "-" clears stale.
+          w: mpCleanStr(e.w, 32) || undefined, a: mpCleanStr(e.a, 32) || undefined,
+          s: mpCleanStr(e.s, 32) || undefined,
           face: isFinite(Number(e.face)) ? Math.round(Number(e.face) * 100) / 100 : undefined,
           looted: e.looted ? true : undefined,
            sub: e.sub ? true : undefined, voidH: e.voidH ? true : undefined,
@@ -920,10 +990,10 @@ self.onmessage = function (ctx) {
       try {
         if (m.status && typeof m.status.type === "string" && m.status.type.length <= 24) {
           stI = { type: String(m.status.type).slice(0, 24) };
-          if (isFinite(Number(m.status.pct))) stI.pct = Number(m.status.pct);
-          if (isFinite(Number(m.status.dps))) stI.dps = Number(m.status.dps);
+          if (isFinite(Number(m.status.pct))) stI.pct = Math.max(0, Math.min(100, Number(m.status.pct)));
+          if (isFinite(Number(m.status.dps))) stI.dps = Math.max(0, Math.min(200000, Number(m.status.dps)));
           if (isFinite(Number(m.status.durationMs))) stI.durationMs = Math.max(0, Math.min(60000, Number(m.status.durationMs)));
-          if (isFinite(Number(m.status.potency))) stI.potency = Number(m.status.potency);
+          if (isFinite(Number(m.status.potency))) stI.potency = Math.max(0, Math.min(99, Number(m.status.potency)));
         }
       } catch (e2) { stI = null; }
       try { ctx.conn.subscribe(mpTopic(id)); } catch (e2) {}
@@ -1024,10 +1094,10 @@ self.onmessage = function (ctx) {
       try {
         if (m.status && typeof m.status.type === "string" && m.status.type.length <= 24) {
           stH = { type: String(m.status.type).slice(0, 24) };
-          if (isFinite(Number(m.status.pct))) stH.pct = Number(m.status.pct);
-          if (isFinite(Number(m.status.dps))) stH.dps = Number(m.status.dps);
+          if (isFinite(Number(m.status.pct))) stH.pct = Math.max(0, Math.min(100, Number(m.status.pct)));
+          if (isFinite(Number(m.status.dps))) stH.dps = Math.max(0, Math.min(200000, Number(m.status.dps)));
           if (isFinite(Number(m.status.durationMs))) stH.durationMs = Math.max(0, Math.min(60000, Number(m.status.durationMs)));
-          if (isFinite(Number(m.status.potency))) stH.potency = Number(m.status.potency);
+          if (isFinite(Number(m.status.potency))) stH.potency = Math.max(0, Math.min(99, Number(m.status.potency)));
         }
       } catch (e2) { stH = null; }
       try { ctx.conn.subscribe(mpTopic(id)); } catch (e2) {}
@@ -1035,6 +1105,9 @@ self.onmessage = function (ctx) {
         pubsub.publish(mpTopic(id), JSON.stringify({
           t: "hurt", from: hash, to: toH, amount: amtH, status: stH,
           magic: !!m.magic, crit: !!m.crit,
+          isStatus: !!m.isStatus,
+          el: mpCleanStr(m.el || "physical", 16), fam: mpCleanStr(m.fam || "unarmed", 16),
+          move: (typeof m.move === "string" && m.move) ? mpCleanStr(m.move, 32) : null,
           fromName: mpCleanStr(m.fromName, 24), fromRole: mpCleanStr(m.fromRole, 16),
           fromLv: Math.max(1, Math.min(125, m.fromLv | 0 || 1)),
           srcId: mpValidEntId(m.srcId) ? String(m.srcId).slice(0, 48) : null,
@@ -1057,10 +1130,10 @@ self.onmessage = function (ctx) {
       try {
         if (m.status && typeof m.status.type === "string" && m.status.type.length <= 24) {
           stP = { type: String(m.status.type).slice(0, 24) };
-          if (isFinite(Number(m.status.pct))) stP.pct = Number(m.status.pct);
-          if (isFinite(Number(m.status.dps))) stP.dps = Number(m.status.dps);
+          if (isFinite(Number(m.status.pct))) stP.pct = Math.max(0, Math.min(100, Number(m.status.pct)));
+          if (isFinite(Number(m.status.dps))) stP.dps = Math.max(0, Math.min(200000, Number(m.status.dps)));
           if (isFinite(Number(m.status.durationMs))) stP.durationMs = Math.max(0, Math.min(60000, Number(m.status.durationMs)));
-          if (isFinite(Number(m.status.potency))) stP.potency = Number(m.status.potency);
+          if (isFinite(Number(m.status.potency))) stP.potency = Math.max(0, Math.min(99, Number(m.status.potency)));
         }
       } catch (e2) { stP = null; }
       try { ctx.conn.subscribe(mpTopic(id)); } catch (e2) {}
@@ -1068,6 +1141,9 @@ self.onmessage = function (ctx) {
         pubsub.publish(mpTopic(id), JSON.stringify({
           t: "phit", from: hash, to: toP, amount: amtP, status: stP,
           magic: !!m.magic, crit: !!m.crit,
+          isStatus: !!m.isStatus,
+          el: mpCleanStr(m.el || "physical", 16), fam: mpCleanStr(m.fam || "unarmed", 16),
+          move: (typeof m.move === "string" && m.move) ? mpCleanStr(m.move, 32) : null,
           fromName: mpCleanStr(m.fromName, 24), fromRole: mpCleanStr(m.fromRole, 16),
           fromLv: Math.max(1, Math.min(125, m.fromLv | 0 || 1)),
           fromHash: mpValidHash(m.fromHash) ? String(m.fromHash).toLowerCase() : hash,
@@ -1272,10 +1348,10 @@ self.onmessage = function (ctx) {
       try {
         if (m.status && typeof m.status.type === "string" && m.status.type.length <= 24) {
           stDH = { type: String(m.status.type).slice(0, 24) };
-          if (isFinite(Number(m.status.pct))) stDH.pct = Number(m.status.pct);
-          if (isFinite(Number(m.status.dps))) stDH.dps = Number(m.status.dps);
+          if (isFinite(Number(m.status.pct))) stDH.pct = Math.max(0, Math.min(100, Number(m.status.pct)));
+          if (isFinite(Number(m.status.dps))) stDH.dps = Math.max(0, Math.min(200000, Number(m.status.dps)));
           if (isFinite(Number(m.status.durationMs))) stDH.durationMs = Math.max(0, Math.min(60000, Number(m.status.durationMs)));
-          if (isFinite(Number(m.status.potency))) stDH.potency = Number(m.status.potency);
+          if (isFinite(Number(m.status.potency))) stDH.potency = Math.max(0, Math.min(99, Number(m.status.potency)));
         }
       } catch (e2) { stDH = null; }
       try { ctx.conn.subscribe(mpTopic(id)); } catch (e2) {}
@@ -1283,6 +1359,9 @@ self.onmessage = function (ctx) {
         pubsub.publish(mpTopic(id), JSON.stringify({
           t: "dHurt", from: hash, to: toDH, did: didDH, amount: amtDH, status: stDH,
           magic: !!m.magic, crit: !!m.crit,
+          isStatus: !!m.isStatus,
+          el: mpCleanStr(m.el || "physical", 16), fam: mpCleanStr(m.fam || "unarmed", 16),
+          move: (typeof m.move === "string" && m.move) ? mpCleanStr(m.move, 32) : null,
           fromName: mpCleanStr(m.fromName, 24), fromRole: mpCleanStr(m.fromRole, 16),
           fromLv: Math.max(1, Math.min(125, m.fromLv | 0 || 1)),
           fromHash: mpValidHash(m.fromHash) ? String(m.fromHash).toLowerCase() : hash,
@@ -1399,9 +1478,10 @@ self.onmessage = function (ctx) {
      if (m.t === "tradeDecline") {
        try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "tradeDecline", from: hash, to: trTo, offerId: trOffer })); } catch (e2) {}
      } else {
-       var trId = mpCleanStr(m.id, 40);
-       if (m.t === "tradeOffer" && !trId) return;
-       var trN = Math.max(1, Math.min(99, m.n | 0 || 1));
+      var trId = mpCleanStr(m.id, 40);
+      if (m.t === "tradeOffer" && !trId) return;
+      // gold legs (pseudo-item "gold") carry amounts, not stack counts
+      var trN = (trId === "gold") ? Math.max(1, Math.min(9999999, Math.round(Number(m.n) || 0) || 1)) : Math.max(1, Math.min(99, m.n | 0 || 1));
        var trUp = Math.max(0, Math.min(5, m.up | 0 || 0)) || undefined;
        var trNick = mpCleanStr(m.nick, 24) || undefined;
        try { pubsub.publish(mpTopic(id), JSON.stringify({ t: m.t, from: hash, to: trTo, offerId: trOffer, id: trId || "", n: trN, up: trUp, nick: trNick })); } catch (e2) {}
@@ -1570,9 +1650,14 @@ self.onmessage = function (ctx) {
         var pDid = mpCleanStr(m.did, 48);
         try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "peterSlain", from: hash, name: wName, did: pDid || "" })); } catch (e2) {}
       } else if (m.t === "fragClaim") {
-        var fBid = String(m.bid || "").replace(/_L\d+$/, "").slice(0, 64);
+        var fBid = String((m.bid && m.bid.b) || m.bid || "").replace(/_L\d+$/, "").slice(0, 64);
         if (!fBid) return;
-        try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "fragClaim", from: hash, name: wName, bid: fBid, ts: now })); } catch (e2) {}
+        var fKind = (m.kind === "sin") ? "sin" : undefined;
+        try {
+          var _fc = { t: "fragClaim", from: hash, name: wName, bid: fBid, ts: now };
+          if (fKind) _fc.kind = fKind;
+          pubsub.publish(mpTopic(id), JSON.stringify(_fc));
+        } catch (e2) {}
       } else {
         var fBids = [];
         try {
@@ -1582,7 +1667,15 @@ self.onmessage = function (ctx) {
             if (rb) fBids.push(rb);
           }
         } catch (e2) {}
-        if (!fBids.length) return;
+        var sBids = [];
+        try {
+          if (Array.isArray(m.sinBids)) for (var si = 0; si < m.sinBids.length && sBids.length < 64; si++) {
+            var sb0 = (m.sinBids[si] && m.sinBids[si].b) || m.sinBids[si];
+            var sb = String(sb0 || "").replace(/_L\d+$/, "").slice(0, 64);
+            if (sb) sBids.push(sb);
+          }
+        } catch (eS) {}
+        if (!fBids.length && !sBids.length) return;
         // parallel claim times (hub clock) so receivers resolve doubles the
         // same way as live claims; old senders omit them (all zeros = keep).
         var fTs = [];
@@ -1592,7 +1685,21 @@ self.onmessage = function (ctx) {
             fTs.push(isFinite(tt) && tt > 0 ? Math.min(tt, 4100000000000) : 0);
           }
         } catch (e3) {}
-        try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "fragSync", from: hash, name: wName, bids: fBids, bidTs: fTs.length === fBids.length ? fTs : undefined })); } catch (e4) {}
+        var sTs = [];
+        try {
+          if (Array.isArray(m.sinBidTs)) for (var sti = 0; sti < m.sinBids.length && sTs.length < 64; sti++) {
+            var stt = Math.round(Number(m.sinBidTs[sti]) || 0);
+            sTs.push(isFinite(stt) && stt > 0 ? Math.min(stt, 4100000000000) : 0);
+          }
+        } catch (eS2) {}
+        try {
+          var _fs = { t: "fragSync", from: hash, name: wName, bids: fBids, bidTs: fTs.length === fBids.length ? fTs : undefined };
+          if (sBids.length) {
+            _fs.sinBids = sBids;
+            if (sTs.length === sBids.length) _fs.sinBidTs = sTs;
+          }
+          pubsub.publish(mpTopic(id), JSON.stringify(_fs));
+        } catch (e4) {}
       }
       return;
     }
@@ -1631,6 +1738,10 @@ self.onmessage = function (ctx) {
           var qr2 = mpCleanStr(pe2.role, 16); if (qr2) qe.role = qr2;
           var qt2 = mpCleanStr(pe2.tint, 16); if (qt2 && /^#[0-9a-fA-F]{6}$/.test(qt2)) qe.tint = qt2;
           var qa2 = mpCleanApp(pe2.app); if (qa2) qe.app = qa2;
+          // companion worn gear (v300): ids pass through, "-" clears stale.
+          var qw2 = mpCleanStr(pe2.w, 32); if (qw2) qe.w = qw2;
+          var qa2g = mpCleanStr(pe2.a, 32); if (qa2g) qe.a = qa2g;
+          var qs2 = mpCleanStr(pe2.s, 32); if (qs2) qe.s = qs2;
           fwdParty.push(qe);
         }
         if (!fwdParty.length) fwdParty = null;
@@ -1686,8 +1797,12 @@ self.onmessage = function (ctx) {
         did: mpCleanStr(m.did, 48) || undefined,
         dLv: (isFinite(Number(m.dLv)) ? Math.max(0, Math.min(125, Number(m.dLv) | 0)) : undefined),
         dim: (m.dim === "heaven" ? "heaven" : (m.dim === "heaven" ? "heaven" : (m.dim === "hell" ? "hell" : (m.dim === "surf" ? "surf" : undefined)))),
-        // look: custom face/outfit + equipped ids (old clients omit, read default)
+        // look: custom face/outfit + equipped ids (old clients omit, read default).
+        // v333+: the full packed look ships on change/join/repair only —
+        // every tick carries the tiny version (lkv), forwarded here so
+        // relay-only peers can match it against their remembered body.
         app: mpCleanApp(m.app),
+        lkv: (isFinite(Number(m.lkv)) ? Math.max(0, Math.min(0x7fffffff, Number(m.lkv) | 0)) : undefined),
         w: mpCleanStr(m.w, 32) || undefined, a: mpCleanStr(m.a, 32) || undefined,
         // shield + offhand rode pos but never the relay: relay-only peers
         // kept a stale shield forever after an unequip ("-" clears it)
@@ -1746,6 +1861,8 @@ self.rpc = {
       var spawnType = mpCleanStr(arg.spawnType, 16) || "town";
       var spawnName = mpCleanStr(arg.spawnName, 32) || "Cinderford";
       var pmax0 = mpClampParty((arg && isFinite(Number(arg.partyMax))) ? Number(arg.partyMax) : 4);
+      var wSeed0 = mpCleanSeed(arg && arg.worldSeed);
+      var wSeedText0 = mpCleanSeedText(arg && arg.worldSeedText);
       var okTypes = { village: 1, town: 1, city: 1, watergate: 1, sakura: 1, fortress: 1, spawn: 1 };
       if (!okTypes[spawnType]) spawnType = "town";
       var root = mpLoad();
@@ -1772,10 +1889,10 @@ self.rpc = {
       }
       if (!id) throw new Error("could not allocate channel");
       var now2 = mpNow();
-      root.channels[id] = { id: id, spawnType: spawnType, spawnName: spawnName, createdAt: now2, host: null, ended: false, partyMax: pmax0, members: {} };
+      root.channels[id] = { id: id, spawnType: spawnType, spawnName: spawnName, createdAt: now2, host: null, ended: false, partyMax: pmax0, worldSeed: wSeed0, worldSeedText: wSeedText0, members: {} };
       if (!mpSave(root)) throw new Error("state full");
       try { chanCache.set(id, root.channels[id]); } catch (e) {}
-      return JSON.stringify({ ok: true, channelId: id, spawnType: spawnType, spawnName: spawnName, dayTime: 480, host: null, partyMax: pmax0 });
+      return JSON.stringify({ ok: true, channelId: id, spawnType: spawnType, spawnName: spawnName, dayTime: 480, host: null, partyMax: pmax0, worldSeed: wSeed0, worldSeedText: wSeedText0 });
     } catch (e) { throw new Error(String((e && e.message) || "create failed")); }
   },
   mpJoin: function (ctx, data) {
@@ -1817,7 +1934,7 @@ self.rpc = {
       try { visitorHero = (ch.visitors && ch.visitors[hash]) ? ch.visitors[hash].hero : null; } catch (e) {}
       // dayTime: constant compat filler only — the HOST's live snapshots carry
       // the real clock. Nothing clock-like is stored.
-      return JSON.stringify({ ok: true, channelId: id, host: ch.host || null, spawnType: ch.spawnType, spawnName: ch.spawnName, dayTime: 480, members: pubs, partyMax: mpClampParty(ch.partyMax), ended: !!ch.ended, visitorHero: visitorHero || undefined });
+      return JSON.stringify({ ok: true, channelId: id, host: ch.host || null, spawnType: ch.spawnType, spawnName: ch.spawnName, dayTime: 480, members: pubs, partyMax: mpClampParty(ch.partyMax), ended: !!ch.ended, visitorHero: visitorHero || undefined, worldSeed: mpCleanSeed(ch.worldSeed), worldSeedText: mpCleanSeedText(ch.worldSeedText), worldGen: mpCleanVer(ch.worldGen), saveVer: mpCleanVer(ch.saveVer), hostEpoch: mpCleanEpoch(ch.hostEpoch) });
     } catch (e) { throw new Error(String((e && e.message) || "join failed")); }
   },
   // Guest character save/restore (host remembers every traveler's hero).
@@ -1886,7 +2003,7 @@ self.rpc = {
       var on = mpOnline(ch, now);
       var sl = 0;
       for (var i = 0; i < on.length; i++) if (on[i].sleeping) sl++;
-      return JSON.stringify({ ok: true, dayTime: 480, members: pubs, players: pubs, partyMax: mpClampParty(ch.partyMax), sleeping: sl, online: on.length, host: ch.host || null, ended: !!ch.ended });
+      return JSON.stringify({ ok: true, dayTime: 480, members: pubs, players: pubs, partyMax: mpClampParty(ch.partyMax), sleeping: sl, online: on.length, host: ch.host || null, ended: !!ch.ended, worldSeed: mpCleanSeed(ch.worldSeed), worldSeedText: mpCleanSeedText(ch.worldSeedText), worldGen: mpCleanVer(ch.worldGen), saveVer: mpCleanVer(ch.saveVer), hostEpoch: mpCleanEpoch(ch.hostEpoch) });
     } catch (e) { throw new Error(String((e && e.message) || "peers failed")); }
   },
   // Legacy stub: tile truth lives on the HOST now (served via t:tileReq/
@@ -1996,8 +2113,10 @@ self.rpc = {
       var item = mpCleanStr(arg.id, 40);
       var gUp = Math.max(0, Math.min(5, arg.up | 0 || 0)) || undefined;
       var gNick = mpCleanStr(arg.nick, 24) || undefined;
-     var gref = mpCleanStr(arg.ref, 16);
-      var n = Math.max(1, Math.min(99, arg.n | 0 || 1));
+      var gSin = Math.max(0, Math.min(5, arg.sin | 0 || 0)) || undefined;
+      var gref = mpCleanStr(arg.ref, 16);
+      // gold moves as the pseudo-item "gold" with a matching higher cap
+      var n = (item === "gold") ? Math.max(1, Math.min(9999999, Math.round(Number(arg.n) || 0) || 1)) : Math.max(1, Math.min(99, arg.n | 0 || 1));
       // hell-fragment giving carries the delve-claims too (same count as the
       // items): validated strings, forwarded with the give so the receiver's
       // distinct set grows with the stack.
@@ -2022,7 +2141,7 @@ self.rpc = {
       if (!pf || !pt) throw new Error("unknown player");
       pf.lastSeen = mpNow();
       // items move client-side; the server only routes the announcement.
-      try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "give", from: from, fromName: pf.name, to: to, id: item, n: n, ts: mpNow(), ref: gref || undefined, bids: gbids || undefined, up: gUp, nick: gNick })); } catch (e) {}
+      try { pubsub.publish(mpTopic(id), JSON.stringify({ t: "give", from: from, fromName: pf.name, to: to, id: item, n: n, ts: mpNow(), ref: gref || undefined, bids: gbids || undefined, up: gUp, nick: gNick, sin: gSin })); } catch (e) {}
       return JSON.stringify({ ok: true, n: n });
     } catch (e) { throw new Error(String((e && e.message) || "give failed")); }
   },
@@ -2176,9 +2295,35 @@ var Hub = {
     var hostHash = String(opts.hostHash || '').toLowerCase();
     if (!mpValidHash(hostHash)) throw new Error('bad host hash');
     var now = mpNow();
+    // Same world re-hosted on this machine (P2P -> relay switch, crash
+    // recovery, second transport attaching): keep the live session — members
+    // and remembered visitors survive, only the manifest refreshes. A fresh
+    // id (or a new host) still starts clean, as before.
+    try {
+      if (HubChannelId === id && HubChannels.has(id)) {
+        var keep = HubChannels.get(id);
+        if (keep && String(keep.host || '').toLowerCase() === hostHash) {
+          keep.spawnType = mpCleanStr(opts.spawnType, 16) || keep.spawnType || 'town';
+          keep.spawnName = mpCleanStr(opts.spawnName, 32) || keep.spawnName || 'Cinderford';
+          if (opts.worldSeed != null) keep.worldSeed = mpCleanSeed(opts.worldSeed);
+          if (opts.worldSeedText != null) keep.worldSeedText = mpCleanSeedText(opts.worldSeedText);
+          if (opts.partyMax != null) keep.partyMax = mpClampParty(opts.partyMax);
+          if (opts.worldGen != null) keep.worldGen = mpCleanVer(opts.worldGen);
+          if (opts.saveVer != null) keep.saveVer = mpCleanVer(opts.saveVer);
+          if (opts.hostEpoch != null) keep.hostEpoch = mpCleanEpoch(opts.hostEpoch);
+          keep.ended = false;
+          return keep;
+        }
+      }
+    } catch (e) {}
     var ch = { id: id, spawnType: mpCleanStr(opts.spawnType, 16) || 'town',
       spawnName: mpCleanStr(opts.spawnName, 32) || 'Cinderford',
       createdAt: now, host: hostHash, ended: false,
+      worldSeed: mpCleanSeed(opts.worldSeed),
+      worldSeedText: mpCleanSeedText(opts.worldSeedText),
+      worldGen: mpCleanVer(opts.worldGen),
+      saveVer: mpCleanVer(opts.saveVer),
+      hostEpoch: mpCleanEpoch(opts.hostEpoch),
       // No pre-seeded member: the host joins like everyone else (their first
       // mpJoin arrives over the local loopback facade). Pre-adding would fake
       // a heartbeat and permanently block pre-game settings (mpPartyMax
@@ -2205,17 +2350,66 @@ var Hub = {
     if (mode !== 'end') { try { HubChannels.delete(HubChannelId); } catch (e) {} HubChannelId = null; }
   },
   registerConn: function (hash, sendFn) {
-    try { __hubSends.set(String(hash || '').toLowerCase(), sendFn); } catch (e) {}
+    try {
+      var h0 = String(hash || '').toLowerCase();
+      if (typeof sendFn !== 'function') return;
+      var set0 = __hubSends.get(h0);
+      if (!set0) { set0 = new Set(); __hubSends.set(h0, set0); }
+      set0.add(sendFn);
+    } catch (e) {}
+  },
+  // Drop one transport's sender (guest moved P2P<->relay, or one transport
+  // closed while the other still serves the same world). The member stays
+  // until every sender is gone — only then does the sleep-vote cleanup run.
+  unregisterConnFn: function (hash, sendFn) {
+    var h1 = String(hash || '').toLowerCase();
+    try {
+      var set1 = __hubSends.get(h1);
+      if (set1) { try { set1.delete(sendFn); } catch (e) {} if (set1.size) return; try { __hubSends.delete(h1); } catch (e2) {} }
+    } catch (e) {}
+    try { if (typeof self.onclose === 'function') self.onclose(__fakeCtx(h1)); } catch (e) {}
   },
   unregisterConn: function (hash) {
     var h = String(hash || '').toLowerCase();
-    try { if (typeof self.onclose === 'function') self.onclose(__fakeCtx(h)); } catch (e) {}
     try { __hubSends.delete(h); } catch (e) {}
+    try { if (typeof self.onclose === 'function') self.onclose(__fakeCtx(h)); } catch (e) {}
   },
   setLoopback: function (fn) { try { __hubLoopback = (typeof fn === 'function') ? fn : null; } catch (e) {} },
   // Fast-lane routing (installed by the host transport while hosting).
   setFastSend: function (fn) { try { __hubFastSend = (typeof fn === 'function') ? fn : null; } catch (e) {} },
   setHotCheck: function (fn) { try { __hubHotCheck = (typeof fn === 'function') ? fn : null; } catch (e) {} },
+  // Canonical world seed update (host only, in place — never wipes members
+  // or visitors like a fresh openChannel would). The host calls this when its
+  // returning hero carries the seed that baked its existing terrain, so the
+  // registry seed never resets a live world.
+  setWorldSeed: function (seed, seedText) {
+    try {
+      if (!HubChannelId || !HubChannels.has(HubChannelId)) return false;
+      var ch = HubChannels.get(HubChannelId);
+      ch.worldSeed = mpCleanSeed(seed);
+      ch.worldSeedText = mpCleanSeedText(seedText);
+      return true;
+    } catch (e) { return false; }
+  },
+  // Canonical manifest update (host only, in place — never wipes members or
+  // visitors). Used when a second transport attaches to the same world and
+  // when the relay room needs the same truth the Hub serves.
+  setWorldMeta: function (meta) {
+    try {
+      if (!HubChannelId || !HubChannels.has(HubChannelId)) return false;
+      var chm = HubChannels.get(HubChannelId);
+      meta = meta || {};
+      if (meta.worldSeed != null) chm.worldSeed = mpCleanSeed(meta.worldSeed);
+      if (meta.worldSeedText != null) chm.worldSeedText = mpCleanSeedText(meta.worldSeedText);
+      if (meta.worldGen != null) chm.worldGen = mpCleanVer(meta.worldGen);
+      if (meta.saveVer != null) chm.saveVer = mpCleanVer(meta.saveVer);
+      if (meta.hostEpoch != null) chm.hostEpoch = mpCleanEpoch(meta.hostEpoch);
+      if (meta.spawnType) chm.spawnType = mpCleanStr(meta.spawnType, 16) || chm.spawnType;
+      if (meta.spawnName) chm.spawnName = mpCleanStr(meta.spawnName, 32) || chm.spawnName;
+      if (meta.partyMax != null) chm.partyMax = mpClampParty(meta.partyMax);
+      return true;
+    } catch (e) { return false; }
+  },
   // ---- remembered characters (per-world visitor heroes) ----
   // The host keeps every traveler's character snapshot in the open channel
   // (memory) and the host page persists it to disk; returners get their
@@ -2284,7 +2478,7 @@ var Hub = {
       if (!r || !r.ok) return null;
       var j = JSON.parse(String(r.payload || '{}'));
       return { online: true, ended: !!j.ended, host: j.host || null, members: j.members || [],
-        partyMax: j.partyMax, spawnType: j.spawnType, spawnName: j.spawnName, channelId: HubChannelId };
+        partyMax: j.partyMax, spawnType: j.spawnType, spawnName: j.spawnName, channelId: HubChannelId, worldSeed: mpCleanSeed(j.worldSeed), worldSeedText: mpCleanSeedText(j.worldSeedText), worldGen: mpCleanVer(j.worldGen), saveVer: mpCleanVer(j.saveVer), hostEpoch: mpCleanEpoch(j.hostEpoch) };
     } catch (e) { return null; }
   },
 };

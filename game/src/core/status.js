@@ -65,7 +65,7 @@ window.Status = (() => {
   // potency scales with spell power / weapon strength. potency >= 1 typical.
   // Player-caused afflictions ride the Afflictions trees (status_*): potency
   // sharpens the ailment, lingering stretches it, apex masters it. Every
-  // successful player affliction credits that ailment's tree (12 = 1 point).
+  // successful player affliction credits that ailment's tree (first point: 12 — each further point needs more).
   // Warlords and apex ancients shrug off %HP venoms (else one dagger hit
   // melts any boss: pct × maxHp × 45-90s). Versus bulky targets poison and
   // bleed tick at most 1% of max HP per second and burn out after ~12s
@@ -100,7 +100,7 @@ window.Status = (() => {
     try {
       if (!target || target.hp <= 0) return false;
       try { if (target._statusImmune || target._goddessMock) return false; } catch (e) {}
-      const now = performance.now();
+      const now = window.Time.nowMs();
       const P = playerForSrc(srcId);
       if (P) {
         let m = 1;
@@ -127,9 +127,13 @@ window.Status = (() => {
   function apply(ent, type, opts = {}) {
     if (!ent || ent.hp <= 0) return false;
     try { if (ent._statusImmune || ent._goddessMock) return false; } catch (e) {}
+    // v39 Pride: no status from anyone but herself (self-casts carry her own id).
+    try { if (ent.sinMistress && ent.sin === "pride" && opts.srcId !== ent.id) return false; } catch (e) {}
+    // Infernal Heart: furnace blood never catches fire
+    try { if (type === "burn" && window.Races && window.Races.burnImmuneEnt && window.Races.burnImmuneEnt(ent)) return false; } catch (e) {}
     if (!TYPES.includes(type)) return false;
     ensure(ent);
-    const now = performance.now();
+    const now = window.Time.nowMs();
     const potency = Math.max(0.5, Number(opts.potency) || 1);
     const P = playerForSrc(opts.srcId);
     let potMult = 1, durMult = 1, apex = false;
@@ -283,22 +287,24 @@ window.Status = (() => {
   }
   function cureAll(ent) { return cure(ent, TYPES); }
   function isFrozen(ent) {
-    try { return !!(ent && ent.status && ent.status.freeze && performance.now() < ent.status.freeze.until); } catch (e) { return false; }
+    try { return !!(ent && ent.status && ent.status.freeze && window.Time.liveMs(ent.status.freeze.until, 600000)); } catch (e) { return false; }
   }
   function isStunned(ent) {
-    try { return !!(ent && ent.status && ent.status.stun && performance.now() < ent.status.stun.until); } catch (e) { return false; }
+    try { return !!(ent && ent.status && ent.status.stun && window.Time.liveMs(ent.status.stun.until, 600000)); } catch (e) { return false; }
   }
   function isBlinded(ent) {
-    try { return !!(ent && ent.status && ent.status.blind && performance.now() < ent.status.blind.until); } catch (e) { return false; }
+    try { return !!(ent && ent.status && ent.status.blind && window.Time.liveMs(ent.status.blind.until, 600000)); } catch (e) { return false; }
   }
   // sweep expired entries; returns true if anything removed
   function sweep(ent) {
     if (!ent || !ent.status) return false;
-    const now = performance.now();
+    const now = window.Time.nowMs();
     let changed = false;
     for (const t of TYPES) {
       const s = ent.status[t];
-      if (s && s.until && now > s.until) { delete ent.status[t]; changed = true; }
+      // expired OR impossibly far-future (previous session's stamp): a stuck
+      // freeze is a stuck hero, so corrupt entries are dropped, not kept.
+      if (s && s.until && (now > s.until || s.until - now > 600000)) { delete ent.status[t]; changed = true; }
     }
     return changed;
   }
@@ -308,7 +314,7 @@ window.Status = (() => {
   function tick(ent, dt, dealDmg) {
     if (!ent || ent.hp <= 0 || !ent.status) return;
     sweep(ent);
-    const now = performance.now();
+    const now = window.Time.nowMs();
     const P = ent.status.poison;
     if (P && now < P.until) {
       P.tickAcc = (P.tickAcc || 0) + dt;
@@ -331,10 +337,16 @@ window.Status = (() => {
     }
     const B = ent.status.burn;
     if (B && now < B.until) {
-      B.tickAcc = (B.tickAcc || 0) + dt;
-      if (B.tickAcc >= 1) {
-        B.tickAcc = 0;
-        try { dealDmg(srcFor(B), ent, B.dps || 3, { color: "#ff7b2e", isStatus: true, statusType: "burn" }); } catch (e) { ent.hp -= (B.dps || 3); }
+      // kinnatma burn immunity: the status stays and shows, but deals no damage
+      // (every second burned still stirs +1 surge stack via Races.kinnaTick)
+      let burnImm = false;
+      try { burnImm = !!(window.Races && window.Races.kinnatmaIgnoresBurn && window.Races.kinnatmaIgnoresBurn(ent)); } catch (e) {}
+      if (!burnImm) {
+        B.tickAcc = (B.tickAcc || 0) + dt;
+        if (B.tickAcc >= 1) {
+          B.tickAcc = 0;
+          try { dealDmg(srcFor(B), ent, B.dps || 3, { color: "#ff7b2e", isStatus: true, statusType: "burn" }); } catch (e) { ent.hp -= (B.dps || 3); }
+        }
       }
     }
   }
@@ -349,7 +361,10 @@ window.Status = (() => {
     try {
       let d = 0;
       if (ent && ent.status) {
-        if (ent.status.burn) d += (ent.status.burn.defDown | 0) || 0;
+        // kinnatma burn immunity: burn DEF loss is ignored (status still shows)
+        let burnImm = false;
+        try { burnImm = !!(window.Races && window.Races.kinnatmaIgnoresBurn && window.Races.kinnatmaIgnoresBurn(ent)); } catch (e2) {}
+        if (ent.status.burn && !burnImm) d += (ent.status.burn.defDown | 0) || 0;
         if (ent.status.sunder) d += (ent.status.sunder.defDown | 0) || 0;
       }
       return d;
@@ -369,6 +384,8 @@ window.Status = (() => {
   // dealDamage paths call rollBlindMiss; status ticks skip it).
   function blindMissChance(ent) {
     try {
+      try { if (window.Races && window.Races.shinIgnoresBlindMiss && window.Races.shinIgnoresBlindMiss(ent)) return 0; } catch (e) { }
+      try { if (window.Races && window.Races.werewolfIgnoresBlindMiss && window.Races.werewolfIgnoresBlindMiss(ent)) return 0; } catch (e) { }
       if (!isBlinded(ent)) return 0;
       const m = ent.status.blind.miss;
       return (typeof m === "number" && m > 0) ? m : BLIND_MISS;
@@ -376,6 +393,8 @@ window.Status = (() => {
   }
   function rollBlindMiss(ent) {
     try {
+      try { if (window.Races && window.Races.shinIgnoresBlindMiss && window.Races.shinIgnoresBlindMiss(ent)) return false; } catch (e) { }
+      try { if (window.Races && window.Races.werewolfIgnoresBlindMiss && window.Races.werewolfIgnoresBlindMiss(ent)) return false; } catch (e) { }
       if (!isBlinded(ent)) return false;
       const m = ent.status.blind.miss;
       const c = (typeof m === "number" && m > 0) ? m : BLIND_MISS;
@@ -385,9 +404,14 @@ window.Status = (() => {
   // slowed legs move at a fraction of speed. Player-caused slows store
   // their snare strength on the victim (Snaring tree); everything else
   // falls back to the legacy 0.6 (hero) / 0.5 (everyone else).
+  // Grenouille Bearers swim the snare instead: slow inverts to +25% speed
+  // for as long as the slow status is active (see Races.grenouilleSlowMult).
   function slowMult(ent) {
     try {
-      if (!ent || !(performance.now() < (ent.slowUntil || 0))) return 1;
+      // stale-future slow (previous session's stamp) reads as a permanent
+      // 0.5x trudge — liveMs caps it so the hero never slows forever.
+      if (!ent || !window.Time.liveMs(ent.slowUntil, 60000)) return 1;
+      try { if (window.Races && window.Races.grenouilleSlowMult) { const g = window.Races.grenouilleSlowMult(ent) || 1; if (g !== 1) return g; } } catch (e) { }
       if (typeof ent.slowFactor === "number" && ent.slowFactor > 0) return ent.slowFactor;
       return (ent && ent.kind === "player") ? 0.6 : 0.5;
     } catch (e) { return 1; }

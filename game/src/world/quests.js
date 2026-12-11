@@ -5,7 +5,7 @@
  * with a marching war party — slay its warlord). The AI only fills parameters;
  * all compute (place lookup/creation, spawning, progress, rewards) is plain code. */
 window.Quests = (() => {
-  const MAX_ACTIVE = 6;
+  const MAX_ACTIVE = 20;
   const RARE_COOLDOWN_MS = 90000;
   const SLAY_MOB_KINDS = ["slime", "bat", "goblin", "wolf", "mushroom", "skeleton", "cultist", "wraith", "bandit", "kobold", "redcap", "satyr", "minotaur_calf", "harpy", "anubite", "scarab_swarm", "kappa", "tanuki", "kelpie", "burrow_mole", "draugr", "mummy", "troll_whelp", "outlaw", "murderer"];
   const FETCH_ITEMS = ["herb", "wood", "stone", "sage_herb", "cinder_herb", "calm_herb", "bright_herb", "potion", "arrow_iron"];
@@ -17,22 +17,46 @@ window.Quests = (() => {
     if (!Array.isArray(p.quests)) p.quests = [];
     if (!(p.questSeq | 0)) p.questSeq = 1;
     // migrate old saves: every quest gets story fields so the log can narrate
-    try {
-      for (const q of p.quests) {
-        if (!q) continue;
-        if (!q.story && q.desc) q.story = String(q.desc).slice(0, 600);
-        if (!Array.isArray(q.storyLog)) q.storyLog = q.story ? [String(q.story)] : (q.desc ? [String(q.desc)] : []);
-        if (q.type === "chain" && !Array.isArray(q.stages)) { q.type = "slay"; q.mobKind = q.mobKind || "goblin"; q.need = q.need || 3; }
-        if (q.type === "chain" && !(q.stageIdx | 0) && q.stageIdx !== 0) q.stageIdx = 0;
-      }
-    } catch (e) { }
-    return p.quests;
+   try {
+     for (const q of p.quests) {
+       if (!q) continue;
+       if (!q.story && q.desc) q.story = String(q.desc).slice(0, 600);
+       if (!Array.isArray(q.storyLog)) q.storyLog = q.story ? [String(q.story)] : (q.desc ? [String(q.desc)] : []);
+        // dim-local migration: pre-stamp saves read as surf (all old work
+        // was surface work) so foreign dims stay clean.
+        try {
+          if (q.target && typeof q.target === "object" && !(q.target.dim === "hell" || q.target.dim === "heaven" || q.target.dim === "surf")) q.target.dim = "surf";
+        } catch (e) {}
+       if (q.type === "chain" && !Array.isArray(q.stages)) { q.type = "slay"; q.mobKind = q.mobKind || "goblin"; q.need = q.need || 3; }
+       if (q.type === "chain" && !(q.stageIdx | 0) && q.stageIdx !== 0) q.stageIdx = 0;
+     }
+   } catch (e) { }
+   return p.quests;
   }
   function active(p) { return ensure(p).filter(q => q.status === "active" || q.status === "turnin"); }
   function completedQuests(p) { return ensure(p).filter(q => q.status === "done").sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)); }
   function abandonedQuests(p) { return ensure(p).filter(q => q.status === "abandoned").sort((a, b) => (b.abandonedAt || 0) - (a.abandonedAt || 0)); }
   function get(p, id) { return ensure(p).find(q => q.id === id) || null; }
-  function save() { try { window.Game.saveGame(true); } catch (e) { } }
+ function save() { try { window.Game.saveGame(true); } catch (e) { } }
+  // dim-local quests: every overworld target is stamped with its dimension
+  // (surf/heaven/hell) at accept time so markers never leak across worlds.
+  // Legacy saves predate the stamp — they read as surf (all old quests were
+  // surface work), which hides them in heaven/hell instead of leaking.
+  function curDim() {
+    try {
+      const pd = window.Game && window.Game.G && window.Game.G.player && window.Game.G.player.dim;
+      if (pd === "hell" || pd === "heaven" || pd === "surf") return pd;
+    } catch (e) {}
+    try { if (window.World && window.World.getDim) { const d = window.World.getDim(); if (d === "hell" || d === "heaven" || d === "surf") return d; } } catch (e) {}
+    return "surf";
+  }
+  function stampDim(t) {
+    try {
+      if (!t || typeof t !== "object") return t;
+      if (!(t.dim === "hell" || t.dim === "heaven" || t.dim === "surf")) t.dim = curDim();
+    } catch (e) {}
+    return t;
+  }
   // cap history so the save never bloats: keep all active, newest N done/abandoned
   function pruneHistory(p) {
     try {
@@ -177,9 +201,9 @@ window.Quests = (() => {
     { id: "dodge", text: "Dodge spells — hold Shift + WASD (stick past the edge on touch) to sprint clear of incoming magic" },
     { id: "herb", text: "Gather a wild herb — E by glowing plants" },
     { id: "craft", text: "Craft something — 🎒 Inventory (I) → 🔨 Crafting → Craft (torches take 1 wood)" },
-    { id: "dungeon", text: "Enter a dungeon — find purple 🕳️ (M for map), step in, press E" },
+    { id: "dungeon", text: "Enter a dungeon — find its entrance on the map (M), step in, press E" },
     { id: "party", text: "Recruit a companion — chat (E), raise 💛 to 10× their level, Recruit" },
-    { id: "tame", text: "Tame a beast — weaken a wolf or horse until it submits 💛 (below 25% HP — giving up is only a chance, so keep weakening it carefully without killing it!), press E fast, then ride it from the Party menu (P)" },
+    { id: "tame", text: "Tame a beast — weaken a wolf or horse until it submits 💛 (below 25% HP — giving up is only a chance, so keep weakening it carefully without killing it!), press E fast" },
   ];
   // Guide metadata per step: which key to press + where the arrow points.
   // focus is read by UI.refreshTutGuide: quest|move|attack|battle|inv|gear|tome|spell|dodge|herb|craft|dungeon|party|tame
@@ -195,9 +219,9 @@ window.Quests = (() => {
     dodge:   { key: "Shift + WASD", focus: "dodge", tip: "Hold Shift while moving to SPRINT — sidestep out of incoming bolts and blasts." },
     herb:    { key: "E", focus: "herb", tip: "Walk to a glowing 🌿 plant until you see “press E”, then press E (or tap E button)." },
     craft:   { key: "I → 🔨 Crafting", focus: "craft", tip: "Open 🎒 (I) → 🔨 Crafting tab → Craft anything. Torches take a single 🪵 wood; potions brew from 3 🌿 herbs." },
-    dungeon: { key: "M → E", focus: "dungeon", tip: "Press M for the map — walk to a purple 🕳️, step onto it, press E to descend." },
+    dungeon: { key: "M → E", focus: "dungeon", tip: "Press M for the map — walk to a dungeon entrance (drawn as it looks in the world), step onto it, press E to descend." },
     party:   { key: "E → Recruit", focus: "party", tip: "Talk (E) to anyone, raise 💛 by chatting, then Recruit. Up to 4 friends." },
-    tame:    { key: "E then P", focus: "tame", tip: "Weaken a wolf, horse or crab until it submits 💛 (below 25% HP — only a chance to give up, so keep hurting it a little without killing it!) — press E fast, then ride it from the Party menu (P) → beasts → Ride." },
+    tame:    { key: "E", focus: "tame", tip: "Weaken a wolf, horse or crab until it submits 💛 (below 25% HP — only a chance to give up, so keep hurting it a little without killing it!) — press E fast." },
   };
   const TUT_REWARD_CHOICES = ["iron_sword", "iron_dagger", "iron_axe", "iron_hammer", "iron_spear", "iron_armor", "cloth_robe", "leather_armor", "old_bow", "oak_bow", "wand_quartz", "staff_quartz"];
   function tutorialSteps() { return TUT_STEPS.map(s => ({ id: s.id, text: s.text })); }
@@ -268,7 +292,10 @@ window.Quests = (() => {
   function tutorialQuest(p) {
     try {
       p = p || P(); if (!p) return null;
-      const q = (ensure(p).find(q => q.type === "tutorial" && q.status !== "done")) || null;
+      // Abandoned training is history, not current: it must not block a
+      // restart, force the log to the Active tab, or keep the spotlight
+      // alive. Only an active run counts (tutorial never uses turnin).
+      const q = (ensure(p).find(q => q.type === "tutorial" && q.status === "active")) || null;
       if (q) migrateTutorialQuest(q, p);
       return q;
     } catch (e) { return null; }
@@ -283,8 +310,17 @@ window.Quests = (() => {
     const p = P(); if (!p) return null;
     const old = tutorialQuest(p);
     if (old) { try { ensureTutorialTome(p); } catch (e) { } return old; }
+    // Completed training must never restart: multiplayer rejoins used to
+    // lose p.tutorialDone (flags weren't persisted), so every visit minted
+    // a fresh Wayfarer Training even after the reward was claimed.
+    try {
+      if (p.tutorialDone) return null;
+      const qs = ensure(p);
+      const doneTut = qs.some(q => q && q.type === "tutorial" && q.status === "done");
+      if (doneTut) { try { p.tutorialDone = true; p.tutorialOffered = true; } catch (e2) { } try { save(); } catch (e3) { } return null; }
+    } catch (e) { }
     if (active(p).length >= MAX_ACTIVE) {
-      try { window.UI.toast("📜 Quest log is full (6). Finish one first.", 3500); } catch (e) { }
+      try { window.UI.toast(`📜 Quest log is full (${MAX_ACTIVE}). Finish one first.`, 3500); } catch (e) { }
       return null;
     }
     const q = {
@@ -488,44 +524,67 @@ window.Quests = (() => {
       return true;
     } catch (e) { return false; }
   }
-  function memPlaces() {
-    const out = [];
-    try {
-      for (const ch of window.World._mem.chunks.values()) {
-        if (!ch.placeName) continue;
+ function memPlaces() {
+   const out = [];
+   try {
+      // dim-local lookup — same names exist in every world, so only the
+      // hero's dim can supply a quest site.
+      let _qd = "surf";
+      try {
+        const _p = (window.Game && window.Game.G && window.Game.G.player) || null;
+        if (_p && (_p.dim === "hell" || _p.dim === "heaven" || _p.dim === "surf")) _qd = _p.dim;
+        else if (window.World && window.World.getDim) _qd = window.World.getDim();
+      } catch (e) {}
+     for (const ch of window.World._mem.chunks.values()) {
+       if (!ch.placeName) continue;
+        try {
+          const _cd = (ch.dim === "hell" || ch.dim === "heaven" || ch.dim === "surf") ? ch.dim : "surf";
+          if (_cd !== _qd) continue;
+        } catch (e) {}
         out.push({ placeName: ch.placeName, cx: ch.cx, cy: ch.cy, gx: ch.cx * 16 + 8, gy: ch.cy * 16 + 8, dungeon: !!ch.hasDungeon });
-      }
-    } catch (e) { }
-    return out;
-  }
+     }
+   } catch (e) { }
+   return out;
+ }
   function findPlace(name) {
     const want = normKey(name);
     if (!want) return null;
     for (const q of memPlaces()) if (normKey(q.placeName) === want) return q;
     return null;
   }
-  async function findPlaceEverywhere(name) {
-    const want = normKey(name);
-    if (!want) return null;
-    const hit = findPlace(name);
-    if (hit) return hit;
-    try {
-      if (!cacheOk()) return null;
-      if (placeCache.map.has(want)) return placeCache.map.get(want);
-      let entries = [];
-      try { entries = await window.World.chunkStore().entries(); } catch (e) { entries = []; }
-      for (const [k, ch] of entries) {
-        if (!ch || !ch.placeName) continue;
-        if (normKey(ch.placeName) === want) {
-          const q = { placeName: ch.placeName, cx: ch.cx, cy: ch.cy, gx: ch.cx * 16 + 8, gy: ch.cy * 16 + 8, dungeon: !!ch.hasDungeon };
-          placeCache.map.set(want, q);
-          return q;
-        }
-      }
-      placeCache.map.set(want, null);
-    } catch (e) { }
-    return null;
-  }
+ async function findPlaceEverywhere(name) {
+   const want = normKey(name);
+   if (!want) return null;
+   const hit = findPlace(name);
+   if (hit) return hit;
+   try {
+     if (!cacheOk()) return null;
+     if (placeCache.map.has(want)) return placeCache.map.get(want);
+     let entries = [];
+     try { entries = await window.World.chunkStore().entries(); } catch (e) { entries = []; }
+      // dim-local scan — same names exist in every world.
+      let _qd2 = "surf";
+      try {
+        const _p2 = (window.Game && window.Game.G && window.Game.G.player) || null;
+        if (_p2 && (_p2.dim === "hell" || _p2.dim === "heaven" || _p2.dim === "surf")) _qd2 = _p2.dim;
+        else if (window.World && window.World.getDim) _qd2 = window.World.getDim();
+      } catch (e) {}
+     for (const [k, ch] of entries) {
+       if (!ch || !ch.placeName) continue;
+        try {
+          const _cd2 = (ch.dim === "hell" || ch.dim === "heaven" || ch.dim === "surf") ? ch.dim : "surf";
+          if (_cd2 !== _qd2) continue;
+        } catch (e) {}
+       if (normKey(ch.placeName) === want) {
+         const q = { placeName: ch.placeName, cx: ch.cx, cy: ch.cy, gx: ch.cx * 16 + 8, gy: ch.cy * 16 + 8, dungeon: !!ch.hasDungeon };
+         placeCache.map.set(want, q);
+         return q;
+       }
+     }
+     placeCache.map.set(want, null);
+   } catch (e) { }
+   return null;
+ }
   function knownPlaceNames(max) {
     const seen = new Map();
     for (const q of memPlaces()) {
@@ -543,30 +602,50 @@ window.Quests = (() => {
       let _qdim = "surf", _qok = false;
       try { const _qd = (window.Game && window.Game.G && window.Game.G.player && window.Game.G.player.dim) || null; if (_qd === "hell" || _qd === "heaven" || _qd === "surf") { _qdim = _qd; _qok = true; } } catch (e) {}
       try { if (!_qok && window.World && window.World.getDim) _qdim = window.World.getDim(); } catch (e2) {}
-      for (const [id, d] of window.World._mem.dungeons) {
-        if (!d || !d.name) continue;
-        try { const _dd = d.dim || String(id).split(":")[0]; if ((_dd === "hell" ? "hell" : "surf") !== _qdim && (d.dim === "hell" || d.dim === "surf")) continue; } catch (e) {}
-        if (!want || normKey(d.name) === want) {
-          const _bid = String(d.baseId || String(id).split(":").slice(-1).join(":")).replace(/_L\d+$/, "");
-          out.push({ dungeonId: _bid, dim: d.dim || _qdim, name: d.name, cx: d.cx, cy: d.cy, gx: (d.cx || 0) * 16 + 8, gy: (d.cy || 0) * 16 + 8 });
-        }
-      }
+     for (const [id, d] of window.World._mem.dungeons) {
+       if (!d || !d.name) continue;
+        // dim-local delves — same numbers exist in every world, so only the
+        // hero's dim can supply a quest delve (heaven included, not just hell).
+        try {
+          const _raw = d.dim || String(id).split(":")[0];
+          const _dd = _raw === "hell" ? "hell" : _raw === "heaven" ? "heaven" : "surf";
+          if (_dd !== _qdim) continue;
+        } catch (e) {}
+       if (!want || normKey(d.name) === want) {
+         const _bid = String(d.baseId || String(id).split(":").slice(-1).join(":")).replace(/_L\d+$/, "");
+         out.push({ dungeonId: _bid, dim: d.dim || _qdim, name: d.name, cx: d.cx, cy: d.cy, gx: (d.cx || 0) * 16 + 8, gy: (d.cy || 0) * 16 + 8 });
+       }
+     }
     } catch (e) { }
     return out;
   }
-  async function findNpcEverywhere(name, placeName) {
-    const want = String(name || "").trim().toLowerCase();
-    if (!want) return null;
-    try {
-      const all = await window.World.allNpcs();
-      const pk = placeName ? normKey(placeName) : null;
-      let fb = null;
-      for (const n of all) {
-        if (!n || n.hp <= 0 && false) continue;
-        if (String(n.name || "").trim().toLowerCase() !== want) continue;
-        if (pk && normKey(n.placeName) === pk) return n;
+ async function findNpcEverywhere(name, placeName) {
+   const want = String(name || "").trim().toLowerCase();
+   if (!want) return null;
+   try {
+     const all = await window.World.allNpcs();
+     const pk = placeName ? normKey(placeName) : null;
+     let fb = null;
+      // dim-local recipients — same names exist in every world, so prefer
+      // the hero's dim (the marker + Track are dim-local anyway).
+      let _qd3 = "surf";
+      try {
+        const _p3 = (window.Game && window.Game.G && window.Game.G.player) || null;
+        if (_p3 && (_p3.dim === "hell" || _p3.dim === "heaven" || _p3.dim === "surf")) _qd3 = _p3.dim;
+        else if (window.World && window.World.getDim) _qd3 = window.World.getDim();
+      } catch (e) {}
+      const ndim = (n) => {
+        try { if (n && (n.dim === "hell" || n.dim === "heaven" || n.dim === "surf")) return n.dim; } catch (e) {}
+        try { if (n && typeof n.chunkKey === "string") { if (n.chunkKey.indexOf("v_") === 0) return "heaven"; if (n.chunkKey.indexOf("h_") === 0) return "hell"; } } catch (e) {}
+        return "surf";
+      };
+     for (const n of all) {
+       if (!n || n.hp <= 0 && false) continue;
+       if (String(n.name || "").trim().toLowerCase() !== want) continue;
+        if (pk && normKey(n.placeName) === pk) { if (ndim(n) === _qd3) return n; if (!fb) fb = n; continue; }
         if (!fb) fb = n;
-      }
+        else if (ndim(n) === _qd3 && ndim(fb) !== _qd3) fb = n;
+     }
       return fb;
     } catch (e) { return null; }
   }
@@ -638,11 +717,11 @@ window.Quests = (() => {
     const p = P();
     name = normPlace(name);
     if (name) {
-      const ds = findDungeonEverywhere(name);
-      if (ds.length) {
-        const d = ds[0];
-        try {
-          const dg = await window.World.getDungeon(d.dungeonId, d.cx, d.cy, 1);
+     const ds = findDungeonEverywhere(name);
+     if (ds.length) {
+       const d = ds[0];
+       try {
+          const dg = await window.World.getDungeon(d.dungeonId, d.cx, d.cy, 1, d.dim || undefined);
           window.Game.G.explored.add(window.World.chunkKey(d.cx, d.cy));
           try { window.UI.toast(`🗺️ Quest marks a delve: ${dg.name || d.name}`, 4500); } catch (e) { }
           save();
@@ -655,14 +734,22 @@ window.Quests = (() => {
     // `_w` ids — a rebuilt `d_cx_cy` would miss the drowned dungeon).
     const poiOf = (ch) => { try { return (ch.pois || []).find(po => po && po.type === "dungeon"); } catch (e) { return null; } };
     let best = null, bd = 1e9;
-    try {
-      for (const ch of window.World._mem.chunks.values()) {
-        if (!ch.hasDungeon) continue;
-        const dx = ch.cx * 16 + 8 - p.x, dy = ch.cy * 16 + 8 - p.y;
-        const d = Math.hypot(dx, dy);
-        if (d < bd) { bd = d; best = ch; }
-      }
-    } catch (e) { }
+   try {
+      // dim-local scan — same numbers exist in every world.
+      let _dd = "surf";
+      try {
+        const _pp = P();
+        if (_pp && (_pp.dim === "hell" || _pp.dim === "heaven" || _pp.dim === "surf")) _dd = _pp.dim;
+        else if (window.World && window.World.getDim) _dd = window.World.getDim();
+      } catch (e) {}
+     for (const ch of window.World._mem.chunks.values()) {
+       if (!ch.hasDungeon) continue;
+        try { const _cdh = (ch.dim === "hell" || ch.dim === "heaven" || ch.dim === "surf") ? ch.dim : "surf"; if (_cdh !== _dd) continue; } catch (e) {}
+       const dx = ch.cx * 16 + 8 - p.x, dy = ch.cy * 16 + 8 - p.y;
+       const d = Math.hypot(dx, dy);
+       if (d < bd) { bd = d; best = ch; }
+     }
+   } catch (e) { }
     if (!best) {
       const pcx = Math.floor(p.x / 16), pcy = Math.floor(p.y / 16);
       outer: for (let r = 2; r <= 14; r++) {
@@ -696,11 +783,13 @@ window.Quests = (() => {
   // landmass (flood-filled over non-solid tiles), preferring tiles with no
   // open water in their 8-neighbourhood — no more marooned-on-a-sandbar
   // caches. (And if water still lies between, the craftable 🛶 raft sails it.)
-  async function placeQuestCache(q) {
-    try {
-      const t = q.target || {};
-      const cx = Math.floor((t.gx || 0) / 16), cy = Math.floor((t.gy || 0) / 16);
-      const ch = await window.World.getChunk(cx, cy);
+ async function placeQuestCache(q) {
+   try {
+     const t = q.target || {};
+     const cx = Math.floor((t.gx || 0) / 16), cy = Math.floor((t.gy || 0) / 16);
+      // dim-local cache — the POI must land in the quest's own world.
+      const _cd = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+      const ch = await window.World.getChunk(cx, cy, _cd);
       if (!ch) return false;
       let lx = 8, ly = 8;
       try {
@@ -890,50 +979,51 @@ window.Quests = (() => {
     if (st.type === "deliver") q.deliverTo = { name: (st.deliverTo && st.deliverTo.name) || st.deliverToName || st.deliverTo || "a friend" };
     else if (st.deliverTo) q.deliverTo = st.deliverTo;
     q.turnIn = (idx >= stages.length - 1) ? !!q.finalTurnIn : false;
-    if (st.type === "clear") {
-      const d = await ensureDungeonTarget(st.place || st.dungeon || "");
-      if (!d) return false;
-      q.target = { dungeonId: d.dungeonId, name: d.name, placeName: null, gx: d.gx, gy: d.gy, cx: d.cx, cy: d.cy };
-      stages[idx].target = q.target;
-    } else if (st.type === "deliver") {
-      let where = st.place ? await findPlaceEverywhere(st.place) : null;
-      if (!where) where = await ensureOverworldPlace(st.place || "", st.story || "");
-      const recipName = (st.deliverTo && st.deliverTo.name) || st.deliverToName || (typeof st.deliverTo === "string" ? st.deliverTo : "") || "a friend";
-      const recip = await findNpcEverywhere(recipName, where && where.placeName);
-      if (recip) {
-        stages[idx].deliverTo = { name: recip.name, npcId: recip.id };
-        q.deliverTo = { name: recip.name, npcId: recip.id };
-        q.target = { placeName: recip.placeName || where.placeName, gx: recip.x ?? recip.gx, gy: recip.y ?? recip.gy, cx: null, cy: null };
-      } else {
-        // recipient gone — cache the parcel locally as a fetch instead
-        st.type = "fetch";
-        q.stageType = "fetch";
-        stages[idx].type = "fetch";
-        q.target = { placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy };
-        q.turnIn = (idx >= stages.length - 1) ? !!q.finalTurnIn : false;
-        if (!(await placeQuestCacheFor(q, idx))) return false;
-        return true;
-      }
-      // entrust the parcel for this leg now
-      try { window.Items.addItem(p, q.itemId, q.need); } catch (e) { }
-      stages[idx].target = q.target;
-    } else {
-      let where = st.place ? await findPlaceEverywhere(st.place) : null;
-      if (!where) where = await ensureOverworldPlace(st.place || "", st.story || "");
-      q.target = { placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy };
-      stages[idx].target = q.target;
-      if (st.type === "fetch" && !(await placeQuestCacheFor(q, idx))) return false;
-    }
+   if (st.type === "clear") {
+     const d = await ensureDungeonTarget(st.place || st.dungeon || "");
+     if (!d) return false;
+      q.target = stampDim({ dungeonId: d.dungeonId, name: d.name, placeName: null, gx: d.gx, gy: d.gy, cx: d.cx, cy: d.cy });
+     stages[idx].target = q.target;
+   } else if (st.type === "deliver") {
+     let where = st.place ? await findPlaceEverywhere(st.place) : null;
+     if (!where) where = await ensureOverworldPlace(st.place || "", st.story || "");
+     const recipName = (st.deliverTo && st.deliverTo.name) || st.deliverToName || (typeof st.deliverTo === "string" ? st.deliverTo : "") || "a friend";
+     const recip = await findNpcEverywhere(recipName, where && where.placeName);
+     if (recip) {
+       stages[idx].deliverTo = { name: recip.name, npcId: recip.id };
+       q.deliverTo = { name: recip.name, npcId: recip.id };
+        q.target = { placeName: recip.placeName || where.placeName, gx: recip.x ?? recip.gx, gy: recip.y ?? recip.gy, cx: null, cy: null, dim: (recip.dim === "hell" || recip.dim === "heaven" || recip.dim === "surf") ? recip.dim : curDim() };
+     } else {
+       // recipient gone — cache the parcel locally as a fetch instead
+       st.type = "fetch";
+       q.stageType = "fetch";
+       stages[idx].type = "fetch";
+        q.target = stampDim({ placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy });
+       q.turnIn = (idx >= stages.length - 1) ? !!q.finalTurnIn : false;
+       if (!(await placeQuestCacheFor(q, idx))) return false;
+       return true;
+     }
+     // entrust the parcel for this leg now
+     try { window.Items.addItem(p, q.itemId, q.need); } catch (e) { }
+     stages[idx].target = q.target;
+   } else {
+     let where = st.place ? await findPlaceEverywhere(st.place) : null;
+     if (!where) where = await ensureOverworldPlace(st.place || "", st.story || "");
+      q.target = stampDim({ placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy });
+     stages[idx].target = q.target;
+     if (st.type === "fetch" && !(await placeQuestCacheFor(q, idx))) return false;
+   }
     save();
     return true;
   }
-  async function placeQuestCacheFor(q, stageIdx) {
-    // stage-aware cache: POI id quest_<qid>_<stage>, item from the stage
-    try {
-      const st = (q.stages || [])[stageIdx] || {};
-      const t = q.target || {};
-      const cx = Math.floor((t.gx || 0) / 16), cy = Math.floor((t.gy || 0) / 16);
-      const ch = await window.World.getChunk(cx, cy);
+ async function placeQuestCacheFor(q, stageIdx) {
+   // stage-aware cache: POI id quest_<qid>_<stage>, item from the stage
+   try {
+     const st = (q.stages || [])[stageIdx] || {};
+     const t = q.target || {};
+     const cx = Math.floor((t.gx || 0) / 16), cy = Math.floor((t.gy || 0) / 16);
+      const _cd = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+      const ch = await window.World.getChunk(cx, cy, _cd);
       if (!ch) return false;
       let lx = 8, ly = 8;
       try {
@@ -1045,23 +1135,33 @@ window.Quests = (() => {
     const pct = q.need ? Math.round(100 * Math.min(1, (q.have | 0) / q.need)) : 0;
     return `🗡️ ${pct}%`;
   }
-  function targetPos(q) {
-    try {
-      const t = q.target || {};
-      const curType = (q && q.type === "chain") ? (q.stageType || (chainStage(q) || {}).type) : q.type;
-      if (curType === "clear" && (t.gx == null)) return null;
-      if (t.gx != null && t.gy != null) return { x: t.gx, y: t.gy, dungeon: curType === "clear", dungeonId: t.dungeonId || null };
-      return null;
-    } catch (e) { return null; }
-  }
-  function distToTarget(q) {
-    try {
-      const p = P(); const tp = targetPos(q);
-      if (!p || !tp) return null;
-      if (p.inDungeon) return null;
-      return Math.hypot(tp.x - p.x, tp.y - p.y);
-    } catch (e) { return null; }
-  }
+ function targetPos(q) {
+   try {
+     const t = q.target || {};
+     const curType = (q && q.type === "chain") ? (q.stageType || (chainStage(q) || {}).type) : q.type;
+     if (curType === "clear" && (t.gx == null)) return null;
+      if (t.gx != null && t.gy != null) {
+        const dim = (t.dim === "hell" || t.dim === "heaven" || t.dim === "surf") ? t.dim : "surf";
+        return { x: t.gx, y: t.gy, dungeon: curType === "clear", dungeonId: t.dungeonId || null, dim };
+      }
+     return null;
+   } catch (e) { return null; }
+ }
+ function distToTarget(q) {
+   try {
+     const p = P(); const tp = targetPos(q);
+     if (!p || !tp) return null;
+     if (p.inDungeon) return null;
+      // cross-dim targets have no meaningful distance — the log shows the
+      // other-world line instead of a bogus direction.
+      try {
+        const pd = (p.dim === "hell" || p.dim === "heaven" || p.dim === "surf") ? p.dim : "surf";
+        const td = (tp.dim === "hell" || tp.dim === "heaven" || tp.dim === "surf") ? tp.dim : "surf";
+        if (td !== pd) return null;
+      } catch (e) {}
+     return Math.hypot(tp.x - p.x, tp.y - p.y);
+   } catch (e) { return null; }
+ }
 
   // ---------- core ops ----------
   function isObjectiveMet(q) {
@@ -1219,8 +1319,14 @@ window.Quests = (() => {
             try { window.UI.toast(`📜 ${q.title}: ${(q.have | 0)}/${q.need | 0} ${MOB_LABEL[curKind] || curKind}`, 2500); } catch (e) { }
             checkAuto(q);
           }
-        } else if (q.type === "siege" && tgt.isBoss && tgt.baseId && q.target && q.target.baseId === tgt.baseId) {
-          // the holding's warlord falls — whoever struck the blow
+       } else if (q.type === "siege" && tgt.isBoss && tgt.baseId && q.target && q.target.baseId === tgt.baseId) {
+          // the holding's warlord falls — same numbers exist in every world,
+          // so the warlord must fall in the contract's own dimension.
+          try {
+            const _td = (q.target.dim === "hell" || q.target.dim === "heaven") ? q.target.dim : "surf";
+            const _pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+            if (_td !== _pd) continue;
+          } catch (e) {}
           q.have = 1;
           changed = true;
           complete(q, "siege");
@@ -1437,13 +1543,74 @@ window.Quests = (() => {
     } catch (e) { }
     return false;
   }
+  // Thirst-quest tiers: melee / bows / foci share one 0-6 ladder so a bow
+  // pickup only counts if it beats the wielded staff (and vice versa).
+  // Mirrors the sprite tier ladders (gearTier/focusTier/BOW_TIER): armor,
+  // shields and trinkets are NOT offensive gear and never qualify.
+  const THIRST_BOW_TIER = { old_bow: 0, oak_bow: 1, yew_bow: 2, frostwood_bow: 2, wardens_bow: 3, yggdrasil_bow: 3, frostfang_bow: 3, sparkbow: 3, tidebow: 3, oathbow: 4, oblivion_bow: 5, dawnstone_bow: 6, seraphsong_bow: 6 };
+  function thirstMeleeTier(mat) {
+    mat = String(mat || "");
+    if (mat === "dawnstone") return 6;
+    if (mat === "oblivion") return 5;
+    if (mat === "dragonbone" || mat === "holy") return 4;
+    if (mat === "mythril") return 3;
+    if (mat === "steel" || mat === "silver") return 2;
+    if (mat === "iron") return 1;
+    return 0;
+  }
+  function thirstFocusTier(mat) {
+    mat = String(mat || "");
+    if (mat === "dawnstone") return 6;
+    if (mat === "oblivion") return 5;
+    if (mat === "dragonhorn") return 4;
+    if (mat === "holybead" || mat === "emerald") return 3;
+    if (mat === "sapphire") return 2;
+    if (mat === "ruby") return 1;
+    return 0;
+  }
+  // Offensive tier of a picked-up item, or null when it can never thirst
+  // (armor/shields/trinkets/materials/etc — armor is explicitly excluded).
+  function thirstOffenseTier(id) {
+    try {
+      const def = window.Items && window.Items.ITEMS ? window.Items.ITEMS[id] : null;
+      if (!def || def.type !== "equipment") return null;
+      if (def.slot === "armor" || def.slot === "shield" || def.slot === "trinket") return null;
+      if (def.slot === "focus" || def.wand || def.staff || def.wtype === "wand" || def.wtype === "staff") {
+        return thirstFocusTier(def.mat);
+      }
+      if (def.slot === "weapon") {
+        if (def.bow || def.wtype === "bow") {
+          if (THIRST_BOW_TIER[id] != null) return THIRST_BOW_TIER[id];
+          return 1;
+        }
+        return thirstMeleeTier(def.mat);
+      }
+      return null;
+    } catch (e) { return null; }
+  }
+  function thirstBestEquipped(p) {
+    try {
+      let best = -1;
+      const eq = (p && p.equipment) || {};
+      if (eq.weapon) { const t = thirstOffenseTier(eq.weapon); if (t != null) best = Math.max(best, t); }
+      if (eq.focus) { const t = thirstOffenseTier(eq.focus); if (t != null) best = Math.max(best, t); }
+      return best;
+    } catch (e) { return -1; }
+  }
   function onLootDrops(drops) {
     try {
       const p = P(); if (!p || !drops || !drops.length) return;
       if (active(p).length >= MAX_ACTIVE) return;
       if (P().__rareQcd && Date.now() < P().__rareQcd) return;
-      let rare = null;
-      for (const d of drops) { if (d && isRareDrop(d.id)) { rare = d.id; break; } }
+      const best = thirstBestEquipped(p);
+      let rare = null, rareTier = -1;
+      for (const d of drops) {
+        if (!d || !d.id || !isRareDrop(d.id)) continue;
+        const t = thirstOffenseTier(d.id);
+        if (t == null) continue; // armor/shields/trinkets never thirst
+        if (t <= best) continue; // must beat the best equipped weapon/focus
+        if (t > rareTier) { rare = d.id; rareTier = t; }
+      }
       if (!rare) return;
       if (Math.random() > 0.5) return;
       let label = rare;
@@ -1813,7 +1980,7 @@ window.Quests = (() => {
   async function acceptOffer(offer, npc) {
     const p = P(); if (!p || !offer) return null;
     if (active(p).length >= MAX_ACTIVE) {
-      try { window.UI.toast("📜 Quest log is full (6). Finish one first.", 3500); } catch (e) { }
+      try { window.UI.toast(`📜 Quest log is full (${MAX_ACTIVE}). Finish one first.`, 3500); } catch (e) { }
       return null;
     }
     if (offer.type === "chain") return acceptChainOffer(offer, npc);
@@ -1878,10 +2045,9 @@ window.Quests = (() => {
         gx = b.cx; gy = b.cy; baseId = window.World.baseIdFor(b); placeName = window.World.baseName(b);
         bossName = bossOf(kinds.boss);
       }
-      // v18: stamp the dimension — holdings share numbers across dims.
-      let qdim = "surf";
-      try { qdim = (window.Game && window.Game.G && window.Game.G.player && window.Game.G.player.dim === "hell") ? "hell" : "surf"; } catch (e) {}
-      try { if (window.World && window.World.getDim) qdim = window.World.getDim(); } catch (e2) {}
+     // v18: stamp the dimension — holdings share numbers across dims.
+      // (v24: heaven holdings too — same numbers, separate worlds.)
+      let qdim = curDim();
       q.target = { placeName, gx, gy, cx: null, cy: null, baseId, dim: qdim };
       q.bossName = bossName;
       q.need = 1; q.have = 0; q.turnIn = false;
@@ -1889,7 +2055,7 @@ window.Quests = (() => {
     } else if (offer.type === "clear") {
       const d = await ensureDungeonTarget(offer.place);
       if (!d) { try { window.UI.toast("📜 No delve stirs nearby — quest withdrawn.", 3500); } catch (e) { } return null; }
-      q.target = { dungeonId: d.dungeonId, name: d.name, placeName: null, gx: d.gx, gy: d.gy, cx: d.cx, cy: d.cy };
+      q.target = stampDim({ dungeonId: d.dungeonId, name: d.name, placeName: null, gx: d.gx, gy: d.gy, cx: d.cx, cy: d.cy });
       q.title = `${offer.title}: ${d.name}`;
     } else if (offer.type === "deliver") {
       // recipient must exist somewhere; else it becomes a turn-in fetch for the giver
@@ -1899,7 +2065,7 @@ window.Quests = (() => {
       if (!recip) {
         q.type = "fetch";
         q.title = `${offer.title} (${where.placeName})`;
-        q.target = { placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy };
+        q.target = stampDim({ placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy });
         q.turnIn = true;
         // the cache IS the quest — if it can't be placed, the quest is
         // impossible: withdraw instead of stranding a broken log entry.
@@ -1909,7 +2075,7 @@ window.Quests = (() => {
         }
       } else {
         q.deliverTo = { name: recip.name, npcId: recip.id };
-        q.target = { placeName: recip.placeName || where.placeName, gx: recip.x ?? recip.gx, gy: recip.y ?? recip.gy, cx: null, cy: null };
+        q.target = { placeName: recip.placeName || where.placeName, gx: recip.x ?? recip.gx, gy: recip.y ?? recip.gy, cx: null, cy: null, dim: (recip.dim === "hell" || recip.dim === "heaven" || recip.dim === "surf") ? recip.dim : curDim() };
         let entrusted = false;
         try { entrusted = window.Items.addItem(p, q.itemId, q.need); } catch (e) { entrusted = false; }
         if (!entrusted) {
@@ -1920,7 +2086,7 @@ window.Quests = (() => {
     } else {
       let where = offer.place ? await findPlaceEverywhere(offer.place) : null;
       if (!where) where = await ensureOverworldPlace(offer.place, offer.flavor);
-      q.target = { placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy };
+      q.target = stampDim({ placeName: where.placeName, gx: where.gx, gy: where.gy, cx: where.cx, cy: where.cy });
       if (offer.type === "fetch" && !(await placeQuestCache(q))) {
         try { window.UI.toast("📜 The trail went cold — quest withdrawn.", 3500); } catch (e) { }
         return null;
@@ -1975,15 +2141,22 @@ window.Quests = (() => {
             qSim = !!(window.MP.amAreaSim && window.MP.amAreaSim());
           }
         } catch (e) { qSim = true; }
-        for (const q of ensure(p)) {
-          if (!qSim) break;
-          const curSlay = q.type === "slay" ? q.mobKind : (q.type === "chain" ? chainSlayKind(q) : null);
-          if (!curSlay) continue;
-          if (q.status !== "active" || isObjectiveMet(q)) continue;
-          const t = q.target || {};
-          if (t.gx == null || p.inDungeon) continue;
-          const dp = Math.hypot(t.gx - p.x, t.gy - p.y);
-          if (dp > 26) continue;
+       for (const q of ensure(p)) {
+         if (!qSim) break;
+         const curSlay = q.type === "slay" ? q.mobKind : (q.type === "chain" ? chainSlayKind(q) : null);
+         if (!curSlay) continue;
+         if (q.status !== "active" || isObjectiveMet(q)) continue;
+         const t = q.target || {};
+         if (t.gx == null || p.inDungeon) continue;
+          // dim-local spawning — same numbers exist in every world, so a
+          // surface target must never mint mobs onto heaven/hell ground.
+          try {
+            const _td = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+            const _pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+            if (_td !== _pd) continue;
+          } catch (e) {}
+         const dp = Math.hypot(t.gx - p.x, t.gy - p.y);
+         if (dp > 26) continue;
           let alive = 0;
           try {
             for (const m of window.Game.G.mobs) {
@@ -2077,20 +2250,21 @@ window.Quests = (() => {
           : { npcId: null, name: gn || byName, placeName: gp || null };
       } catch (e) {}
       if (!giver) giver = { npcId: null, name: byName, placeName: null };
-      const q = {
-        id: "q" + (p.questSeq++), type,
-        title: String(sq.title || "A shared quest").slice(0, 48),
-        desc: `Shared by ${byName}.` + (sq.desc ? " " + String(sq.desc).slice(0, 160) : ""),
-        story, storyLog: [story], giver,
-        target: {
-          placeName: place || null, gx, gy,
-          cx: isFinite(Number(t.cx)) ? Number(t.cx) : null, cy: isFinite(Number(t.cy)) ? Number(t.cy) : null,
-          name: t.name ? String(t.name).slice(0, 48) : null,
-          dungeonId: t.dungeonId ? String(t.dungeonId).slice(0, 48) : null,
-        },
-        need, have: 0, turnIn: false,
-        diff, status: "active", createdAt: Date.now(), sharedBy: byName,
-      };
+     const q = {
+       id: "q" + (p.questSeq++), type,
+       title: String(sq.title || "A shared quest").slice(0, 48),
+       desc: `Shared by ${byName}.` + (sq.desc ? " " + String(sq.desc).slice(0, 160) : ""),
+       story, storyLog: [story], giver,
+       target: {
+         placeName: place || null, gx, gy,
+         cx: isFinite(Number(t.cx)) ? Number(t.cx) : null, cy: isFinite(Number(t.cy)) ? Number(t.cy) : null,
+         name: t.name ? String(t.name).slice(0, 48) : null,
+         dungeonId: t.dungeonId ? String(t.dungeonId).slice(0, 48) : null,
+          dim: (t.dim === "hell" || t.dim === "heaven" || t.dim === "surf") ? t.dim : curDim(),
+       },
+       need, have: 0, turnIn: false,
+       diff, status: "active", createdAt: Date.now(), sharedBy: byName,
+     };
       if (type === "slay") q.mobKind = mobKind;
       if (type === "fetch") q.itemId = itemId;
       q.reward = rewardFor(p, diff);
@@ -2119,6 +2293,6 @@ window.Quests = (() => {
     TUT_GUIDE,
     findPlaceEverywhere, knownPlaceNames,
     MAX_ACTIVE,
-    _test: { coerceOffer, fallbackOffer, normPlace, difficultyFor, rewardFor, isObjectiveMet, isRareDrop, placeQuestCache },
+    _test: { coerceOffer, fallbackOffer, normPlace, difficultyFor, rewardFor, isObjectiveMet, isRareDrop, placeQuestCache, thirstOffenseTier, thirstBestEquipped },
   };
 })();

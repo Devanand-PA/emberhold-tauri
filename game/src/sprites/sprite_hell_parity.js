@@ -29,122 +29,6 @@ function Q_of(P){ try{ return window.Anim.quad(P); }catch(e){ return {d1:0,d2:0,
 function Wflap(P){ try{ return (window.Anim&&window.Anim.flap?window.Anim.flap(P):0); }catch(e){ return 0; } }
 const D = {};
 
-/* ============ 1. HELL MAGUS v7 — bizarre-rite archmage ============ */
-D.hell_magus = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#5a1a8a", dk=shade(robe,-44), deep=shade(robe,-76), lite=shade(robe,34), pale=shade(robe,60);
-  const gold="#ffd93d", goldL="#fff2b0", goldD="#8a6410";
-  const skin="#d8b8c8", skinD="#a88898", skinL="#f2e0ea";
-  const eye="#c05aff";
-  auraShadow(g,hb,"rgba(192,90,255,0.24)","rgba(192,90,255,0.12)");
-  spark(g,[3,18,lite],[28,14,"#fff"],[26,33,eye]);
-  // boots + hem runes
-  px(g,11+A.lx,31+A.ld,4,4,deep); px(g,17+A.rx,31+A.rd,4,4,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#0c0210"); px(g,16+A.rx,34+A.rd,6,2,"#0c0210");
-  px(g,10+A.lx,34+A.ld,6,1,"#5a3a6a");
-  // robe: deep violet, panel folds, gold hem runes, side shade
-  px(g,7,17,18,16,robe); px(g,7,17,18,2,lite); px(g,7,31,18,2,dk);
-  px(g,7,17,2,16,deep); px(g,23,17,2,16,deep);
-  px(g,10,19,12,11,"#3a1260"); px(g,11,20,10,9,"#4a1a72");
-  for(let y=20;y<28;y+=2) px(g,14,y,4,1,"rgba(0,0,0,0.28)");
-  for(let y=20;y<29;y+=3) px(g,11,y,2,2,"#6a2a9a");
-  px(g,12,19,8,1,"#7a3aaa");
-  // arcane chest core: rotating elements sigil (violet + white + gold)
-  px(g,12,21,8,7,"#12041a"); px(g,13,22,6,5,eye); px(g,14,23,4,3,"#fff");
-  px(g,15,23,2,2,eye); px(g,14,22,1,1,"#fff"); px(g,17,22,1,1,"#fff");
-  px(g,12,21,8,1,gold); px(g,12,27,8,1,goldD);
-  px(g,7,29,18,2,gold); px(g,7,29,18,1,goldL); px(g,7,31,18,1,deep);
-  px(g,9,30,2,1,"#fff"); px(g,14,30,2,1,eye); px(g,19,30,2,1,"#fff"); px(g,23,30,1,1,goldL);
-  // LEFT arm: wide sleeve + claw + ring
-  px(g,4+A.lax,18+A.la,4,9,robe); px(g,4+A.lax,18+A.la,1,9,lite); px(g,7+A.lax,18+A.la,1,9,deep);
-  px(g,4+A.lax,26+A.la,4,2,dk); px(g,4+A.lax,28+A.la,4,3,skin); px(g,4+A.lax,28+A.la,1,3,skinL);
-  px(g,5+A.lax,29+A.la,2,1,gold); px(g,5+A.lax,29+A.la,1,1,goldL);
-  px(g,4+A.lax,19+A.la,4,1,"#7a3aaa");
-  // RIGHT arm: orb staff (halo + rises on cast)
-  const up=P.atk?-4:0;
-  g.fillStyle="rgba(192,90,255,0.30)"; g.beginPath(); g.arc(26+A.rax,8+A.ra+up,6,0,7); g.fill();
-  px(g,25+A.rax,12+A.ra+up,2,16,"#2a1a3a"); px(g,25+A.rax,12+A.ra+up,1,16,"#8a6a9a");
-  px(g,25+A.rax,18+A.ra+up,2,1,goldD); px(g,25+A.rax,23+A.ra+up,2,1,goldD);
-  px(g,22+A.rax,4+A.ra+up,8,9,"#2a1a3a"); px(g,22+A.rax,4+A.ra+up,8,1,eye);
-  px(g,23+A.rax,5+A.ra+up,6,7,eye); px(g,24+A.rax,6+A.ra+up,4,5,"#fff");
-  px(g,25+A.rax,7+A.ra+up,2,3,eye); px(g,25+A.rax,7+A.ra+up,1,1,"#fff");
-  px(g,22+A.rax,11+A.ra+up,8,2,gold); px(g,23+A.rax,11+A.ra+up,1,1,goldL);
-  // face: pale mask, violet glow eyes with catchlights, blush, mouth
-  px(g,11+A.hx,5+hb,10,4,"#12041a"); px(g,11+A.hx,5+hb,10,1,"#3a1a4a");
-  px(g,10+A.hx,9+hb,12,9,skin); px(g,10+A.hx,9+hb,12,1,skinL); px(g,10+A.hx,16+hb,12,2,skinD);
-  px(g,10+A.hx,9+hb,1,9,skinD); px(g,21+A.hx,9+hb,1,9,skinD);
-  px(g,11+A.hx,9+hb,10,1,"#f2d8e2");
-  px(g,11+A.hx,13+hb,2,1,"#e8a0b8"); px(g,19+A.hx,13+hb,2,1,"#e8a0b8");
-  px(g,12+A.hx,11+hb,3,1,"#2a102a"); px(g,17+A.hx,11+hb,3,1,"#2a102a");
-  px(g,12+A.hx,12+hb,3,3,eye); px(g,17+A.hx,12+hb,3,3,eye);
-  px(g,12+A.hx,12+hb,3,1,"#e8c8ff"); px(g,17+A.hx,12+hb,3,1,"#e8c8ff");
-  px(g,13+A.hx,13+hb,1,2,"#111"); px(g,18+A.hx,13+hb,1,2,"#111");
-  px(g,12+A.hx,12+hb,1,1,"#fff"); px(g,17+A.hx,12+hb,1,1,"#fff");
-  px(g,13+A.hx,13+hb,1,1,"#ff9d2e"); px(g,18+A.hx,13+hb,1,1,"#ff9d2e");
-  px(g,12+A.hx,10+hb,3,1,"#3a1a4a"); px(g,17+A.hx,10+hb,3,1,"#3a1a4a");
-  px(g,15+A.hx,14+hb,2,2,"#8a4a6a"); px(g,15+A.hx,15+hb,1,1,"#5a2a4a");
-  if(P.atk){ px(g,14+A.hx,15+hb,4,2,"#3a0a20"); px(g,15+A.hx,15+hb,2,1,"#ff8ab0"); }
-  // tall horned hat: violet + gold bands + eye gem + brim
-  px(g,8+A.hx,2+hb,16,4,"#3a0a4a"); px(g,8+A.hx,2+hb,16,1,"#6a2a9a"); px(g,8+A.hx,5+hb,16,1,gold);
-  px(g,10+A.hx,-1+hb,12,4,"#2a0840"); px(g,10+A.hx,-1+hb,12,1,"#5a1a7a");
-  px(g,12+A.hx,0+hb,8,2,gold); px(g,12+A.hx,0+hb,8,1,goldL); px(g,12+A.hx,1+hb,2,2,eye); px(g,13+A.hx,1+hb,1,1,"#fff");
-  px(g,7+A.hx,5+hb,3,4,eye); px(g,7+A.hx,5+hb,1,4,"#fff"); px(g,22+A.hx,5+hb,3,4,eye); px(g,24+A.hx,5+hb,1,4,"#fff");
-  px(g,9+A.hx,6+hb,14,1,"#1a0510");
-};
-
-/* ============ 2. EMBER INQUISITOR v7 — confession pyre ============ */
-D.ember_inquisitor = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#7a2a0c", dk=shade(robe,-42), deep=shade(robe,-74), lite=shade(robe,32), pale=shade(robe,58);
-  const gold="#ffd93d", goldL="#fff2b0", goldD="#8a6410";
-  const skin="#e8a878", skinD="#b07a4a", skinL="#ffe0b8";
-  auraShadow(g,hb,"rgba(255,122,42,0.24)","rgba(255,217,61,0.12)");
-  spark(g,[3,18,"#ff7a2a"],[28,14,"#fff"],[26,33,"#ffd93d"]);
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#140802"); px(g,16+A.rx,34+A.rd,6,2,"#140802");
-  px(g,10+A.lx,34+A.ld,6,1,"#5a3a22");
-  // cassock: ember panels, furnace stole, gold hem, fold shadows
-  px(g,8,17,16,15,robe); px(g,8,17,16,2,lite); px(g,8,30,16,2,dk);
-  px(g,8,17,2,15,deep); px(g,22,17,2,15,deep);
-  px(g,11,19,10,11,"#2e1204"); px(g,12,20,8,9,"#ff7a2a"); px(g,13,21,6,7,"#ffd93d"); px(g,15,23,2,3,"#fff");
-  px(g,14,20,1,8,"#7a1f0e"); px(g,17,20,1,8,"#7a1f0e");
-  for(let y=22;y<29;y+=3) px(g,11,y,2,1,"#ff9d5a");
-  px(g,15,19,2,2,"#c93b3b"); px(g,15,19,1,1,"#fff");
-  px(g,8,29,16,2,gold); px(g,8,29,16,1,goldL); px(g,8,31,16,1,deep);
-  px(g,10,30,2,1,"#fff"); px(g,16,30,2,1,"#ff7a2a");
-  // LEFT arm + SCRIPTURE (burning page flares on atk)
-  const fl=P.atk?1:0;
-  px(g,4+A.lax,19+A.la,3,7,robe); px(g,4+A.lax,19+A.la,1,7,lite);
-  px(g,3+A.lax,24+A.la-fl,6,7,"#5a3a22"); px(g,3+A.lax,24+A.la-fl,6,1,gold);
-  px(g,4+A.lax,25+A.la-fl,4,5,"#e8d9b8"); px(g,4+A.lax,25+A.la-fl,4,1,"#fff");
-  px(g,5+A.lax,26+A.la-fl,2,3,"#ff5a1a"); px(g,5+A.lax,26+A.la-fl,1,1,"#fff");
-  px(g,6+A.lax,28+A.la-fl,1,2,"#7a1f1f"); px(g,7+A.lax,28+A.la-fl,1,1,"#ff8a8a");
-  px(g,3+A.lax,24+A.la-fl,1,7,"#8a5a33");
-  // RIGHT arm + BRAND (raises on cast, ember glow)
-  const up=P.atk?-5:0;
-  g.fillStyle="rgba(255,122,42,0.30)"; g.beginPath(); g.arc(26+A.rax,8+A.ra+up,5,0,7); g.fill();
-  px(g,25+A.rax,19+A.ra+up,3,7,robe); px(g,25+A.rax,19+A.ra+up,1,7,lite);
-  px(g,25+A.rax,13+A.ra+up,2,12,"#5a4a42"); px(g,25+A.rax,13+A.ra+up,1,12,"#c9a68a");
-  px(g,23+A.rax,6+A.ra+up,6,8,"#ff7a2a"); px(g,23+A.rax,6+A.ra+up,6,1,"#fff"); px(g,24+A.rax,8+A.ra+up,4,4,"#fff");
-  px(g,24+A.rax,9+A.ra+up,2,2,"#ff5a1a"); px(g,23+A.rax,6+A.ra+up,6,1,gold);
-  px(g,24+A.rax,12+A.ra+up,4,1,"#7a1f0e");
-  // pointed hood + shadowed face + gold eyes + blush
-  px(g,8+A.hx,7+hb,16,5,deep); px(g,8+A.hx,7+hb,16,1,"#3a1c0a");
-  px(g,10+A.hx,2+hb,12,7,lite); px(g,10+A.hx,2+hb,12,1,gold); px(g,10+A.hx,2+hb,2,7,robe);
-  px(g,13+A.hx,0+hb,6,5,robe); px(g,13+A.hx,0+hb,6,1,lite);
-  px(g,11+A.hx,9+hb,10,8,"#2a1204"); px(g,11+A.hx,9+hb,10,1,"#4a2008");
-  px(g,11+A.hx,9+hb,10,7,skin); px(g,11+A.hx,9+hb,10,1,skinL); px(g,11+A.hx,15+hb,10,2,skinD);
-  px(g,11+A.hx,9+hb,1,7,skinD); px(g,20+A.hx,9+hb,1,7,skinD);
-  px(g,11+A.hx,13+hb,2,1,"#e8a080"); px(g,19+A.hx,13+hb,2,1,"#e8a080");
-  px(g,12+A.hx,11+hb,3,1,"#3a1404"); px(g,17+A.hx,11+hb,3,1,"#3a1404");
-  px(g,12+A.hx,12+hb,3,2,gold); px(g,17+A.hx,12+hb,3,2,gold);
-  px(g,13+A.hx,12+hb,1,2,"#111"); px(g,18+A.hx,12+hb,1,2,"#111");
-  px(g,12+A.hx,12+hb,1,1,"#fff"); px(g,17+A.hx,12+hb,1,1,"#fff");
-  px(g,15+A.hx,14+hb,2,1,"#7a2a0a"); px(g,15+A.hx,15+hb,2,1,"#ff7a2a");
-  // censer sparks + brand shimmer
-  px(g,3,27,2,4,"#ff7a2a"); px(g,3,27,1,1,"#fff"); px(g,27,28,2,4,"#ff7a2a"); px(g,27,28,1,1,"#fff");
-  px(g,15,19,2,1,"#fff");
-};
 
 /* ============ 3. HOLLOW CANTOR v7 — song ghost ============ */
 D.hollow_cantor = (g,tint,ph)=>{
@@ -342,102 +226,6 @@ D.void_prelate = (g,tint,ph)=>{
   if(P.atk){ px(g,14+A.hx,15+hb,4,1,"#fff"); }
 };
 
-/* ============ 7. ORGAN CHOIRMASTER v7 — choir of guts ============ */
-D.organ_choirmaster = (g,tint,ph)=>{
-  const P=P_of(ph), hb=Hb_of(P);
-  const robe="#6a2a3a", dk=shade(robe,-36), deep=shade(robe,-68), lite=shade(robe,34), pale="#c98a9a";
-  const gold="#d9a91e", goldL="#ffe37a";
-  const fl=P.moving?([0,2,-1,0][P.f&3]):(Math.sin((P.t||0)*5)*1|0);
-  // glide: torso, pipes and mask sway with the stride while hovering.
-  const gl=P.moving?([0,1,0,-1][P.f&3]):0;
-  auraShadow(g,hb,"rgba(200,120,140,0.26)","rgba(200,120,140,0.12)");
-  spark(g,[3,20,"#ff8aaa"],[28,16,"#fff"],[26,33,"#ffb0c0"]);
-  // tattered tails + hems
-  px(g,8,24+fl,4,9,robe); px(g,8,24+fl,1,9,lite);
-  px(g,13,26-fl,3,7,robe); px(g,18,26+fl,3,7,robe);
-  px(g,23,24-fl,4,9,robe); px(g,26,24-fl,1,9,lite);
-  px(g,9,32+fl,2,1,pale); px(g,24,32-fl,2,1,pale);
-  // ORGAN-PIPE COLLAR (5 pipes, gold/silver alternating, dark gaps + glints)
-  for(let i=0;i<5;i++){ const cc=i%2?gold:"#8a8a9a"; px(g,6+i*4+gl,12+hb,3,7,cc); px(g,6+i*4+gl,12+hb,3,1,"#fff"); px(g,6+i*4+gl,18+hb,3,1,"#3a2a30"); px(g,6+i*4+gl,13+hb,1,3,"rgba(0,0,0,0.25)"); }
-  px(g,6+gl,11+hb,23,2,gold); px(g,6+gl,11+hb,23,1,goldL);
-  // torso + song heart + folds
-  px(g,7+gl,19+hb,18,11,robe); px(g,7+gl,19+hb,18,2,lite); px(g,7+gl,28+hb,18,2,deep);
-  px(g,7+gl,19+hb,2,11,deep); px(g,23+gl,19+hb,2,11,deep);
-  for(let y=21+hb;y<28+hb;y+=2) px(g,15+gl,y,1,2,"rgba(0,0,0,0.25)");
-  px(g,13+gl,22+hb,6,5,"#3a1a24"); px(g,14+gl,23+hb,4,3,"#ff5a7a"); px(g,15+gl,24+hb,2,1,"#fff");
-  px(g,12+gl,22+hb,1,4,pale); px(g,19+gl,22+hb,1,4,pale);
-  // arms: left holds score, right WAVES BATON (lifts on atk)
-  px(g,3+gl,20+hb,4,6,robe); px(g,3+gl,20+hb,1,6,lite);
-  px(g,2+gl,25+hb,5,4,"#e8e0d0"); px(g,2+gl,25+hb,5,1,"#fff"); px(g,3+gl,26+hb,3,2,"#3a1a24"); px(g,3+gl,26+hb,1,1,goldL);
-  const wv=P.atk?3:0;
-  px(g,23+gl,18+hb+wv,4,6,robe); px(g,23+gl,18+hb+wv,1,6,lite);
-  px(g,22+gl,16+hb+wv,7,2,"#e8e0d0"); px(g,22+gl,16+hb+wv,7,1,"#fff");
-  px(g,26+gl,13+hb+wv,2,4,gold); px(g,26+gl,13+hb+wv,1,1,"#fff");
-  g.fillStyle="rgba(255,217,61,0.25)"; g.beginPath(); g.arc(27+gl,13+hb+wv,4,0,7); g.fill();
-  // face: pale choir mask, open song mouth, glowing eyes + blush
-  px(g,10+gl,6+hb,12,8,"#2a0a12"); px(g,10+gl,6+hb,12,1,pale);
-  px(g,10+gl,6+hb,12,8,"#e8c8c8"); px(g,10+gl,6+hb,12,1,"#fff"); px(g,10+gl,12+hb,12,2,"#b898a8");
-  px(g,10+gl,6+hb,1,8,"#8a6a7a"); px(g,21+gl,6+hb,1,8,"#8a6a7a");
-  px(g,12+gl,8+hb,3,1,"#3a1a24"); px(g,17+gl,8+hb,3,1,"#3a1a24");
-  px(g,12+gl,9+hb,3,3,"#1a0a12"); px(g,17+gl,9+hb,3,3,"#1a0a12");
-  px(g,13+gl,10+hb,1,2,"#ff8aaa"); px(g,18+gl,10+hb,1,2,"#ff8aaa");
-  px(g,12+gl,9+hb,1,1,"#fff"); px(g,17+gl,9+hb,1,1,"#fff");
-  px(g,11+gl,11+hb,2,1,"#e8a0a0"); px(g,19+gl,11+hb,2,1,"#e8a0a0");
-  if(!P.atk){ px(g,13+gl,12+hb,6,4,"#2a0a12"); px(g,14+gl,13+hb,4,2,"#ff5a7a"); px(g,15+gl,13+hb,2,1,"#fff"); }
-  else{ px(g,12+gl,12+hb,8,5,"#2a0a12"); px(g,13+gl,13+hb,6,3,"#5a1a2a"); px(g,14+gl,14+hb,4,1,"#ff8aaa"); px(g,13+gl,12+hb,2,1,"#fff"); }
-  px(g,4,5+hb,2,2,"#ff5a7a"); px(g,4,5+hb,1,1,"#fff"); px(g,26,6+hb,2,2,"#ff8aaa"); px(g,5,6+hb,1,1,"#fff");
-};
-
-/* ============ 8. SKIN POPE v7 — sunday best ============ */
-D.skin_pope = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const skin="#c09a8a", dk=shade(skin,-42), deep=shade(skin,-72), lite="#e8c9b8";
-  const gold="#d9a91e", goldL="#ffe37a", goldD="#8a6410";
-  auraShadow(g,hb,"rgba(255,179,90,0.24)","rgba(255,217,61,0.12)");
-  spark(g,[3,20,"#ffb35a"],[28,16,"#fff"],[26,33,"#ffb35a"]);
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#1c1210"); px(g,16+A.rx,34+A.rd,6,2,"#1c1210");
-  px(g,10+A.lx,34+A.ld,6,1,"#5a4a3a");
-  // white cope + skin stole + blood clasp + gold hem + folds
-  px(g,7,17,18,15,skin); px(g,7,17,2,15,deep);
-  px(g,7,17,18,2,"#fff"); px(g,7,30,18,2,dk);
-  for(let y=19;y<29;y+=2) px(g,15,y,1,2,"rgba(0,0,0,0.20)");
-  px(g,11,19,10,10,"#a06a5a"); px(g,11,19,10,1,lite);
-  px(g,11,19,2,10,deep); px(g,19,19,2,10,deep);
-  px(g,13,21,6,6,"#7a1a1a"); px(g,14,22,4,4,"#ff8a8a"); px(g,15,23,2,2,"#fff");
-  px(g,13,21,6,1,"#ffb0a0");
-  px(g,14,27,4,2,gold); px(g,15,28,2,1,"#7a1a1a"); px(g,15,27,1,1,goldL);
-  px(g,7,29,18,2,gold); px(g,7,29,18,1,goldL); px(g,7,31,18,1,deep);
-  // left arm + blessing hand + ring
-  px(g,4+A.lax,19+A.la,3,7,skin); px(g,4+A.lax,19+A.la,1,7,lite);
-  px(g,4+A.lax,26+A.la,3,2,lite); px(g,4+A.lax,28+A.la,3,3,skin);
-  px(g,5+A.lax,29+A.la,2,1,gold); px(g,5+A.lax,29+A.la,1,1,goldL);
-  // right arm + SKIN LANTERN (halo + raises on rite)
-  const up=P.atk?-4:0;
-  g.fillStyle="rgba(255,179,90,0.30)"; g.beginPath(); g.arc(26+A.rax,9+A.ra+up,6,0,7); g.fill();
-  px(g,25+A.rax,12+A.ra+up,2,16,"#8a6a4a"); px(g,25+A.rax,12+A.ra+up,1,16,"#e8c9a8");
-  px(g,22+A.rax,5+A.ra+up,8,8,"#e8d9c9"); px(g,22+A.rax,5+A.ra+up,8,1,"#fff");
-  px(g,23+A.rax,6+A.ra+up,6,6,"#ffb35a"); px(g,24+A.rax,7+A.ra+up,4,3,"#fff"); px(g,25+A.rax,8+A.ra+up,2,2,"#ff8a5a");
-  px(g,22+A.rax,11+A.ra+up,8,2,gold); px(g,22+A.rax,5+A.ra+up,8,1,goldL);
-  // face: sallow + stitched cheek + pale eyes + blood lips + blush
-  px(g,10+A.hx,9+hb,12,9,lite); px(g,10+A.hx,9+hb,12,1,"#fff"); px(g,10+A.hx,16+hb,12,2,skin);
-  px(g,10+A.hx,9+hb,1,9,skinD0()); function skinD0(){ return "#a08070"; }
-  px(g,21+A.hx,9+hb,1,9,"#8a6a5a");
-  px(g,11+A.hx,12+hb,2,1,"#e8a090"); px(g,19+A.hx,12+hb,2,1,"#e8a090");
-  px(g,12+A.hx,10+hb,3,1,"#3a2a22"); px(g,17+A.hx,10+hb,3,1,"#3a2a22");
-  px(g,12+A.hx,11+hb,3,3,"#fff"); px(g,17+A.hx,11+hb,3,3,"#fff");
-  px(g,13+A.hx,12+hb,1,2,"#3a2a3a"); px(g,18+A.hx,12+hb,1,2,"#3a2a3a");
-  px(g,12+A.hx,11+hb,1,1,"#fff"); px(g,17+A.hx,11+hb,1,1,"#fff");
-  px(g,13+A.hx,11+hb,1,1,"#ff8a8a"); px(g,18+A.hx,11+hb,1,1,"#ff8a8a");
-  px(g,11+A.hx,14+hb,1,3,"#7a1a1a"); px(g,13+A.hx,15+hb,1,1,"#7a1a1a"); px(g,15+A.hx,14+hb,1,1,"#7a1a1a");
-  px(g,13+A.hx,15+hb,6,2,"#7a1a1a"); px(g,14+A.hx,15+hb,4,1,"#ff8a8a");
-  // TRIPLE-TIER MITRE + gold bands + jewel + stitch
-  px(g,10+A.hx,5+hb,12,4,"#fff"); px(g,10+A.hx,5+hb,12,1,"#e8d9c9"); px(g,10+A.hx,8+hb,12,1,gold);
-  px(g,11+A.hx,1+hb,10,5,"#e8d9c9"); px(g,11+A.hx,1+hb,10,1,"#fff"); px(g,11+A.hx,5+hb,10,1,gold);
-  px(g,12+A.hx,-2+hb+3,8,4,"#fff"); px(g,12+A.hx,1+hb,8,1,"#e8d9c9"); px(g,12+A.hx,2+hb,8,1,gold);
-  px(g,15+A.hx,2+hb,2,2,"#c93b3b"); px(g,15+A.hx,2+hb,1,1,"#fff");
-  px(g,13+A.hx,6+hb,6,1,"#8a6a5a");
-};
 
 /* ============ 9. SUCCUBUS MATRIARCH v7 — siren court ============ */
 D.succubus_matriarch = (g,tint,ph)=>{
@@ -461,20 +249,22 @@ D.succubus_matriarch = (g,tint,ph)=>{
     px(g,s<0?2:28,8,2,5,pale); px(g,s<0?2:28,8,2,1,"#fff");
   }
   // gown: magenta + folds + gold belt + jewel
-  px(g,6,25,20,8,dk); px(g,6,25,20,2,skin); px(g,6,32,20,2,deep);
-  px(g,6,25,2,8,deep); px(g,24,25,2,8,deep);
-  for(let x=8;x<24;x+=3){ px(g,x,27,2,4,dk); px(g,x,27,1,1,lite); }
-  px(g,8,25,16,4,"#c93a70"); px(g,9,27,14,2,gold); px(g,9,27,14,1,goldL); px(g,10,28,2,1,"#fff");
-  px(g,14,27,4,2,"#c93b3b"); px(g,15,28,1,1,"#fff");
+  px(g,6,22,20,10,dk); px(g,6,22,20,2,skin); px(g,6,32,20,2,deep);
+  px(g,6,22,2,10,deep); px(g,24,22,2,10,deep);
+  for(let x=8;x<24;x+=3){ px(g,x,28,2,4,dk); px(g,x,28,1,1,lite); }
+  px(g,8,22,16,4,"#c93a70"); px(g,9,29,14,2,gold); px(g,9,29,14,1,goldL); px(g,10,30,2,1,"#fff");
+  px(g,14,29,4,2,"#c93b3b"); px(g,15,30,1,1,"#fff");
   // torso: siren bodice + lace + heart jewel
-  px(g,7,16,18,10,skin); px(g,7,16,18,2,lite); px(g,7,24,18,2,dk);
-  px(g,7,16,2,10,deep); px(g,23,16,2,10,deep);
-  px(g,11,18,10,6,"#ff8ac0"); px(g,12,19,8,4,pale); px(g,14,20,4,2,"#ff2a6a"); px(g,15,21,1,1,"#fff");
-  px(g,12,22,8,1,goldD);
+  px(g,7,15,18,7,skin); px(g,7,15,18,2,lite); px(g,7,21,18,2,dk);
+  px(g,7,15,2,7,deep); px(g,23,15,2,7,deep);
+  px(g,11,16,10,4,"#ff8ac0"); px(g,12,17,8,3,pale); px(g,14,17,4,2,"#ff2a6a"); px(g,15,18,1,1,"#fff");
+  px(g,15,17,2,2,"#a0123a"); // cleavage split
+  px(g,12,17,2,1,"#ffd0e0"); px(g,18,17,2,1,"#ffd0e0"); // mound highlights
+  px(g,12,19,8,1,goldD);
   // LEFT arm + claw + bracelet
-  px(g,5+A.lax,18+A.la,3,7,skin); px(g,5+A.lax,18+A.la,1,7,lite);
-  px(g,5+A.lax,24+A.la,3,2,gold); px(g,5+A.lax,24+A.la,3,1,goldL);
-  px(g,5+A.lax,26+A.la,3,3,"#e8b098"); px(g,6+A.lax,27+A.la,1,2,"#fff");
+  px(g,5+A.lax,16+A.la,3,7,skin); px(g,5+A.lax,16+A.la,1,7,lite);
+  px(g,5+A.lax,22+A.la,3,2,gold); px(g,5+A.lax,22+A.la,3,1,goldL);
+  px(g,5+A.lax,24+A.la,3,3,"#e8b098"); px(g,6+A.lax,25+A.la,1,2,"#fff");
   // RIGHT arm + heart lantern (halo + raises on charm)
   const up=P.atk?-5:0;
   g.fillStyle="rgba(255,42,106,0.30)"; g.beginPath(); g.arc(26+A.rax,9+A.ra+up,6,0,7); g.fill();
@@ -541,230 +331,6 @@ D.volcano_pontiff = (g,tint,ph)=>{
   px(g,15+A.hx,2+hb,2,4,"#ff5a1a"); px(g,15+A.hx,2+hb,1,1,"#fff");
 };
 
-/* ============ 11. UMBRAL MATRIARCH v7 — dark embrace ============ */
-D.umbral_matriarch = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#2a1040", dk=shade(robe,-22), deep="#0c0416", lite="#5a3a8a";
-  const eye="#7a2bff", eyeL="#c9c2ff";
-  const gold="#d9a91e", goldL="#ffe37a";
-  auraShadow(g,hb,"rgba(122,43,255,0.28)","rgba(200,180,255,0.14)");
-  spark(g,[3,20,"#8a7bff"],[28,16,"#fff"],[26,33,"#c9c2ff"]);
-  // gown: layered violet, star band, dark hem + folds
-  px(g,6,24,20,8,lite); px(g,6,24,20,2,"#8a7bff"); px(g,6,30,20,2,dk);
-  px(g,8,26,16,8,robe); px(g,8,26,16,2,"#3a2a6a");
-  for(let x=9;x<23;x+=3){ px(g,x,27,2,4,deep); px(g,x,27,1,1,lite); }
-  px(g,9,28,5,2,"#8a7bff"); px(g,9,28,1,1,"#fff"); px(g,18,30,5,2,eyeL); px(g,19,30,1,1,"#fff");
-  px(g,6,24,2,8,deep); px(g,24,24,2,8,deep);
-  px(g,9,24,14,1,"#2a1a4a");
-  // bodice + jeweled brooch + gold trim
-  px(g,8,16,16,10,robe); px(g,8,16,16,2,lite); px(g,8,24,16,2,dk);
-  px(g,13,19,6,6,"#1a0a2e"); px(g,14,20,4,4,eye); px(g,15,21,2,2,"#fff"); px(g,15,21,1,1,eyeL);
-  px(g,11,24,10,1,gold); px(g,12,24,1,1,goldL);
-  // CLAWED SLEEVES (right slashes on atk) + pale claws
-  const sw=P.atk?-3:0;
-  px(g,3+A.lax,17+A.la,4,8,robe); px(g,3+A.lax,17+A.la,1,8,lite);
-  px(g,2+A.lax,23+A.la,5,4,"#c9c2ff"); px(g,2+A.lax,23+A.la,5,1,"#fff");
-  px(g,2+A.lax,25+A.la,1,3,"#c9c2ff"); px(g,4+A.lax,25+A.la,1,3,"#c9c2ff"); px(g,6+A.lax,25+A.la,1,3,"#c9c2ff");
-  px(g,25+A.rax,17+A.ra+sw,4,8,robe); px(g,25+A.rax,17+A.ra+sw,1,8,lite);
-  px(g,25+A.rax,23+A.ra+sw,5,4,"#c9c2ff"); px(g,25+A.rax,23+A.ra+sw,5,1,"#fff");
-  px(g,25+A.rax,25+A.ra+sw,1,3,"#c9c2ff"); px(g,27+A.rax,25+A.ra+sw,1,3,"#c9c2ff"); px(g,29+A.rax,25+A.ra+sw,1,3,"#c9c2ff");
-  // face: pale violet beauty, glowing violet eyes + catchlights + blush + dark lips
-  px(g,10+A.hx,7+hb,12,10,"#d8b8d8"); px(g,10+A.hx,7+hb,12,1,"#fff"); px(g,10+A.hx,15+hb,12,2,"#b898b8");
-  px(g,10+A.hx,7+hb,1,10,"#a888a8"); px(g,21+A.hx,7+hb,1,10,"#a888a8");
-  px(g,11+A.hx,11+hb,2,1,"#e8a0b8"); px(g,19+A.hx,11+hb,2,1,"#e8a0b8");
-  px(g,12+A.hx,9+hb,3,1,"#2a1040"); px(g,17+A.hx,9+hb,3,1,"#2a1040");
-  px(g,12+A.hx,10+hb,3,3,eye); px(g,17+A.hx,10+hb,3,3,eye);
-  px(g,13+A.hx,11+hb,1,2,"#111"); px(g,18+A.hx,11+hb,1,2,"#111");
-  px(g,12+A.hx,10+hb,1,1,"#fff"); px(g,17+A.hx,10+hb,1,1,"#fff");
-  px(g,14+A.hx,14+hb,4,2,"#7a1a3a"); px(g,15+A.hx,14+hb,2,1,"#ff6a8a");
-  // HORNED HEADDRESS + brow jewel + veil + glints
-  g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(11+A.hx,8+hb); g.lineTo(6+A.hx,0+hb); g.lineTo(11+A.hx,7+hb); g.fill();
-  g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(21+A.hx,8+hb); g.lineTo(26+A.hx,0+hb); g.lineTo(21+A.hx,7+hb); g.fill();
-  g.fillStyle="#fff"; g.fillRect(6+A.hx,0+hb,1,1); g.fillRect(26+A.hx,0+hb,1,1);
-  px(g,6+A.hx,0+hb,2,2,"#8a7bff"); px(g,24+A.hx,0+hb,2,2,"#8a7bff");
-  px(g,13+A.hx,2+hb,6,4,"#8a7bff"); px(g,14+A.hx,3+hb,4,2,eyeL); px(g,15+A.hx,3+hb,1,1,"#fff");
-  px(g,13+A.hx,2+hb,6,1,"#fff");
-  px(g,8+A.hx,6+hb,2,4,"#2a1a3a"); px(g,22+A.hx,6+hb,2,4,"#2a1a3a");
-};
-
-/* ============ 12. FLESH SCULPTOR v7 — opening ============ */
-D.flesh_sculptor = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const skin="#a05a6a", dk=shade(skin,-38), deep="#3c1a22", lite="#d08a9a";
-  const gold="#d9a91e", goldL="#ffe37a";
-  auraShadow(g,hb,"rgba(255,90,122,0.24)","rgba(255,90,122,0.12)");
-  spark(g,[3,20,"#ff8aaa"],[28,16,"#fff"],[26,33,"#ffb0c0"]);
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#140a0e"); px(g,16+A.rx,34+A.rd,6,2,"#140a0e");
-  px(g,10+A.lx,34+A.ld,6,1,"#5a3a3a");
-  // torso + stained apron + thread lines + blood + gold
-  px(g,7,17,18,15,skin); px(g,7,17,18,2,lite); px(g,7,30,18,2,dk);
-  px(g,7,17,2,15,deep); px(g,23,17,2,15,deep);
-  px(g,10,19,12,10,"#5a3a34"); px(g,10,19,12,1,"#e8d9b8"); px(g,10,27,12,2,"#3a2428");
-  for(let y=20;y<27;y+=2) px(g,15,y,1,3,"rgba(0,0,0,0.25)");
-  px(g,12,20,2,7,"#c92a4a"); px(g,15,20,2,7,gold); px(g,18,20,2,7,"#c92a4a");
-  px(g,12,20,2,1,"#ff8aaa"); px(g,15,20,2,1,"#fff2b0");
-  px(g,12,26,2,1,"#7a0a1a"); px(g,18,26,2,1,"#7a0a1a");
-  px(g,10,28,12,1,goldD1()); function goldD1(){ return "#8a6410"; }
-  // LEFT arm + HOOK HAND (steel hook, blood groove)
-  px(g,4+A.lax,19+A.la,3,7,skin); px(g,4+A.lax,19+A.la,1,7,lite);
-  px(g,3+A.lax,24+A.la,4,4,"#c9ccd4"); px(g,3+A.lax,24+A.la,4,1,"#fff");
-  px(g,4+A.lax,27+A.la,1,3,"#c9ccd4"); px(g,5+A.lax,27+A.la,1,2,"#c92a4a");
-  px(g,4+A.lax,24+A.la,1,4,"#fff");
-  // RIGHT arm + NEEDLE STAFF (raises on stitch, glowing eye)
-  const up=P.atk?-5:0;
-  px(g,25+A.rax,19+A.ra+up,3,7,skin); px(g,25+A.rax,19+A.ra+up,1,7,lite);
-  px(g,25+A.rax,11+A.ra+up,2,16,"#8a6a4a"); px(g,25+A.rax,11+A.ra+up,1,16,"#d9b98a");
-  px(g,24+A.rax,6+A.ra+up,4,6,"#c9ccd4"); px(g,24+A.rax,6+A.ra+up,4,1,"#fff");
-  px(g,25+A.rax,8+A.ra+up,2,3,"#ff5a7a"); px(g,25+A.rax,8+A.ra+up,1,1,"#fff");
-  px(g,24+A.rax,11+A.ra+up,4,1,gold);
-  // face + GOGGLES band + stitched mouth + blush + detailed lenses
-  px(g,10+A.hx,7+hb,12,10,skin); px(g,10+A.hx,7+hb,12,1,lite); px(g,10+A.hx,15+hb,12,2,dk);
-  px(g,10+A.hx,7+hb,1,10,deep); px(g,21+A.hx,7+hb,1,10,deep);
-  px(g,11+A.hx,13+hb,2,1,"#e8a0a0"); px(g,19+A.hx,13+hb,2,1,"#e8a0a0");
-  px(g,10+A.hx,8+hb,12,4,deep); px(g,10+A.hx,8+hb,12,1,"#5a3a44");
-  px(g,12+A.hx,9+hb,3,3,"#7dffd4"); px(g,18+A.hx,9+hb,3,3,"#7dffd4");
-  px(g,12+A.hx,9+hb,3,1,"#fff"); px(g,18+A.hx,9+hb,3,1,"#fff");
-  px(g,13+A.hx,10+hb,1,2,"#111"); px(g,19+A.hx,10+hb,1,2,"#111");
-  px(g,12+A.hx,9+hb,1,1,"#fff"); px(g,18+A.hx,9+hb,1,1,"#fff");
-  px(g,10+A.hx,10+hb,12,1,"#8a6a4a");
-  px(g,13+A.hx,14+hb,6,2,deep); px(g,14+A.hx,14+hb,1,2,"#fff"); px(g,17+A.hx,14+hb,1,2,"#fff"); px(g,15+A.hx,15+hb,2,1,"#ff8aaa");
-  px(g,10+A.hx,3+hb,3,4,"#8a6a4a"); px(g,10+A.hx,3+hb,1,4,"#d9b98a"); px(g,19+A.hx,3+hb,3,4,"#8a6a4a"); px(g,21+A.hx,3+hb,1,4,"#8a6a4a");
-};
-
-/* ============ 13. BLOOD EVANGEL v7 — red gospel ============ */
-D.blood_evangel = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#8a0e20", dk=shade(robe,-38), deep="#38060e", lite="#d03a4a";
-  const gold="#ffd93d", goldL="#fff2b0", goldD="#8a6410";
-  const skin="#e8c9b8", skinD="#a88898", skinL="#fff2e2";
-  auraShadow(g,hb,"rgba(255,42,74,0.28)","rgba(255,42,74,0.14)");
-  spark(g,[3,20,"#ff2a4a"],[28,16,"#fff"],[26,33,"#ff8aaa"]);
-  // droplet HALO + falling drops + glints
-  g.fillStyle="rgba(255,42,74,0.30)"; g.beginPath(); g.ellipse(16,4+hb,10,4,0,0,7); g.fill();
-  px(g,6,2+hb,2,4,"#ff2a4a"); px(g,6,2+hb,1,1,"#fff"); px(g,12,0+hb,2,4,"#ff2a4a"); px(g,19,0+hb,2,4,"#ff2a4a"); px(g,25,2+hb,2,4,"#ff2a4a"); px(g,25,2+hb,1,1,"#fff");
-  px(g,2,12+hb,1,3,"#ff2a4a"); px(g,29,14+hb,1,3,"#ff2a4a");
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#12020a"); px(g,16+A.rx,34+A.rd,6,2,"#12020a");
-  // cope + BOOK SIGIL (gold book, red seal, pages) + folds
-  px(g,7,17,18,15,robe); px(g,7,17,18,2,lite); px(g,7,30,18,2,deep);
-  px(g,7,17,2,15,deep); px(g,23,17,2,15,deep);
-  for(let y=19;y<29;y+=2) px(g,9,y,1,3,"rgba(0,0,0,0.25)");
-  px(g,11,19,10,9,"#5a040c"); px(g,12,20,8,7,gold); px(g,12,20,8,1,goldL);
-  px(g,13,21,6,5,"#ff2a4a"); px(g,14,22,4,2,robe); px(g,15,22,2,1,"#fff"); px(g,13,21,1,4,"#fff");
-  px(g,13,26,6,1,"#7a0a1a");
-  px(g,7,29,18,2,gold); px(g,7,29,18,1,goldL);
-  // LEFT arm + CHALICE (gold, red wine, glint)
-  px(g,4+A.lax,19+A.la,3,7,robe); px(g,4+A.lax,19+A.la,1,7,lite);
-  px(g,3+A.lax,24+A.la,5,6,gold); px(g,3+A.lax,24+A.la,5,1,goldL);
-  px(g,4+A.lax,25+A.la,3,4,"#ff2a4a"); px(g,4+A.lax,25+A.la,1,1,"#fff");
-  px(g,4+A.lax,29+A.la,3,1,goldD);
-  // RIGHT arm + RAISED TOME (lifts on sermon, glowing verse)
-  const up=P.atk?-5:0;
-  px(g,25+A.rax,20+A.ra+up,3,7,robe); px(g,25+A.rax,20+A.ra+up,1,7,lite);
-  px(g,23+A.rax,15+A.ra+up,6,8,"#e8d9b8"); px(g,23+A.rax,15+A.ra+up,6,1,"#fff"); px(g,23+A.rax,21+A.ra+up,6,2,"#5a040c");
-  px(g,24+A.rax,17+A.ra+up,4,4,robe); px(g,25+A.rax,18+A.ra+up,2,2,"#ff2a4a"); px(g,25+A.rax,18+A.ra+up,1,1,"#fff");
-  // face: pale, dark eyes with red glint + catchlights + blush + blood lips
-  px(g,10+A.hx,7+hb,12,10,skin); px(g,10+A.hx,7+hb,12,1,skinL); px(g,10+A.hx,15+hb,12,2,skinD);
-  px(g,10+A.hx,7+hb,1,10,skinD); px(g,21+A.hx,7+hb,1,10,skinD);
-  px(g,11+A.hx,12+hb,2,1,"#e8a0a0"); px(g,19+A.hx,12+hb,2,1,"#e8a0a0");
-  px(g,12+A.hx,10+hb,3,1,"#3a0a12"); px(g,17+A.hx,10+hb,3,1,"#3a0a12");
-  px(g,12+A.hx,11+hb,3,3,"#1a0a0e"); px(g,17+A.hx,11+hb,3,3,"#1a0a0e");
-  px(g,13+A.hx,12+hb,1,1,"#ff2a4a"); px(g,18+A.hx,12+hb,1,1,"#ff2a4a");
-  px(g,12+A.hx,11+hb,1,1,"#fff"); px(g,17+A.hx,11+hb,1,1,"#fff");
-  px(g,13+A.hx,14+hb,6,2,"#5a040c"); px(g,14+A.hx,14+hb,4,1,"#ff2a4a"); px(g,15+A.hx,14+hb,2,1,"#fff");
-  px(g,9+A.hx,3+hb,14,4,"#5a040c"); px(g,9+A.hx,3+hb,14,1,"#7a1020"); px(g,9+A.hx,6+hb,14,1,gold);
-  px(g,13+A.hx,4+hb,2,2,gold); px(g,14+A.hx,4+hb,1,1,"#fff");
-};
-
-/* ============ 14. MIRROR ABBOT v7 — every you ============ */
-D.mirror_abbot = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#4a4a6a", dk=shade(robe,-36), deep="#1e1e2e", lite="#9aa0c8";
-  const gold="#d9a91e", goldL="#ffe37a", goldD="#8a6410";
-  auraShadow(g,hb,"rgba(200,210,255,0.28)","rgba(200,210,255,0.14)");
-  spark(g,[3,20,"#d0d8ff"],[28,16,"#fff"],[26,33,"#d0d8ff"]);
-  // halo glow + 3 shards + glints
-  g.fillStyle="rgba(200,210,255,0.30)"; g.beginPath(); g.ellipse(16,4+hb,11,5,0,0,7); g.fill();
-  px(g,7+A.hx,1+hb,3,5,"#d0d8ff"); px(g,7+A.hx,1+hb,1,5,"#fff");
-  px(g,14+A.hx,0+hb,4,6,"#fff"); px(g,14+A.hx,0+hb,1,6,"#d0d8ff"); px(g,15+A.hx,1+hb,2,2,"#8a9ab8"); px(g,15+A.hx,1+hb,1,1,"#fff");
-  px(g,22+A.hx,1+hb,3,5,"#d0d8ff"); px(g,24+A.hx,1+hb,1,5,"#fff");
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#101018"); px(g,16+A.rx,34+A.rd,6,2,"#101018");
-  // robe + MIRROR BREASTPLATE with reflected eyes + gold hem + folds
-  px(g,7,17,18,15,robe); px(g,7,17,18,2,lite); px(g,7,30,18,2,dk);
-  px(g,7,17,2,15,deep); px(g,23,17,2,15,deep);
-  for(let y=19;y<29;y+=2) px(g,9,y,1,3,"rgba(0,0,0,0.22)");
-  px(g,10,19,12,10,"#d0d8ff"); px(g,10,19,12,1,"#fff"); px(g,10,27,12,2,"#8a9ab8");
-  px(g,11,20,10,8,"#8a9ab8"); px(g,12,21,8,6,"#e8ecff"); px(g,13,22,2,2,"#fff");
-  px(g,12,22,3,3,"#1a1622"); px(g,18,22,2,2,"#1a1622"); px(g,12,22,1,1,"#fff"); px(g,18,22,1,1,"#fff");
-  px(g,13,23,1,1,"#8a7bff"); px(g,18,23,1,1,"#8a7bff");
-  px(g,7,29,18,2,gold); px(g,7,29,18,1,goldL);
-  // TWIN SHARD BLADES (rise on atk) + hilts + glints
-  const sw=P.atk?-5:0;
-  px(g,3+A.lax,17+A.la+sw,3,11,"#8a86a8"); px(g,3+A.lax,17+A.la+sw,1,11,"#fff");
-  px(g,2+A.lax,26+A.la+sw,5,4,"#d0d8ff"); px(g,2+A.lax,26+A.la+sw,5,1,"#fff"); px(g,3+A.lax,27+A.la+sw,1,1,"#8a9ab8");
-  px(g,26+A.rax,17+A.ra+sw,3,11,"#8a86a8"); px(g,28+A.rax,17+A.ra+sw,1,11,"#fff");
-  px(g,25+A.rax,26+A.ra+sw,5,4,"#d0d8ff"); px(g,25+A.rax,26+A.ra+sw,5,1,"#fff"); px(g,27+A.rax,27+A.ra+sw,1,1,"#8a9ab8");
-  // mirrored mask face + dark eyes + red mouth + blush
-  px(g,10+A.hx,7+hb,12,10,"#d0d8ff"); px(g,10+A.hx,7+hb,12,1,"#fff"); px(g,10+A.hx,15+hb,12,2,"#8a9ab8");
-  px(g,10+A.hx,7+hb,1,10,deep); px(g,21+A.hx,7+hb,1,10,deep);
-  px(g,11+A.hx,12+hb,2,1,"#b0a0c0"); px(g,19+A.hx,12+hb,2,1,"#b0a0c0");
-  px(g,13+A.hx,10+hb,2,1,"#1a1622"); px(g,17+A.hx,10+hb,2,1,"#1a1622");
-  px(g,13+A.hx,11+hb,2,3,"#1a1622"); px(g,18+A.hx,11+hb,2,3,"#1a1622");
-  px(g,13+A.hx,11+hb,1,1,"#fff"); px(g,18+A.hx,11+hb,1,1,"#fff");
-  px(g,14+A.hx,14+hb,4,2,"#7a0a20"); px(g,15+A.hx,14+hb,2,1,"#fff"); px(g,15+A.hx,15+hb,2,1,"#ff8a8a");
-  px(g,10+A.hx,9+hb,12,1,"rgba(255,255,255,0.5)");
-};
-
-/* ============ 15. BILE CARDINAL v7 — hurl ============ */
-D.bile_cardinal = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const robe="#4a5a12", dk=shade(robe,-36), deep="#1e2406", lite="#8aa02a";
-  const gold="#d9a91e", goldL="#ffe37a";
-  const bile="#7dff9b", bileL="#c9e86a";
-  auraShadow(g,hb,"rgba(125,255,155,0.24)","rgba(125,255,155,0.12)");
-  spark(g,[3,20,bile],[28,16,"#fff"],[26,33,bileL]);
-  // GALERO HAT: wide brim, low dome, cord + tassels + jewels
-  px(g,3+A.hx,3+hb,26,4,"#3a4a0a"); px(g,3+A.hx,3+hb,26,1,"#5a6a1a"); px(g,3+A.hx,6+hb,26,1,deep);
-  px(g,9+A.hx,0+hb,14,4,"#3a4a0a"); px(g,9+A.hx,0+hb,14,1,"#7a8a3a");
-  px(g,10+A.hx,3+hb,12,1,gold);
-  px(g,3+A.hx,6+hb,2,4,bile); px(g,3+A.hx,6+hb,1,1,"#fff"); px(g,27+A.hx,6+hb,2,4,bile); px(g,28+A.hx,6+hb,1,1,"#fff");
-  px(g,5+A.hx,7+hb,2,1,gold); px(g,25+A.hx,7+hb,2,1,gold);
-  px(g,5+A.hx,10+hb,1,2,gold); px(g,26+A.hx,10+hb,1,2,gold);
-  px(g,11+A.lx,30+A.ld,4,5,deep); px(g,17+A.rx,30+A.rd,4,5,deep);
-  px(g,10+A.lx,34+A.ld,6,2,"#0c0e02"); px(g,16+A.rx,34+A.rd,6,2,"#0c0e02");
-  // cassock + bile icon + gold hem + folds + stains
-  px(g,7,17,18,15,robe); px(g,7,17,18,2,lite); px(g,7,30,18,2,deep);
-  px(g,7,17,2,15,deep); px(g,23,17,2,15,deep);
-  for(let y=19;y<29;y+=2) px(g,15,y,1,2,"rgba(0,0,0,0.28)");
-  px(g,12,19,8,9,"#2a3606"); px(g,13,20,6,7,bile); px(g,14,21,4,5,bileL); px(g,15,22,2,2,"#fff");
-  px(g,13,20,1,6,"#fff"); px(g,18,20,1,6,"#4a5a1a");
-  px(g,14,26,4,1,"#3a4a0a");
-  px(g,7,29,18,2,gold); px(g,7,29,18,1,goldL);
-  // left arm + blessing hand + ring
-  px(g,4+A.lax,19+A.la,3,7,robe); px(g,4+A.lax,19+A.la,1,7,lite);
-  px(g,4+A.lax,26+A.la,3,2,robe); px(g,4+A.lax,28+A.la,3,2,"#c9b088");
-  px(g,5+A.lax,28+A.la,1,1,goldL);
-  // right arm + VIAL STAFF (raises on bless, drips on atk)
-  const up=P.atk?-4:0;
-  px(g,25+A.rax,18+A.ra+up,3,7,robe); px(g,25+A.rax,18+A.ra+up,1,7,lite);
-  px(g,25+A.rax,12+A.ra+up,2,12,"#5a4a3a"); px(g,25+A.rax,12+A.ra+up,1,12,"#c9b896");
-  px(g,23+A.rax,6+A.ra+up,6,8,bileL); px(g,23+A.rax,6+A.ra+up,6,1,"#fff");
-  px(g,24+A.rax,7+A.ra+up,4,6,bile); px(g,25+A.rax,8+A.ra+up,2,4,"#fff");
-  px(g,23+A.rax,12+A.ra+up,6,2,"#3a4a0a"); px(g,23+A.rax,6+A.ra+up,6,1,gold);
-  if(P.atk){ px(g,24+A.rax,14+A.ra,1,4,bile); px(g,24+A.rax,18+A.ra,2,2,bile); px(g,24+A.rax,18+A.ra,1,1,"#fff"); }
-  // face: sallow mask, dark bile eyes + catchlights + blush + thin mouth
-  px(g,10+A.hx,9+hb,12,9,"#c9b088"); px(g,10+A.hx,9+hb,12,1,"#e8d0a0"); px(g,10+A.hx,16+hb,12,2,"#a08868");
-  px(g,10+A.hx,9+hb,1,9,"#8a7058"); px(g,21+A.hx,9+hb,1,9,"#8a7058");
-  px(g,11+A.hx,12+hb,2,1,"#c9a080"); px(g,19+A.hx,12+hb,2,1,"#c9a080");
-  px(g,12+A.hx,10+hb,3,1,"#2a2a0a"); px(g,17+A.hx,10+hb,3,1,"#2a2a0a");
-  px(g,12+A.hx,11+hb,3,3,"#1a2a0a"); px(g,17+A.hx,11+hb,3,3,"#1a2a0a");
-  px(g,13+A.hx,12+hb,1,1,bile); px(g,18+A.hx,12+hb,1,1,bile);
-  px(g,12+A.hx,11+hb,1,1,"#fff"); px(g,17+A.hx,11+hb,1,1,"#fff");
-  px(g,13+A.hx,15+hb,6,1,robe);
-  if(P.atk){ px(g,14+A.hx,15+hb,4,2,"#2a3606"); px(g,15+A.hx,15+hb,2,1,bile); }
-};
 
 /* ============ 16. INFERNAL OVERLORD v7 — inferno crown ============ */
 D.infernal_overlord = (g,tint,ph)=>{
@@ -928,67 +494,6 @@ D.medusa_queen = (g,tint,ph)=>{
   }
 };
 
-/* ============ 19. NINE-TAILED KITSUNE v7 — foxfire empress ============ */
-D.kitsune_ninetails = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const fur="#e08a2a", dk=shade(fur,-40), deep=shade(fur,-70), lite=shade(fur,32), pale=shade(fur,58);
-  const cream="#fff2e0", gold="#ffd93d", goldL="#fff2b0", goldD="#8a6410";
-  const skin="#f2c9a0", skinD="#c98a5a", skinL="#fff2e0";
-  auraShadow(g,hb,"rgba(255,170,80,0.28)","rgba(255,170,80,0.14)");
-  spark(g,[3,16,"#ff9d2e"],[28,12,"#fff"],[26,33,"#ff9d2e"]);
-  const sw=Sg(P,0,1);
-  // NINE TAILS FAN: layered orange + cream tips + gold bands + glints (sway)
-  for(let i=-4;i<=4;i++){
-    const tx=6+i*2+sw+(i>0?1:0), ty=22-Math.abs(i);
-    const tw2=3, th=9-Math.abs(i);
-    px(g,tx,ty,tw2,th,i%2?fur:cream); px(g,tx,ty,tw2,1,lite);
-    px(g,tx,ty+th-2,tw2,2,cream); px(g,tx,ty+th-2,tw2,1,"#fff");
-    px(g,tx,ty+2,tw2,1,dk);
-    if(i%2===0){ px(g,tx,ty+4,tw2,1,gold); px(g,tx,ty+4,1,1,goldL); }
-  }
-  px(g,7,28,2,2,gold); px(g,23,28,2,2,"#c93b3b");
-  // hind paws + fore paws (foxfire glow)
-  px(g,10+A.lx,30+A.ld,4,4,fur); px(g,18+A.rx,30+A.rd,4,4,fur);
-  px(g,10+A.lx,33+A.ld,4,2,deep); px(g,18+A.rx,33+A.rd,4,2,deep);
-  px(g,10+A.lx,33+A.ld,1,1,cream);
-  // body: sleek + flame dapples + belly + back stripe + fur rows
-  px(g,9,22,14,9,fur); px(g,9,22,14,2,lite); px(g,9,29,14,2,dk);
-  px(g,9,22,2,9,deep); px(g,21,22,2,9,deep);
-  px(g,11,24,4,3,"#ff7a2a"); px(g,11,24,1,1,"#fff"); px(g,16,26,4,3,gold); px(g,17,26,1,1,"#fff");
-  for(let x=10;x<21;x+=3){ px(g,x,25,1,2,dk); }
-  px(g,12,29,8,1,cream); px(g,12,29,8,1,"#fff");
-  // foxfire orbs (3, float + glow, flare on atk)
-  g.fillStyle="rgba(255,157,46,0.32)"; g.beginPath(); g.arc(4,10,4,0,7); g.fill(); g.beginPath(); g.arc(28,10,4,0,7); g.fill();
-  px(g,3,9,3,3,"#ff9d2e"); px(g,3,9,3,1,"#fff"); px(g,4,10,1,1,"#fff");
-  px(g,25,9,3,3,"#7fd4ff"); px(g,25,9,3,1,"#fff");
-  if(P.atk){ px(g,14,6,4,4,"#ff9d2e"); px(g,14,6,4,1,"#fff"); }
-  // arms: sleeves + gold bangles + hands (cast on atk)
-  px(g,6+A.lax,20+A.la,3,7,fur); px(g,6+A.lax,20+A.la,1,7,lite);
-  px(g,6+A.lax,25+A.la,3,2,gold); px(g,6+A.lax,25+A.la,3,1,goldL);
-  px(g,23+A.rax,20+A.ra-(P.atk?3:0),3,7,fur);
-  px(g,23+A.rax,25+A.ra-(P.atk?3:0),3,2,gold);
-  // head: fox muzzle + cream cheeks + gold diadem + ears
-  g.fillStyle=fur; g.beginPath(); g.moveTo(11+A.hx,9+hb); g.lineTo(7+A.hx,2+hb); g.lineTo(12+A.hx,8+hb); g.fill();
-  g.fillStyle=fur; g.beginPath(); g.moveTo(21+A.hx,9+hb); g.lineTo(25+A.hx,2+hb); g.lineTo(20+A.hx,8+hb); g.fill();
-  g.fillStyle=cream; g.beginPath(); g.moveTo(10+A.hx,8+hb); g.lineTo(8+A.hx,3+hb); g.lineTo(11+A.hx,7+hb); g.fill();
-  px(g,10+A.hx,7+hb,12,10,fur); px(g,10+A.hx,7+hb,12,2,lite); px(g,10+A.hx,15+hb,12,2,dk);
-  px(g,10+A.hx,7+hb,2,10,deep); px(g,20+A.hx,7+hb,2,10,deep);
-  px(g,12+A.hx,13+hb,8,4,cream); px(g,12+A.hx,13+hb,8,1,"#fff");
-  px(g,15+A.hx,14+hb,2,2,"#111"); px(g,15+A.hx,14+hb,1,1,"#555");
-  px(g,13+A.hx,12+hb,2,1,"#ffb0a0"); px(g,19+A.hx,12+hb,2,1,"#ffb0a0");
-  // eyes: amber + slit + catchlight + lash + brow (goddess layout, fox palette)
-  px(g,12+A.hx,10+hb,3,1,"#3a2010"); px(g,17+A.hx,10+hb,3,1,"#3a2010");
-  px(g,12+A.hx,11+hb,3,3,"#ffe14d"); px(g,17+A.hx,11+hb,3,3,"#ffe14d");
-  px(g,12+A.hx,11+hb,3,1,"#fff2b0"); px(g,17+A.hx,11+hb,3,1,"#fff2b0");
-  px(g,13+A.hx,12+hb,1,2,"#111"); px(g,18+A.hx,12+hb,1,2,"#111");
-  px(g,12+A.hx,11+hb,1,1,"#fff"); px(g,17+A.hx,11+hb,1,1,"#fff");
-  px(g,14+A.hx,15+hb,4,1,"#7a2a1a");
-  if(P.atk){ px(g,13+A.hx,15+hb,6,2,"#5a0a0a"); px(g,14+A.hx,15+hb,1,2,"#fff"); px(g,17+A.hx,15+hb,1,2,"#fff"); }
-  // gold brow diadem + red jewel + ear tips + glints
-  px(g,11+A.hx,6+hb,10,2,gold); px(g,11+A.hx,6+hb,10,1,goldL);
-  px(g,15+A.hx,5+hb,2,3,"#c93b3b"); px(g,15+A.hx,5+hb,1,1,"#fff");
-  px(g,7+A.hx,2+hb,2,2,deep); px(g,23+A.hx,2+hb,2,2,deep); px(g,7+A.hx,2+hb,1,1,"#fff");
-};
 
 /* ============ 20. PETER THE FALLEN v13 — TERRIFYING FALLEN GOD (final boss) ============ */
 D.peter_the_fallen = (g,tint,ph)=>{
@@ -1104,8 +609,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     const ck="HPAR|"+kind+"|"+(tint||"#fff")+"|"+gen+bk;
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
-    const c=document.createElement("canvas"); c.width=32; c.height=40; const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;
-    g2.clearRect(0,0,32,40);
+    const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;try{g2.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g2.clearRect(0,0,32,40);
     try{ D[kind](g2,tint||"#fff",P); }catch(e){}
     let out=c; try{ out=window.Sprites.genderFX(c,gen); }catch(e){}
     try{ cache.set(ck,out); if(cache.size>800) cache.delete(cache.keys().next().value); }catch(e){}

@@ -31,7 +31,6 @@ window.Trade = (() => {
     shuriken_iron: 4, shuriken_steel: 8, shuriken_silver: 14, shuriken_mythril: 24, shuriken_dragonbone: 60,
     iron_ore: 8, silver_ore: 22, mythril_ore: 60,
     dragon_bone: 400, dragon_horn: 350, wolf_hide: 12,
-    dawnstone_shard: 800,
     frostwood_log: 25, emberwood_log: 25, yggdrasil_branch: 120,
     ruby_gem: 90, sapphire_gem: 90, emerald_gem: 90,
     rime_crystal: 70, ember_core: 80, storm_feather: 45, tide_pearl: 45, holy_bead: 60, unicorn_hair: 150,
@@ -50,12 +49,12 @@ window.Trade = (() => {
     tome_ember_weapon: 1200, tome_blessed_weapon: 2500,
     tome_tidal_wave: 15000, tome_energy_beam: 15000, tome_meteorfall: 15000, tome_whiteout: 15000,
     old_bow: 120, frostwood_bow: 2900, yggdrasil_bow: 13500,
-    wayfarer_garb: 950, shadowweave_garb: 4200,
+    wayfarer_garb: 950, shadowweave_garb: 4200, ranger_garb: 1900, dawnweave_garb: 47000,
     steel_plate: 2400, mythril_plate: 6800, dragonbone_plate: 18500,
     archmage_robe: 3900, holy_vestments: 8800,
     wooden_buckler: 110, iron_shield: 600, steel_shield: 2300,
     silver_shield: 4600, mythril_shield: 9500, dragonbone_shield: 22000,
-    obsidian_ring: 4800, coral_ring: 4800, rime_ring: 4800, piezo_ring: 4800, holy_ring: 5200, strength_ring: 5000,
+    obsidian_ring: 4800, coral_ring: 4800, rime_ring: 4800, piezo_ring: 4800, holy_ring: 5200, strength_ring: 5000, fistwraps_ring: 6500,
     smite_blade: 12500, frostfang_bow: 13000, cinderbrand: 9800,
     crimson_rage: 320, ironmind_draught: 320, swiftshade: 300,
     clay: 3, brick: 6, quartz_crystal: 90, plank_bundle: 12, glass_pane: 14,
@@ -91,18 +90,31 @@ window.Trade = (() => {
     };
   }
 
-  // Shop stock mirrors loot tiers 0-4 (a new tier about every 20 levels).
-  // Tier 5 (dragon) is NEVER sold — boss loot only.
+  // Shops sell only tiers 0-1 (rusty/iron) — steel-band gear and up is
+  // loot/forge-only, on every equipment track (melee, bows, robes, kasaya,
+  // habitus, foci, shields, ammo). Higher bands are NEVER shelved.
   const TIER_EQ = [
     ["rusted_sword", "rusted_dagger", "rusted_whip", "rusted_axe", "rusted_hammer", "rusted_spear", "wooden_sword", "cloth_robe", "leather_armor", "patched_kasaya", "novice_habit", "old_bow", "oak_bow", "apprentice_staff", "wand_quartz", "staff_quartz"],
     ["iron_sword", "iron_dagger", "iron_whip", "iron_axe", "iron_hammer", "iron_spear", "leather_armor", "wayfarer_garb", "ironthread_kasaya", "canon_habit", "yew_bow", "fire_staff", "wand_ruby", "staff_ruby", "mage_robe", "hunter_ring", "coral_ring", "rime_ring"],
-    ["steel_sword", "steel_dagger", "steel_whip", "steel_axe", "steel_hammer", "silver_sword", "silver_dagger", "silver_whip", "steel_plate", "iron_armor", "ironthread_kasaya", "canon_habit", "archmage_robe", "wardens_bow", "wand_sapphire", "staff_sapphire", "wand_emerald", "staff_emerald", "obsidian_ring", "piezo_ring", "scholar_amulet", "lucky_charm", "cinderbrand"],
+    ["steel_sword", "steel_dagger", "steel_whip", "steel_axe", "steel_hammer", "silver_sword", "silver_dagger", "silver_whip", "steel_plate", "iron_armor", "ranger_garb", "ironthread_kasaya", "canon_habit", "archmage_robe", "wardens_bow", "wand_sapphire", "staff_sapphire", "wand_emerald", "staff_emerald", "obsidian_ring", "piezo_ring", "scholar_amulet", "lucky_charm", "cinderbrand"],
     ["mythril_sword", "mythril_dagger", "mythril_whip", "mythril_axe", "mythril_hammer", "mythril_spear", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring", "frostfang_bow"],
-    ["yggdrasil_bow", "strength_ring", "mythril_sword", "mythril_axe", "mythril_spear", "mythril_whip", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring"],
+    ["yggdrasil_bow", "strength_ring", "fistwraps_ring", "mythril_sword", "mythril_axe", "mythril_spear", "mythril_whip", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring"],
     ["dragonbone_sword", "dragonbone_dagger", "dragonbone_axe", "dragonbone_hammer", "dragonbone_spear", "dragonbone_plate", "dragonhide_kasaya", "seraph_habit", "wyrmshroud_robe", "wand_dragonhorn", "staff_dragonhorn", "smite_blade", "dawnbreaker", "wyrmfang", "stormcall", "oathbow"],
   ];
   const TOMES = ["tome_fireball", "tome_heal", "tome_whirlwind", "tome_frostbite", "tome_tornado", "tome_shieldwall", "tome_revive", "tome_lightning", "tome_venom", "tome_immolate", "tome_glacier", "tome_thunder_hex", "tome_dazzle", "tome_smite", "tome_tideburst", "tome_water_jet", "tome_cleanse", "tome_panacea", "tome_angel_of_life", "tome_shadowstep", "tome_grapple", "tome_warcry", "tome_ember_weapon", "tome_blessed_weapon"];
-  function tierFor(lv) { return lv >= 80 ? 4 : lv >= 60 ? 3 : lv >= 40 ? 2 : lv >= 20 ? 1 : 0; }
+  function tierFor(lv) { return lv >= 20 ? 1 : 0; }
+  // Steel-band shelf ban (shops sell only to iron tier): finished
+  // steel-band goods on every track — melee, bows, robes, shields, foci,
+  // ammo. Raw mats, tomes and rusty/iron goods stay. Higher bands are
+  // covered by the gated + dimension shelf filters below.
+  const STEEL_SHELF_BAN = new Set([
+    "steel_sword", "steel_dagger", "steel_whip", "steel_axe", "steel_hammer", "steel_spear",
+    "silver_sword", "silver_dagger", "silver_whip", "silver_axe", "silver_hammer", "silver_spear",
+    "steel_plate", "iron_armor", "ranger_garb", "archmage_robe",
+    "steel_shield", "silver_shield", "wardens_bow",
+    "wand_sapphire", "staff_sapphire", "wand_emerald", "staff_emerald",
+    "arrow_steel", "arrow_silver", "shuriken_steel", "shuriken_silver",
+  ]);
   // Loot-only, never on shelves: legendaries, hybrids, and all trinkets (rings/charms).
   function isSellable(id) {
     try {
@@ -112,7 +124,8 @@ window.Trade = (() => {
       if (t.legendary) return false;
       if (window.Items.HYBRIDS && window.Items.HYBRIDS.includes(id)) return false;
       // Dimension-exclusive bands are never shelved anywhere: oblivion is
-      // hell-only, dawnstone drops only from heaven overworld bosses.
+      // hell- (and deep-surface-delve-) only, dawnstone drops only from
+      // heaven overworld bosses and floor-13+ surface delves.
       try {
         if (window.Items.isHellOnly && window.Items.isHellOnly(id)) return false;
         if (window.Items.isDawnstone && window.Items.isDawnstone(id)) return false;
@@ -157,6 +170,34 @@ window.Trade = (() => {
     try { if (window.Items && window.Items.isCataTome) return !!window.Items.isCataTome(id); } catch (e) { }
     return CATA_FALLBACK.includes(id);
   }
+  // Hell-tower shin mages keep signature cataclysm tomes on the shelf: three
+  // deterministic picks per mage (stable across loads), restocked slowly.
+  function towerMageTomes(npc) {
+    try {
+      const pool = (window.Items && window.Items.CATA_TOMES) ? window.Items.CATA_TOMES.slice() : CATA_FALLBACK.slice();
+      let h = 2166136261; const s = String((npc && npc.id) || "tower");
+      for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+      let a = h >>> 0;
+      const R = () => {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const out = [], cp = pool.slice();
+      while (out.length < 3 && cp.length) out.push(cp.splice((R() * cp.length) | 0, 1)[0]);
+      return out;
+    } catch (e) { return ["tome_tidal_wave", "tome_energy_beam", "tome_meteorfall"]; }
+  }
+  // Cataclysm lore never prices like hedge magic: floor every tower-mage tome
+  // at 15000g (the sealed-tome price), so tomes without a BASE entry can't
+  // slip out for pocket change.
+  function towerMagePrice(id, role) {
+    try {
+      const b = basePrice(id), m = markup(role, id);
+      return Math.max(15000, Math.max(1, Math.round(b * m)));
+    } catch (e) { return 15000; }
+  }
 
   // ---- generation (deterministic per npc id, stable even before persist) ----
   function genGold(npc) {
@@ -176,7 +217,7 @@ window.Trade = (() => {
     const R = rng(hashStr(npc.id + ":stock"));
     const lv = npc.lv || 1, role = npc.role || "villager";
     const tier = TIER_EQ[tierFor(lv)];
-    const stock = [];
+    let stock = [];
     const add = (id, n) => {
       if (!id || n <= 0) return;
       if (isCataSale(id)) return; // sealed lore is never stocked for sale
@@ -202,7 +243,7 @@ window.Trade = (() => {
           if (R() < 0.4) add("tome_heal", 1);
         }
         if (role === "knight" || role === "marshal") {
-          const gw = TIER_EQ[Math.min(4, tierFor(lv))].filter(id => { try { const t = window.Items.ITEMS[id]; return t && t.slot === "weapon" && isSellable(id); } catch (e) { return false; } });
+          const gw = TIER_EQ[Math.min(4, tierFor(lv))].filter(id => { try { const t = window.Items.ITEMS[id]; return t && (t.slot === "weapon" || t.slot === "focus") && isSellable(id); } catch (e) { return false; } });
           if (gw.length) add(pick(R, gw), 1);
         }
         break;
@@ -223,10 +264,8 @@ window.Trade = (() => {
         add(pick(R, melee.length ? melee : tier.filter(isSellable)), 1);
         add(pick(R, (plate.length && R() < 0.5) ? plate : (melee.length ? melee : ["iron_sword"])), 1);
         if (shields.length && R() < 0.6) add(pick(R, shields), 1);
-        if (lv >= 40 && R() < 0.25) add(pick(R, ["silver_sword", "silver_dagger"]), 1);
         // iron-tier basics from day one, whatever the smith's own level
         add(pick(R, IRON_MELEE.filter(id => !hasStock(stock, id))), 1);
-        if (!hasStock(stock, "iron_armor")) add("iron_armor", 1);
         if (!hasStock(stock, "iron_shield")) add("iron_shield", 1);
         add("iron_ore", 2 + ((R() * 4) | 0));
         if (lv >= 20 && R() < 0.6) add("silver_ore", 1 + ((R() * 2) | 0));
@@ -288,12 +327,7 @@ window.Trade = (() => {
         if (R() < 0.5) add("frostwood_log", 1 + ((R() * 2) | 0));
         if (R() < 0.4) add("emberwood_log", 1 + ((R() * 2) | 0));
         add("arrow_iron", 8 + ((R() * 8) | 0)); add("arrow_poison", 4 + ((R() * 4) | 0));
-        add("arrow_steel", 4 + ((R() * 4) | 0));
-        if (lv >= 20) add("arrow_silver", 4);
-        if (lv >= 40) add("arrow_mythril", 4);
-        if (lv >= 60) add("arrow_dragonbone", 4);
         add("shuriken_iron", 6 + ((R() * 6) | 0));
-        if (lv >= 20 && R() < 0.5) add("shuriken_steel", 6);
         if (R() < 0.3) add("smoke_bomb", 2);
         if (R() < 0.3) add("arrow_cinder", 4);
         if (R() < 0.3) add("arrow_frost", 4);
@@ -313,7 +347,7 @@ window.Trade = (() => {
       }
       case "guard": case "samurai": {
         add("potion", 1 + ((R() * 2) | 0));
-        const gw = TIER_EQ[Math.min(4, tierFor(lv))].filter(id => { try { const t = window.Items.ITEMS[id]; return t && t.slot === "weapon" && isSellable(id); } catch (e) { return false; } });
+        const gw = TIER_EQ[Math.min(4, tierFor(lv))].filter(id => { try { const t = window.Items.ITEMS[id]; return t && (t.slot === "weapon" || t.slot === "focus") && isSellable(id); } catch (e) { return false; } });
         if (lv >= 3) add(pick(R, gw.length ? gw : TIER_EQ[Math.min(4, tierFor(lv))]), 1);
         else add("wooden_sword", 1);
         break;
@@ -339,8 +373,6 @@ window.Trade = (() => {
         add("potion", 1 + ((R() * 2) | 0));
         if (R() < 0.4) add("arrow_poison", 4);
         add("shuriken_iron", 6 + ((R() * 6) | 0));
-        if (R() < 0.5) add("shuriken_steel", 6);
-        if (lv >= 40 && R() < 0.3) add("shuriken_silver", 6);
         if (R() < 0.4) add("smoke_bomb", 2);
         break;
       }
@@ -360,19 +392,24 @@ window.Trade = (() => {
         }
         break;
     }
-    // Surface floor-gates: mythril/emerald/frostwood-band and dragon-band
-    // goods are NEVER shelved anywhere — they surface only from deep
-    // surface-delve floors (4+ / 11+), not from any merchant.
+    // Surface floor-gates: mythril/emerald/frostwood-band,
+    // dragon-band, oblivion-band and dawnstone-band goods are NEVER
+    // shelved anywhere — they surface only from deep surface-delve
+    // floors (3+ / 6+ / 8+ / 13+), not from any merchant.
     try {
       const gated = window.Items && window.Items.SURF_GATED_ALL;
       if (gated && gated.length) stock = stock.filter(s => s && !gated.includes(s.id));
     } catch (e) { }
     // Dimension-exclusive bands are NEVER shelved anywhere either
-    // (hell-only oblivion, heaven-boss-only dawnstone).
+    // (oblivion + dawnstone: hell, heaven bosses and deep delves only).
     try {
       const I = window.Items;
       if (I && typeof I.isHellOnly === "function") stock = stock.filter(s => s && !I.isHellOnly(s.id) && !I.isDawnstone(s.id));
     } catch (e2) { }
+    // Steel-band finished goods are NEVER shelved either (iron tier max).
+    try {
+      if (stock.some(s => s && STEEL_SHELF_BAN.has(s.id))) stock = stock.filter(s => s && !STEEL_SHELF_BAN.has(s.id));
+    } catch (e3) { }
     return stock;
   }
   // Backfill old NPCs (saved before trade existed). Persists lazily via saveNpc callers.
@@ -382,7 +419,7 @@ window.Trade = (() => {
     if (!npc || npc.role === "mob") return npc;
     if (typeof npc.gold !== "number") npc.gold = genGold(npc);
     if (!Array.isArray(npc.stock)) npc.stock = genStock(npc);
-    else if (npc.stock.some(s => s && isCataSale(s.id))) {
+    else if (!npc.towerMage && npc.stock.some(s => s && isCataSale(s.id))) {
       npc.stock = npc.stock.filter(s => s && !isCataSale(s.id));
     }
     // strip floor-gated goods off old shelves too (deep-delve finds only)
@@ -400,6 +437,41 @@ window.Trade = (() => {
         npc.stock = npc.stock.filter(s => s && !I.isHellOnly(s.id) && !I.isDawnstone(s.id));
       }
     } catch (e2) { }
+    // strip steel-band goods off old shelves too (shops sell to iron now)
+    try {
+      if (Array.isArray(npc.stock) && npc.stock.some(s => s && STEEL_SHELF_BAN.has(s.id))) {
+        npc.stock = npc.stock.filter(s => s && !STEEL_SHELF_BAN.has(s.id));
+      }
+    } catch (e4) { }
+    // retired dawnstone shards (removed from the game): purge leftover
+    // stacks from old shelves and packs (players may have sold them on).
+    try {
+      if (Array.isArray(npc.stock) && npc.stock.some(s => s && s.id === "dawnstone_shard")) {
+        npc.stock = npc.stock.filter(s => s && s.id !== "dawnstone_shard");
+      }
+      if (Array.isArray(npc.inventory) && npc.inventory.some(s => s && s.id === "dawnstone_shard")) {
+        npc.inventory = npc.inventory.filter(s => s && s.id !== "dawnstone_shard");
+      }
+    } catch (e5) { }
+    // tower mages keep their signature cataclysm tomes shelved: top up any
+    // sold-out signature copy at most every 10 minutes (same cadence as the
+    // shelf-restocks the help scroll promises), priced as sealed lore.
+    try {
+      if (npc.towerMage) {
+        const now = Date.now();
+        if (!npc.cataRestockAt || now >= npc.cataRestockAt) {
+          let changed = false;
+          for (const id of towerMageTomes(npc)) {
+            if (!(npc.stock || []).some(s => s && s.id === id)) {
+              npc.stock.push({ id, n: 1, price: towerMagePrice(id, npc.role) });
+              changed = true;
+            }
+          }
+          npc.cataRestockAt = now + 10 * 60 * 1000;
+          if (changed) { try { window.World.saveNpc(npc); } catch (e3) { } }
+        }
+      }
+    } catch (e) { }
     return npc;
   }
 
@@ -992,8 +1064,8 @@ window.Trade = (() => {
   async function buy(player, npc, id, n, each) {
     ensure(npc);
     if (doppelTradeTrip(player, npc)) return { ok: false, msg: `🦷 ${npc.name} was teeth all along!` };
-    if (isCataSale(id)) return { ok: false, msg: `🔒 ${itemName(id)} is sealed deep-delve lore — never sold, only found (depth 5+ chests, deep boss hoards).` };
-    if (isGatedSale(id)) return { ok: false, msg: `🔒 ${itemName(id)} is a deep-delve find — never sold. Delve floor 4+ (mythril band) / 11+ (dragon band) or never.` };
+    if (isCataSale(id) && !npc.towerMage) return { ok: false, msg: `🔒 ${itemName(id)} is sealed deep-delve lore — never sold, only found (depth 5+ chests, deep boss hoards).` };
+    if (isGatedSale(id)) return { ok: false, msg: `🔒 ${itemName(id)} is a deep-delve find — never sold. Delve floor 3+ (mythril) / 6+ (dragon) / 8+ (oblivion) / 13+ (dawnstone) or never.` };
     n = toCount(n);
     each = Math.max(1, Math.round(Number(each) || 0) || 1);
     const line = (npc.stock || []).find(s => s.id === id);
@@ -1056,8 +1128,8 @@ window.Trade = (() => {
   async function proposeBuy(player, npc, id, n, offer) {
     ensure(npc);
     if (doppelTradeTrip(player, npc)) return { decision: "refuse", msg: `🦷 teeth!` };
-    if (isCataSale(id)) return { decision: "refuse", msg: `🔒 ${itemName(id)} is sealed deep-delve lore — never sold, only found (depth 5+ chests, deep boss hoards).` };
-    if (isGatedSale(id)) return { decision: "refuse", msg: `🔒 ${itemName(id)} is a deep-delve find — never sold. Delve floor 4+ (mythril band) / 11+ (dragon band) or never.` };
+    if (isCataSale(id) && !npc.towerMage) return { decision: "refuse", msg: `🔒 ${itemName(id)} is sealed deep-delve lore — never sold, only found (depth 5+ chests, deep boss hoards).` };
+    if (isGatedSale(id)) return { decision: "refuse", msg: `🔒 ${itemName(id)} is a deep-delve find — never sold. Delve floor 3+ (mythril) / 6+ (dragon) / 8+ (oblivion) / 13+ (dawnstone) or never.` };
     n = toCount(n); offer = Math.max(1, Math.round(Number(offer) || 0) || 1);
     setFocus(npc, "buy", id, n);
     const line = (npc.stock || []).find(s => s.id === id);
@@ -1134,7 +1206,7 @@ window.Trade = (() => {
  function declineDeal(npc) { if (npc) { npc.deal = null; try { window.World.saveNpc(npc); } catch (e) { } } }
 
   return {
-    basePrice, itemType, itemName, isCataSale, ensure, genGold, genStock, focusOf,
+    basePrice, itemType, itemName, isCataSale, towerMageTomes, towerMagePrice, ensure, genGold, genStock, focusOf,
     ask, bid, minAsk, maxPay, buy, sell, proposeBuy, proposeSell, acceptDeal, declineDeal,
     logLedger, decideConcession, decideMemoryTrade, applyAiIntent, executeTradeIntent, findMentionedItem, isTradeTalkText,
   };

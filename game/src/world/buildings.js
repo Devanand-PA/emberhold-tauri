@@ -172,13 +172,14 @@
     tide/sun/high + caravanserai/bazaar/lighthouse leave the castle painter and
     return to the house painter; the shrine becomes an ACTUAL shrine (torii
     approach, stone lanterns, offering hall with shimenawa + offering box,
-    honden behind — never a gabled house). Eight new seats: village motte
+    honden behind — never a gabled house). Ten new seats: village motte
     (timber palisade + round thatch towers), Norman town keep (flat square
     mass + merlons + pilasters), city citadel (twin slate spires + rose),
     tide canal-fort (teal domes + shell + columns), KYOTO tenshu (white 3-tier
     plaster, black timber, curved roofs, stone base, gold shachi), sun kasbah
     (merlons + dome + disc), gilt merchant citadel (domes + coins), harbor sea
-    fort (parapets + beacon + anchor). Flat-topped forts skip spires for
+    fort (parapets + beacon + anchor), steppe felt-dome keep (ordos mass +
+    horsehair banners), mesa terrace keep (stepped adobe + vigas). Flat-topped forts skip spires for
     merlon crowns; dome forts crown towers with teal/sand/gilt domes. No two
     hearth castles share a silhouette (see castleFormFor).
     DESTRUCTION MODEL (spec):
@@ -229,8 +230,8 @@ window.Buildings = (() => {
   // per-chunk persistent: furnHP (damaged, "gx,gy"->hp), furnGone (smashed,
   // "gx,gy"->1) for baked pieces, furnPlaced ([{kind,gx,gy}]) for player-made.
   const FURN_UNBREAKABLE = { nexus: true, breednexus: true };
-  const FURN_STONE = { altar: 1, hearth: 1, fireplace: 1, furnace: 1, anvil: 1, throne: 1, pool: 1, runecircle: 1, offering: 1, trough: 1 };
-  const FURN_FRAGILE = { candle: 1, lantern_f: 1, towel: 1, rug: 1, tatami: 1 };
+  const FURN_STONE = { altar: 1, hearth: 1, fireplace: 1, furnace: 1, anvil: 1, throne: 1, pool: 1, runecircle: 1, offering: 1, trough: 1, column: 1, statue: 1, fountain: 1, brazier: 1 };
+  const FURN_FRAGILE = { candle: 1, lantern_f: 1, towel: 1, rug: 1, tatami: 1, chandelier: 1, mirror: 1, banner: 1, planter: 1 };
   function furnMaxHP(kind) {
     if (FURN_UNBREAKABLE[kind]) return Infinity;
     if (FURN_STONE[kind]) return 250;
@@ -424,6 +425,14 @@ window.Buildings = (() => {
     flesh_pit: { wall: "HOUSEWALL", floor: "SAND", roof: "#8a3a4a", trim: "#3a141c", ridge: "#d06a7a", plaster: "#a05a5a", beam: "#4a2028", doorC: "#2a1216", name: "flesh" },
     marrow_ossuary: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#ddd4c0", trim: "#6a6252", ridge: "#fff8e8", plaster: "#9a9284", beam: "#4e483c", doorC: "#2e2a22", name: "marrow" },
     gloom_spire: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#3a2a6a", trim: "#160e28", ridge: "#a07aff", plaster: "#2e2450", beam: "#16102a", doorC: "#0a0616", name: "gloom" },
+    // ---- Castles of Sin (v39): each court wears its sin's colors.
+    sin_castle_pride: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#ffd76a", trim: "#6a4a08", ridge: "#fff2b0", plaster: "#4a3410", beam: "#2a1e06", doorC: "#120c02", name: "gilt" },
+    sin_castle_envy: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#1a7a2a", trim: "#062a0e", ridge: "#3ddc5f", plaster: "#143a1a", beam: "#081e0c", doorC: "#030f05", name: "covet" },
+    sin_castle_greed: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#e8b400", trim: "#5a4200", ridge: "#ffe27f", plaster: "#4a3808", beam: "#241c04", doorC: "#100c02", name: "miser" },
+    sin_castle_gluttony: { wall: "HOUSEWALL", floor: "SAND", roof: "#7a2a8a", trim: "#2a0e32", ridge: "#d06ae0", plaster: "#4a2052", beam: "#241026", doorC: "#120812", name: "feast" },
+    sin_castle_lust: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#c9184a", trim: "#4a0a1e", ridge: "#ff7aa2", plaster: "#521a2e", beam: "#2c0e18", doorC: "#16060c", name: "velvet" },
+    sin_castle_sloth: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#5a6a7a", trim: "#232c34", ridge: "#a8bcc8", plaster: "#3c464e", beam: "#20262c", doorC: "#101418", name: "drowse" },
+    sin_castle_wrath: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#7a0a0a", trim: "#2a0202", ridge: "#ff5a1a", plaster: "#3a0e0e", beam: "#1c0505", doorC: "#0c0202", name: "burn" },
     // v16 hell holds: alien obsidian/bone/flesh builds (dark stone + blood trim).
     demon_village: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#1a0a1a", trim: "#3a0a0a", ridge: "#ff3a00", plaster: "#2a1a1a", beam: "#1a0a0a", doorC: "#0a0505", name: "cinder" },
     demon_town: { wall: "STONEWALL", floor: "TOWNSTONE", roof: "#2a0a2a", trim: "#4a0a1a", ridge: "#ff5a1a", plaster: "#3a1a2a", beam: "#1a0a14", doorC: "#0a0508", name: "obsidian" },
@@ -468,9 +477,9 @@ window.Buildings = (() => {
     rune_chapel:  { name: "Rune Chapel",    w: 7, h: 7, furn: "rune" },
     mead_hall:    { name: "Mead Hall",      w: 10, h: 7, furn: "hall" },
     storehouse:   { name: "Storehouse",     w: 7, h: 5, furn: "store" },
-    great_hall:   { name: "Great Hall",     w: 11, h: 7, furn: "hall" },
+    great_hall:   { name: "Great Hall",     w: 20, h: 20, furn: "hall" },
     stable:       { name: "Stable",         w: 7, h: 5, furn: "stable" },
-    beast_lodge:  { name: "Beast Lodge",    w: 8, h: 6, furn: "beast_lodge" },
+    beast_lodge:  { name: "Hatchery",       w: 8, h: 6, furn: "beast_lodge" },
     // ---- desert souk ----
     adobe_house:  { name: "Adobe House",    w: 6, h: 5, furn: "home" },
     souk_stall:   { name: "Souk Stall",     w: 5, h: 4, furn: "souk" },
@@ -481,14 +490,16 @@ window.Buildings = (() => {
     horse_pen:    { name: "Horse Pen",      w: 7, h: 5, furn: "stable" },
     sky_shrine:   { name: "Sky Shrine",     w: 5, h: 5, furn: "shrine" },
     khan_hall:    { name: "Khan Hall",      w: 8, h: 6, furn: "hall" },
+    steppe_keep:  { name: "Steppe Keep",    w: 20, h: 20, furn: "keep" },
     // ---- mesa pueblo ----
     pueblo_house: { name: "Pueblo House",   w: 6, h: 5, furn: "home" },
     kiva:         { name: "Kiva",           w: 6, h: 6, furn: "rune" },
     turquoise_shop: { name: "Turquoise Shop", w: 6, h: 5, furn: "shop" },
     terrace_hall: { name: "Terrace Hall",   w: 7, h: 5, furn: "hall" },
-    // ---- frost hold ----
-    snow_cottage: { name: "Snow Cottage",   w: 6, h: 5, furn: "home" },
-    ice_hall:     { name: "Ice Hall",       w: 8, h: 6, furn: "hall" },
+    mesa_keep:    { name: "Mesa Keep",      w: 20, h: 20, furn: "keep" },
+   // ---- frost hold ----
+   snow_cottage: { name: "Snow Cottage",   w: 6, h: 5, furn: "home" },
+    ice_hall:     { name: "Ice Hall",       w: 20, h: 20, furn: "hall" },
     sauna:        { name: "Sauna",          w: 5, h: 4, furn: "bath" },
     runestone_hut: { name: "Runestone Hut", w: 6, h: 5, furn: "rune" },
     // ---- trade city ----
@@ -504,22 +515,22 @@ window.Buildings = (() => {
     fish_market:  { name: "Fish Market",    w: 7, h: 5, furn: "souk" },
     sail_loft:    { name: "Sail Loft",      w: 7, h: 5, furn: "store" },
     // ---- capital ----
-   palace:       { name: "Palace",         w: 11, h: 8, furn: "palace" },
-   castle_keep:  { name: "Castle Keep",    w: 12, h: 9, furn: "keep" },
-   grand_castle: { name: "Grand Castle",   w: 22, h: 16, furn: "keep" },
-    village_keep: { name: "Village Keep",   w: 6, h: 5, furn: "hall" },
-    town_keep:    { name: "Town Keep",      w: 8, h: 7, furn: "keep" },
-    city_citadel: { name: "City Citadel",   w: 10, h: 8, furn: "keep" },
-    tide_keep:    { name: "Tide Keep",      w: 9, h: 7, furn: "keep" },
-    sakura_castle: { name: "Sakura Castle", w: 10, h: 8, furn: "keep" },
-    sun_keep:     { name: "Sun Keep",       w: 8, h: 6, furn: "keep" },
-    gilt_keep:    { name: "Gilt Keep",      w: 9, h: 7, furn: "keep" },
-    harbor_keep:  { name: "Harbor Keep",    w: 9, h: 7, furn: "keep" },
+   palace:       { name: "Palace",         w: 20, h: 20, furn: "palace" },
+   castle_keep:  { name: "Castle Keep",    w: 20, h: 20, furn: "keep" },
+   grand_castle: { name: "Grand Castle",   w: 20, h: 20, furn: "keep" },
+    village_keep: { name: "Village Keep",   w: 20, h: 20, furn: "hall" },
+    town_keep:    { name: "Town Keep",      w: 20, h: 20, furn: "keep" },
+    city_citadel: { name: "City Citadel",   w: 20, h: 20, furn: "keep" },
+    tide_keep:    { name: "Tide Keep",      w: 20, h: 20, furn: "keep" },
+    sakura_castle: { name: "Sakura Castle", w: 20, h: 20, furn: "keep" },
+    sun_keep:     { name: "Sun Keep",       w: 20, h: 20, furn: "keep" },
+    gilt_keep:    { name: "Gilt Keep",      w: 20, h: 20, furn: "keep" },
+    harbor_keep:  { name: "Harbor Keep",    w: 20, h: 20, furn: "keep" },
     noble_villa:  { name: "Noble Villa",    w: 8, h: 7, furn: "manor" },
     chancery:     { name: "Chancery",       w: 8, h: 6, furn: "hall" },
     high_temple:  { name: "High Temple",    w: 9, h: 9, furn: "holy2" },
     city_watch:   { name: "City Watch",     w: 8, h: 6, furn: "barracks" },
-    courthouse:   { name: "Courthouse",     w: 8, h: 6, furn: "hall" },
+    courthouse:   { name: "Courthouse",     w: 20, h: 20, furn: "hall" },
     // ---- v12 service shops (all mid/large cities carry the full set) ----
     black_market: { name: "Black Market",   w: 7, h: 5, furn: "blackmarket" },
     arcane_shop:  { name: "Arcane Shop",    w: 7, h: 6, furn: "arcane" },
@@ -583,6 +594,14 @@ window.Buildings = (() => {
     obsidian_cell:  { name: "Obsidian Cell",    w: 5, h: 4, furn: "barracks" },
     glass_forge:    { name: "Glass Forge",      w: 6, h: 5, furn: "forge" },
     obsidian_throne:{ name: "Obsidian Throne",  w: 9, h: 7, furn: "hall" },
+    // ---- Castles of Sin (v39): one throne hall per sin (grand court) ----
+    sin_throne_pride: { name: "Gilt Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_envy: { name: "Covetous Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_greed: { name: "Miser's Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_gluttony: { name: "Banquet Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_lust: { name: "Velvet Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_sloth: { name: "Drowsing Throne Hall", w: 12, h: 10, furn: "hall" },
+    sin_throne_wrath: { name: "Burning Throne Hall", w: 12, h: 10, furn: "hall" },
     flesh_hovel:    { name: "Flesh Hovel",      w: 6, h: 5, furn: "home" },
     gut_pit:        { name: "Gut Pit",          w: 6, h: 6, furn: "store" },
     flesh_heart:    { name: "Flesh Heart",      w: 7, h: 6, furn: "hall" },
@@ -609,11 +628,244 @@ window.Buildings = (() => {
   // (market/smith/library/bookstore/dojo/black-market/arcane + guild halls).
   // CASTLES (keeps + grand castle + palace seats) are capital-only.
   const SMALL_HAMLET_TYPES = { village: 1, desert_souk: 1, steppe_ger: 1, mesa_pueblo: 1, frost_hold: 1, demon_village: 1, angel_village: 1, pantheon_outpost: 1 };
-  const CASTLE_ONLY_KEYS = {
-    grand_castle: 1, castle_keep: 1, village_keep: 1, town_keep: 1,
-    city_citadel: 1, tide_keep: 1, sakura_castle: 1, sun_keep: 1,
-    gilt_keep: 1, harbor_keep: 1, palace: 1,
+ const CASTLE_ONLY_KEYS = {
+   grand_castle: 1, castle_keep: 1, village_keep: 1, town_keep: 1,
+   city_citadel: 1, tide_keep: 1, sakura_castle: 1, sun_keep: 1,
+    gilt_keep: 1, harbor_keep: 1, palace: 1, ice_hall: 1, courthouse: 1,
+    steppe_keep: 1, mesa_keep: 1,
+ };
+  // Capital-center castles: exactly ONE rises per capital, dead-center, and
+  // it is the castle of that capital's own culture (sakura castle in a
+  // sakura capital, tide keep in a watergate capital, ...). The four crown
+  // seats (castle_keep / grand_castle / palace / courthouse) are the generic
+  // capital culture's own centers. None of these ever scatter elsewhere.
+  const CAPITAL_CENTER_CASTLES = [
+    "village_keep", "town_keep", "city_citadel", "tide_keep", "sakura_castle",
+    "great_hall", "sun_keep", "steppe_keep", "mesa_keep", "gilt_keep",
+    "harbor_keep", "ice_hall",
+    "castle_keep", "grand_castle", "palace", "courthouse",
+  ];
+  const CAPITAL_CENTER_SET = {};
+  for (const _ck of CAPITAL_CENTER_CASTLES) CAPITAL_CENTER_SET[_ck] = 1;
+  // Every hearth culture holds capitals: each capital embodies ONE culture
+  // and its center castle is that culture's own castle ("crown" is the
+  // generic imperial culture with four seat variants). Fortress keeps its
+  // small holds AND large fortress-culture capitals (both center great_hall).
+  // Steppe/mesa had no castle at all — steppe_keep/mesa_keep close the gap.
+  // Stable across seeds/saves: purely a function of the center coords.
+  const CAPITAL_CULTURES = [
+    "village", "town", "city", "watergate", "sakura", "fortress",
+    "desert_souk", "steppe_ger", "mesa_pueblo", "frost_hold",
+    "trade_city", "port_city", "crown",
+  ];
+  const CULTURE_CASTLE = {
+    village: "village_keep", town: "town_keep", city: "city_citadel",
+    watergate: "tide_keep", sakura: "sakura_castle", fortress: "great_hall",
+    desert_souk: "sun_keep", steppe_ger: "steppe_keep", mesa_pueblo: "mesa_keep",
+    frost_hold: "ice_hall", trade_city: "gilt_keep", port_city: "harbor_keep",
+    crown: null, // one of the four crown seats below
   };
+  const CROWN_CASTLES = ["castle_keep", "grand_castle", "palace", "courthouse"];
+  function capitalCultureFor(s) {
+    try {
+      const h = hashStr(`${s.cx},${s.cy} capital-culture`);
+      return CAPITAL_CULTURES[h % CAPITAL_CULTURES.length];
+    } catch (e) { return "crown"; }
+  }
+  // Deterministic per-capital center castle: the castle of the capital's own
+  // culture (never a random keep in the wrong town).
+  function capitalCenterKeyFor(s) {
+    try {
+      const culture = capitalCultureFor(s);
+      if (culture === "crown") {
+        const h2 = hashStr(`${s.cx},${s.cy} crown-castle`);
+        return CROWN_CASTLES[h2 % CROWN_CASTLES.length];
+      }
+      const ck = CULTURE_CASTLE[culture];
+      if (ck && CAPITAL_CENTER_SET[ck]) return ck;
+      return "grand_castle";
+    } catch (e) { return "grand_castle"; }
+  }
+  // v40 dead-center castle compounds: every capital-center castle (plus the
+  // fortress great hall, same class) is a 20x20 castle centered in a 30x30
+  // walled garden — the garden pads the building by 4 blocks of grass and
+  // flowers per side (plus a 1-thick retaining wall), and the whole compound
+  // sits two elevation levels above the town floor.
+  // capitalCompoundFor is the single source of truth: placement, tile bake,
+  // portal anchor and elevation all derive this same rect, so they agree by
+  // construction. Roads/plaza may run under the garden (gates face them);
+  // only hell-tower ground + settlement bounds nudge the compound aside.
+  const CASTLE20_W = 20, CASTLE20_H = 20, COMPOUND_PAD = 5; // 30x30 total
+  function capitalCompoundFor(s) {
+    try {
+      if (!s || (s.type !== "capital" && s.type !== "fortress")) return null;
+      let ck = null;
+      if (s.type === "capital") { try { ck = capitalCenterKeyFor(s); } catch (e) { ck = "grand_castle"; } }
+      else ck = "great_hall";
+      if (!ck || !CAPITAL_CENTER_SET[ck]) ck = "grand_castle";
+      const bw = CASTLE20_W, bh = CASTLE20_H;
+      const cw = bw + COMPOUND_PAD * 2, ch = bh + COMPOUND_PAD * 2;
+      let cx0 = Math.round(s.cx - cw / 2), cy0 = Math.round(s.cy - ch / 2);
+      const R = s.radius || 20;
+      const okSpot = (x0, y0) => {
+        const x1 = x0 + cw - 1, y1 = y0 + ch - 1;
+        const ncx = (x0 + x1) / 2, ncy = (y0 + y1) / 2;
+        if (Math.hypot(ncx - s.cx, ncy - s.cy) > R - 2) return false;
+        for (const [gx, gy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+          if (Math.hypot(gx - s.cx, gy - s.cy) > R - 2) return false;
+        }
+        try {
+          if (window.World && window.World.inHellTowerDisc) {
+            for (let gy = y0; gy <= y1; gy += 2) for (let gx = x0; gx <= x1; gx += 2) {
+              if (window.World.inHellTowerDisc(gx, gy, 1)) return false;
+            }
+          }
+        } catch (e) { }
+        return true;
+      };
+      if (!okSpot(cx0, cy0)) {
+        let found = null;
+        for (let r = 1; r <= 48 && !found; r++) for (let dy = -r; dy <= r && !found; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (okSpot(cx0 + dx, cy0 + dy)) { found = { x: cx0 + dx, y: cy0 + dy }; break; }
+        }
+        if (!found) return null;
+        cx0 = found.x; cy0 = found.y;
+      }
+      const cx1 = cx0 + cw - 1, cy1 = cy0 + ch - 1;
+      const bx0 = cx0 + COMPOUND_PAD, by0 = cy0 + COMPOUND_PAD;
+      return {
+        ck, bx0, by0, bx1: bx0 + bw - 1, by1: by0 + bh - 1,
+        cx0, cy0, cx1, cy1, doorX: bx0 + (bw >> 1), midY: by0 + (bh >> 1),
+      };
+    } catch (e) { return null; }
+  }
+  // Elevation hook for world.js: +2 levels anywhere inside a surf
+  // capital/fortress compound (walls, garden and castle alike). Region-cell
+  // cache (seed-keyed) keeps map-contour + movement queries cheap; the origin
+  // hearth (a possible fortress) is covered explicitly below.
+  const _compCache = new Map(); // "seed:rx,ry" -> [compound...] | null
+  function compoundLevelAt(gx, gy) {
+    try {
+      if (!window.World) return null;
+      try { if (window.World.getDim && window.World.getDim() !== "surf") return null; } catch (e) { }
+      // origin hearth: region rolls never include it, but it can be a fortress.
+      try {
+        if (Math.abs(gx) < 64 && Math.abs(gy) < 64 && window.Buildings) {
+          let os = null;
+          try { os = window.Buildings.originSettlement ? window.Buildings.originSettlement() : null; } catch (e) { }
+          if (os && (os.type === "capital" || os.type === "fortress")) {
+            let c = null;
+            try { c = capitalCompoundFor({ cx: 0, cy: 0, radius: os.radius || 20, type: os.type }); } catch (e2) { }
+            if (c && gx >= c.cx0 && gx <= c.cx1 && gy >= c.cy0 && gy <= c.cy1) return 2;
+          }
+        }
+      } catch (e) { }
+      let seed = 0;
+      try { seed = window.World.getWorldSeed ? (window.World.getWorldSeed() >>> 0) : 0; } catch (e) { }
+      const rx = Math.floor(gx / 128), ry = Math.floor(gy / 128);
+      const key = seed + ":" + rx + "," + ry;
+      let entry = _compCache.has(key) ? _compCache.get(key) : undefined;
+      if (entry === undefined) {
+        entry = null;
+        try {
+          const W = window.World;
+          if (W && W.regionSettlement) {
+            const rects = [];
+            for (let ax = rx - 1; ax <= rx + 1; ax++) for (let ay = ry - 1; ay <= ry + 1; ay++) {
+              let s = null;
+              try { s = W.regionSettlement(ax, ay); } catch (e) { s = null; }
+              if (!s || (s.type !== "capital" && s.type !== "fortress")) continue;
+              try { const c = capitalCompoundFor(s); if (c) rects.push(c); } catch (e) { }
+            }
+            if (rects.length) entry = rects;
+          }
+        } catch (e) { entry = null; }
+        if (_compCache.size > 400) { try { const f = _compCache.keys().next().value; _compCache.delete(f); } catch (e) { } }
+        _compCache.set(key, entry);
+      }
+      if (!entry) return null;
+      for (const c of entry) if (gx >= c.cx0 && gx <= c.cx1 && gy >= c.cy0 && gy <= c.cy1) return 2;
+      return null;
+    } catch (e) { return null; }
+  }
+  // Garden bake for world.js settleTile (capital + fortress branches, right
+  // after buildingTileAt): the compound ring outside the 20x20 castle —
+  // STONEWALL retaining ring with 8 gate gaps, PATH walks on the axes, and
+  // formal castle gardens between: flower borders hug the wall, the castle
+  // foot and both walks, corner beds run dense, and the middle lawn is a
+  // symmetric diagonal/checker parterre (fortress courtyard: townstone base
+  // with the same flower patterns; TALLGRASS tufts break the rows so the
+  // beds read as mixed plantings, and the single FLOWER tile's own 25 baked
+  // variants supply the color variety).
+  function castleGardenTile(gx, gy, s) {
+    try {
+      const T = window.CFG.T;
+      if (!T) return null;
+      if (!s || (s.type !== "capital" && s.type !== "fortress")) return null;
+      const comp = capitalCompoundFor(s);
+      if (!comp) return null;
+      if (gx < comp.cx0 || gx > comp.cx1 || gy < comp.cy0 || gy > comp.cy1) return null;
+      // inside the castle rect: the building baker owns these tiles.
+      if (gx >= comp.bx0 && gx <= comp.bx1 && gy >= comp.by0 && gy <= comp.by1) return null;
+      const onRing = (gx === comp.cx0 || gx === comp.cx1 || gy === comp.cy0 || gy === comp.cy1);
+      if (onRing) {
+        const isGate = (gx === comp.doorX && (gy === comp.cy0 || gy === comp.cy1)) ||
+          (gy === comp.midY && (gx === comp.cx0 || gx === comp.cx1)) ||
+          ((gx === comp.cx0 || gx === comp.cx1) && (gy === comp.cy0 || gy === comp.cy1));
+        if (isGate) return T.PATH;
+        return T.STONEWALL;
+      }
+      if (gx === comp.doorX || gy === comp.midY) return T.PATH;
+      const isFortGarden = (s.type === "fortress");
+      const gardenBase = isFortGarden ? T.TOWNSTONE : T.GRASS;
+      let h = 0.5;
+      try {
+        if (window.World && window.World.hash2) h = window.World.hash2(gx, gy);
+        else h = (((gx * 31 + gy * 17) % 100) + 100) % 100 / 100;
+      } catch (e) { }
+      // Formal parterre, symmetric by construction: every test below mirrors
+      // across the compound center (distances/edges/parity), so all four
+      // quarters match like a real castle garden. The hash only varies which
+      // tuft breaks a row, never the pattern itself.
+      const glx = gx - comp.cx0, gly = gy - comp.cy0;
+      const gcw = comp.cx1 - comp.cx0 + 1, gch = comp.cy1 - comp.cy0 + 1;
+      const gEdge = Math.min(glx, gly, gcw - 1 - glx, gch - 1 - gly); // 0 = wall, 1..4 = lawn
+      const gCastle = Math.min(
+        gx < comp.bx0 ? comp.bx0 - gx : 99,
+        gx > comp.bx1 ? gx - comp.bx1 : 99,
+        gy < comp.by0 ? comp.by0 - gy : 99,
+        gy > comp.by1 ? gy - comp.by1 : 99); // 1 = hugging the castle foot
+      const gWalkEdge = (gx === comp.doorX - 1 || gx === comp.doorX + 1 || gy === comp.midY - 1 || gy === comp.midY + 1);
+      // Flower borders edging the retaining wall, the castle foot and both
+      // walks — the classic castle edging rows.
+      if (gEdge === 1 || gCastle === 1 || gWalkEdge) {
+        if (h > 0.88) return isFortGarden ? T.TOWNSTONE : T.TALLGRASS;
+        return T.FLOWER;
+      }
+      // Dense corner beds just inside the wall corners.
+      if (gEdge === 2 && (glx <= 2 || glx >= gcw - 3) && (gly <= 2 || gly >= gch - 3)) {
+        if (h > 0.90) return isFortGarden ? T.TOWNSTONE : T.TALLGRASS;
+        return T.FLOWER;
+      }
+      // Parterre middle: diagonal cross + even square-ring checker beds.
+      const gax = Math.abs(glx - (gcw - 1) / 2), gay = Math.abs(gly - (gch - 1) / 2);
+      const gRing = Math.max(gax, gay);
+      const gDiag = (Math.abs(gax - gay) <= 0.5) || ((((gax + gay) | 0) % 4) === 0);
+      if (gDiag) {
+        if (h > 0.80) return isFortGarden ? T.TOWNSTONE : T.TALLGRASS;
+        return T.FLOWER;
+      }
+      if ((((glx + gly) & 1) === 0) && ((((gRing | 0) & 1) === 0))) {
+        if (h > 0.45) return gardenBase;
+        return T.FLOWER;
+      }
+      // Breathing lawn between the beds — still a denser drift than before.
+      if (h > 0.60) return T.FLOWER;
+      if (!isFortGarden && h > 0.42) return T.TALLGRASS;
+      return gardenBase;
+    } catch (e) { return null; }
+  }
   // City-important classKeys: shops, guild halls, civic seats, grand holy,
   // guards. Hamlets never place these (see settlementBuildings guard below).
   // Small-footprint culture basics (smithy shed, souk stall, turquoise shop)
@@ -644,9 +896,10 @@ window.Buildings = (() => {
     frost_hold: ["snow_cottage", "runestone_hut", "sauna", "snow_cottage", "stable"],
     trade_city: ["grand_bazaar", "grand_bazaar", "counting_house", "counting_house", "counting_house", "counting_house", "merchant_villa", "merchant_villa", "merchant_villa", "merchant_villa", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "tavern_hall", "tavern_hall", "guildhall", "guildhall", "library", "library", "bookstore", "dojo", "black_market", "arcane_shop", "forge", "market", ..._rep("townhouse", 110), ..._rep("merchant_villa", 40), "grand_bazaar", "grand_bazaar", "grand_bazaar", "grand_bazaar", "grand_bazaar", "counting_house", "counting_house", "counting_house", "counting_house", "counting_house", "counting_house", "counting_house", "counting_house", "counting_house", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "inn", "inn", "inn", "inn", "inn", "inn", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "barracks", "barracks", "barracks", "barracks", "barracks", "barracks", "guildhall", "guildhall", "guildhall", "library", "bookstore", "dojo", "black_market", "arcane_shop", "stable"],
     port_city: ["lighthouse", "harbor_office", "guildhall", "guildhall", "fish_market", "fish_market", "sail_loft", "sail_loft", "tide_temple", "library", "bookstore", "dojo", "black_market", "arcane_shop", "market", "forge", ..._rep("dockhouse", 140), ..._rep("warehouse", 24), "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "trade_warehouse", "fish_market", "fish_market", "fish_market", "fish_market", "fish_market", "fish_market", "fish_market", "fish_market", "sail_loft", "sail_loft", "sail_loft", "sail_loft", "sail_loft", "sail_loft", "inn", "inn", "inn", "inn", "inn", "inn", "inn", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "harbor_office", "tide_temple", "tide_temple", "stable"],
-    // Capital-only castles: the Grand Castle sits dead-center (see below); the
-    // eight culture keeps stand as the capital's castle quarter (one each).
-    capital: ["grand_castle", "palace", "sakura_castle", "city_citadel", "tide_keep", "gilt_keep", "harbor_keep", "sun_keep", "town_keep", "village_keep", "palace", "high_temple", "high_temple", "chancery", "chancery", "courthouse", "courthouse", "city_watch", "city_watch", "city_watch", "city_watch", "barracks", "barracks", "barracks", "barracks", "library", "library", "bookstore", "dojo", "dojo", "black_market", "black_market", "arcane_shop", "arcane_shop", "market", "forge", "inn", "inn", "inn", "inn", "inn", "cathedral", "cathedral", ..._rep("noble_villa", 60), ..._rep("townhouse", 150), "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "guildhall", "guildhall", "guildhall", "guildhall", "cathedral", "cathedral", "cathedral", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "inn", "inn", "inn", "inn", "inn", "inn", "inn", "city_watch", "city_watch", "city_watch", "city_watch", "barracks", "barracks", "barracks", "barracks", "barracks", "barracks", "chancery", "chancery", "courthouse", "courthouse", "high_temple", "high_temple", "library", "bookstore", "dojo", "black_market", "arcane_shop", "stable"],
+    // Capital-center castles: exactly ONE castle rises per capital, dead-center
+    // (see settlementBuildings below) — the castle of that capital's own
+    // culture. No castle ever scatters in the ring layout.
+    capital: ["high_temple", "high_temple", "chancery", "chancery", "city_watch", "city_watch", "city_watch", "city_watch", "barracks", "barracks", "barracks", "barracks", "library", "library", "bookstore", "dojo", "dojo", "black_market", "black_market", "arcane_shop", "arcane_shop", "market", "forge", "inn", "inn", "inn", "inn", "inn", "cathedral", "cathedral", ..._rep("noble_villa", 60), ..._rep("townhouse", 150), "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "manor", "guildhall", "guildhall", "guildhall", "guildhall", "cathedral", "cathedral", "cathedral", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "market", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "shop", "inn", "inn", "inn", "inn", "inn", "inn", "inn", "city_watch", "city_watch", "city_watch", "city_watch", "barracks", "barracks", "barracks", "barracks", "barracks", "barracks", "chancery", "chancery", "high_temple", "high_temple", "library", "bookstore", "dojo", "black_market", "arcane_shop", "stable"],
     // ---- heaven: dawn mirrors of the base tiers (same sizes/seeds stay
     // consistent between bake + exterior because both use the real type now)
     angel_village: ["cloud_cottage", "dawn_smithy", "halo_grove", "halo_chapel", "cloud_cottage", "stable"],
@@ -674,12 +927,82 @@ window.Buildings = (() => {
     flesh_pit: ["flesh_hovel", "flesh_hovel", "gut_pit", "flesh_hovel", "flesh_heart", "lookout"],
     marrow_ossuary: ["ossuary", "bone_chapel", "bone_pile", "ossuary", "wight_throne", "lookout"],
     gloom_spire: ["obsidian_cell", "dark_cell", "rite_circle", "obsidian_cell", "obsidian_throne", "lookout"],
+    // ---- Castles of Sin (v39): war-band courts around each sin's throne ----
+    sin_castle_pride: ["obsidian_cell", "glass_forge", "obsidian_cell", "sin_throne_pride", "lookout"],
+    sin_castle_envy: ["gore_hovel", "blood_pit", "gore_hovel", "sin_throne_envy", "lookout"],
+    sin_castle_greed: ["cinder_hut", "ash_forge", "cinder_hut", "sin_throne_greed", "lookout"],
+    sin_castle_gluttony: ["flesh_hovel", "gut_pit", "flesh_hovel", "sin_throne_gluttony", "lookout"],
+    sin_castle_lust: ["gore_hovel", "obsidian_cell", "rite_circle", "sin_throne_lust", "lookout"],
+    sin_castle_sloth: ["ossuary", "bone_chapel", "bone_pile", "sin_throne_sloth", "lookout"],
+    sin_castle_wrath: ["cinder_hut", "glass_forge", "ash_forge", "sin_throne_wrath", "lookout"],
     // v16 hell holds: alien builds from the existing catalogue (obsidian walls,
     // bone chapels, flesh halls) — ground/furn make them read as hell.
     demon_village: ["cottage", "chapel", "smithy_shed", "cottage", "stable"],
     demon_town: ["forge", "church", "inn", "shop", "market", "library", "dojo", "black_market", "arcane_shop", "guildhall", "timber_house", "timber_house", "timber_house", "timber_house", "timber_house", "timber_house", "chapel", "forge", "stable"],
     demon_city: ["cathedral", "guildhall", "barracks", "forge_works", "market", "library", "dojo", "black_market", "arcane_shop", "townhouse", "townhouse", "townhouse", "townhouse", "townhouse", "townhouse", "manor", "church", "forge", "stable", "inn", "inn"],
     hell_castle: ["grand_castle", "palace", "city_citadel", "high_temple", "barracks", "barracks", "cathedral"],
+  };
+
+  // Per-culture capital layouts (v41): a capital embodies ONE hearth culture,
+  // so its streets wear that culture's buildings at metro scale — a
+  // village-culture capital reads as a large village around its Village Keep,
+  // a sakura one as a large sakura town around its Sakura Castle, and so on.
+  // Crown capitals keep the generic imperial LAYOUTS.capital below.
+  // Every culture-capital carries the full service set (capitals are LARGE
+  // metros, never hamlets). Center castles are never listed here — they rise
+  // dead-center via capitalCompoundFor (and the scatter guard skips them).
+  const CAPITAL_LAYOUTS = {
+    village: ["chapel", "chapel", "smithy_shed", "farmhouse", "market", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "guildhall", "inn", "inn", "shop", "shop", "forge",
+      ..._rep("cottage", 110), ..._rep("farmhouse", 36), ..._rep("chapel", 6), ..._rep("smithy_shed", 5),
+      ..._rep("market", 8), ..._rep("shop", 8), ..._rep("forge", 3), ..._rep("library", 2), ..._rep("bookstore", 2),
+      ..._rep("dojo", 1), ..._rep("black_market", 1), ..._rep("arcane_shop", 1), ..._rep("guildhall", 2), ..._rep("inn", 6)],
+    town: ["forge", "church", "inn", "shop", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "guildhall",
+      ..._rep("timber_house", 150), ..._rep("church", 7), ..._rep("forge", 5), ..._rep("shop", 13), ..._rep("market", 13),
+      ..._rep("library", 3), ..._rep("bookstore", 3), ..._rep("dojo", 3), ..._rep("black_market", 2), ..._rep("arcane_shop", 2),
+      ..._rep("guildhall", 3), ..._rep("inn", 9)],
+    city: ["cathedral", "cathedral", "guildhall", "guildhall", "barracks", "barracks", "manor", "manor", "forge_works", "market", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "inn", "inn",
+      ..._rep("townhouse", 160), ..._rep("manor", 18), ..._rep("cathedral", 4), ..._rep("guildhall", 6), ..._rep("barracks", 8),
+      ..._rep("forge_works", 3), ..._rep("market", 12), ..._rep("shop", 10), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("inn", 8)],
+    watergate: ["tide_temple", "warehouse", "inn", "forge", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "guildhall",
+      ..._rep("canal_house", 140), ..._rep("warehouse", 19), ..._rep("tide_temple", 5), ..._rep("forge", 3),
+      ..._rep("market", 11), ..._rep("shop", 8), ..._rep("library", 3), ..._rep("bookstore", 2), ..._rep("dojo", 3),
+      ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 3), ..._rep("inn", 7)],
+    sakura: ["shrine", "tea_house", "bathhouse", "dojo", "library", "bookstore", "black_market", "arcane_shop", "market", "forge", "guildhall", "guildhall", "inn",
+      ..._rep("machiya", 150), ..._rep("tea_house", 13), ..._rep("bathhouse", 9), ..._rep("shrine", 7), ..._rep("dojo", 7),
+      ..._rep("forge", 3), ..._rep("market", 9), ..._rep("shop", 8), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 3), ..._rep("inn", 7)],
+    fortress: ["great_forge", "rune_chapel", "mead_hall", "storehouse", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "inn", "inn",
+      ..._rep("barracks", 70), ..._rep("storehouse", 35), ..._rep("timber_house", 36), ..._rep("great_forge", 5),
+      ..._rep("rune_chapel", 7), ..._rep("mead_hall", 7), ..._rep("market", 11), ..._rep("shop", 8), ..._rep("forge", 4),
+      ..._rep("library", 3), ..._rep("bookstore", 2), ..._rep("dojo", 3), ..._rep("black_market", 2), ..._rep("arcane_shop", 2),
+      ..._rep("guildhall", 3), ..._rep("inn", 6)],
+    desert_souk: ["caravanserai", "sun_temple", "souk_stall", "adobe_house", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "inn",
+      ..._rep("adobe_house", 129), ..._rep("souk_stall", 11), ..._rep("caravanserai", 7), ..._rep("sun_temple", 5),
+      ..._rep("market", 9), ..._rep("shop", 8), ..._rep("forge", 4), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 3), ..._rep("inn", 7)],
+    steppe_ger: ["sky_shrine", "horse_pen", "khan_hall", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "inn",
+      ..._rep("ger", 150), ..._rep("horse_pen", 15), ..._rep("sky_shrine", 7), ..._rep("khan_hall", 1),
+      ..._rep("market", 9), ..._rep("shop", 8), ..._rep("forge", 4), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 1), ..._rep("inn", 7)],
+    mesa_pueblo: ["kiva", "turquoise_shop", "terrace_hall", "sun_temple", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "inn",
+      ..._rep("pueblo_house", 130), ..._rep("kiva", 9), ..._rep("turquoise_shop", 9), ..._rep("terrace_hall", 1),
+      ..._rep("sun_temple", 3), ..._rep("market", 9), ..._rep("shop", 8), ..._rep("forge", 4), ..._rep("library", 3),
+      ..._rep("bookstore", 2), ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 1), ..._rep("inn", 7)],
+    frost_hold: ["runestone_hut", "sauna", "market", "library", "bookstore", "dojo", "black_market", "arcane_shop", "guildhall", "inn",
+      ..._rep("snow_cottage", 130), ..._rep("runestone_hut", 11), ..._rep("sauna", 9),
+      ..._rep("market", 9), ..._rep("shop", 8), ..._rep("forge", 4), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 3), ..._rep("inn", 7)],
+    trade_city: ["grand_bazaar", "grand_bazaar", "counting_house", "counting_house", "tavern_hall", "guildhall", "library", "bookstore", "dojo", "black_market", "arcane_shop", "forge", "market",
+      ..._rep("merchant_villa", 80), ..._rep("townhouse", 80), ..._rep("grand_bazaar", 8), ..._rep("counting_house", 12),
+      ..._rep("trade_warehouse", 20), ..._rep("tavern_hall", 7), ..._rep("market", 13), ..._rep("shop", 10), ..._rep("forge", 3),
+      ..._rep("library", 3), ..._rep("bookstore", 2), ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2),
+      ..._rep("guildhall", 5), ..._rep("inn", 7), ..._rep("barracks", 6), ..._rep("manor", 8)],
+    port_city: ["harbor_office", "fish_market", "tide_temple", "lighthouse", "library", "bookstore", "dojo", "black_market", "arcane_shop", "market", "forge", "guildhall",
+      ..._rep("dockhouse", 150), ..._rep("warehouse", 23), ..._rep("trade_warehouse", 10), ..._rep("fish_market", 11),
+      ..._rep("sail_loft", 10), ..._rep("harbor_office", 5), ..._rep("tide_temple", 5), ..._rep("lighthouse", 1),
+      ..._rep("market", 9), ..._rep("shop", 8), ..._rep("forge", 3), ..._rep("library", 3), ..._rep("bookstore", 2),
+      ..._rep("dojo", 2), ..._rep("black_market", 2), ..._rep("arcane_shop", 2), ..._rep("guildhall", 4), ..._rep("inn", 7)],
   };
 
   // ---------- non-rectangular footprints (Nov 2026) ----------
@@ -738,6 +1061,8 @@ window.Buildings = (() => {
     sun_keep: [["NW", 3, 2], ["NE", 2, 2], ["SW", 2, 2], ["SE", 3, 2]],
     gilt_keep: [["NW", 2, 2], ["NE", 3, 2], ["SW", 2, 2], ["SE", 3, 3]],
     harbor_keep: [["NW", 2, 2], ["NE", 2, 3], ["SW", 3, 2], ["SE", 2, 2]],
+    steppe_keep: [["NW", 2, 2], ["NE", 3, 2], ["SW", 3, 2], ["SE", 2, 2], ["NW", 1, 3]],
+    mesa_keep: [["NW", 3, 2], ["NE", 2, 2], ["SW", 2, 3], ["SE", 3, 2]],
     black_market: [["SW", 2, 1]],
     arcane_shop: [["SW", 2, 1]],
     library: [["SW", 2, 2], ["SE", 2, 2]],
@@ -829,12 +1154,21 @@ window.Buildings = (() => {
 
   const cache = new Map(); // "type:cx,cy" -> buildings[]
   function cacheGet(k) { return cache.get(k) || null; }
-  function cacheSet(k, v) { cache.set(k, v); if (cache.size > 40) { const f = cache.keys().next().value; cache.delete(f); } }
+  function cacheSet(k, v) { cache.set(k, v); if (cache.size > 400) { const f = cache.keys().next().value; cache.delete(f); } }
+  // v36: building layouts salt the world seed (same seed => same streets).
+  // Seed 0 keeps the legacy hash exactly. Called from World.setWorldSeed.
+ function clearCache() { try { cache.clear(); } catch (e) {} try { _neighCache.clear(); } catch (e2) {} try { _compCache.clear(); } catch (e3) {} }
+  // v39: compoundLevelAt caches per region-cell — cleared with the layout caches above.
   // keys currently being built (see settlementBuildings guard): while set,
   // buildingTileAt must skip buildings so settleTile yields base ground.
   const _buildingInProgress = new Set();
 
-  function rngFor(cx, cy, type) { return mulberry(hashStr(`${type}:${cx},${cy}`)); }
+  function rngFor(cx, cy, type) {
+    try {
+      const ws = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0;
+      return mulberry(hashStr(`${ws}:${type}:${cx},${cy}`));
+    } catch (e) { return mulberry(hashStr(`${type}:${cx},${cy}`)); }
+  }
 
   function rectsOverlap(a, b, gap) {
     gap = gap || 0;
@@ -890,6 +1224,14 @@ window.Buildings = (() => {
     if (window.World && window.World.BASE_DEF && window.World.BASE_DEF[sType]) {
       if (d > R - 3.4) return true;
     }
+    // hell towers stand clear in surf + hell (twins share coordinates, so one
+    // check covers both sides — heaven keeps no towers). A hard band, never
+    // soft: not even the road-relaxed lodge fallback may cover tower ground.
+    // Pad 3 keeps walls, door fronts and repair carves off the tower stone.
+    try {
+      const W = window.World;
+      if (W && W.inHellTowerDisc && W.inHellTowerDisc(gx, gy, 3)) return true;
+    } catch (eT) {}
     if (skipSoft) return false; // roads + plaza below may host the stable
     if (adx <= 1 || ady <= 1) return true; // roads
     if (Math.hypot(dx, dy) < 3.5) return true; // center plaza + sign
@@ -942,7 +1284,7 @@ window.Buildings = (() => {
           }
         }
       } catch (e) { }
-      if (_neighCache.size > 60) { const f = _neighCache.keys().next().value; _neighCache.delete(f); }
+      if (_neighCache.size > 400) { const f = _neighCache.keys().next().value; _neighCache.delete(f); }
       _neighCache.set(key, out);
       return out;
     } catch (e) { return []; }
@@ -988,6 +1330,44 @@ window.Buildings = (() => {
       return true;
     } catch (e) { return true; }
   }
+  // Tower-disc footprint test (pad 1: walls keep one tile off the stone).
+  function towerFreeRect(x0, y0, x1, y1) {
+    try {
+      const W = window.World;
+      if (!W || !W.inHellTowerDisc) return true;
+      for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
+        if (W.inHellTowerDisc(gx, gy, 1)) return false;
+      }
+    } catch (e) {}
+    return true;
+  }
+  // Nudge a dead-center structural building off tower ground (deterministic
+  // spiral, no rng consumed): the shifted hall/castle re-faces the center
+  // on its own (doors face the settlement). Null when the whole settlement
+  // is tower ground (unreachable — discs are far smaller than any hold).
+  function shiftOffTower(s, clsKey, x0, y0) {
+    try {
+      const cls = CLASSES[clsKey];
+      if (!cls) return null;
+      const w = cls.w, h = cls.h;
+      if (towerFreeRect(x0, y0, x0 + w - 1, y0 + h - 1)) return { x0, y0 };
+      for (let r = 1; r <= 48; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const nx0 = x0 + dx, ny0 = y0 + dy;
+        const nx1 = nx0 + w - 1, ny1 = ny0 + h - 1;
+        const ncx = (nx0 + nx1) / 2, ncy = (ny0 + ny1) / 2;
+        if (Math.hypot(ncx - s.cx, ncy - s.cy) > s.radius - 2.0) continue;
+        if (!towerFreeRect(nx0, ny0, nx1, ny1)) continue;
+        let blocked = false;
+        for (let gy = ny0; gy <= ny1 && !blocked; gy++) for (let gx = nx0; gx <= nx1; gx++) {
+          if (inExclusion(s.type, gx, gy, s)) { blocked = true; break; }
+        }
+        if (blocked) continue;
+        return { x0: nx0, y0: ny0 };
+      }
+    } catch (e) {}
+    return null;
+  }
 
   function designBuilding(s, clsKey, x0, y0, rng, wh) {
     const cls = CLASSES[clsKey];
@@ -996,8 +1376,19 @@ window.Buildings = (() => {
     // Capital-only castles keep their home-culture style even when raised in
     // the capital, so the v8 designs the user likes (teal canal, tile tenshu,
     // adobe kasbah, gilt gold, harbor blue...) survive the move.
-    const KEEP_HOME_STYLE = { village_keep: "village", town_keep: "town", city_citadel: "city", tide_keep: "watergate", sakura_castle: "sakura", sun_keep: "desert_souk", gilt_keep: "trade_city", harbor_keep: "port_city" };
-    const style = (KEEP_HOME_STYLE[clsKey] && STYLES[KEEP_HOME_STYLE[clsKey]]) || STYLES[s.type] || STYLES.town;
+    const KEEP_HOME_STYLE = { village_keep: "village", town_keep: "town", city_citadel: "city", tide_keep: "watergate", sakura_castle: "sakura", sun_keep: "desert_souk", gilt_keep: "trade_city", harbor_keep: "port_city", great_hall: "fortress", ice_hall: "frost_hold", steppe_keep: "steppe_ger", mesa_keep: "mesa_pueblo" };
+    // Capital buildings wear the capital's own culture, not the generic
+    // crown look: a village-culture capital reads as a large village
+    // (thatch + timber), a sakura one as a large sakura town, and so on.
+    // (Keeps above keep their home style wherever they stand.)
+    let styleKey = s.type;
+    if (s.type === "capital") {
+      try {
+        const _cul = (typeof capitalCultureFor === "function") ? capitalCultureFor(s) : "crown";
+        if (_cul && _cul !== "crown" && STYLES[_cul]) styleKey = _cul;
+      } catch (e) { }
+    }
+    const style = (KEEP_HOME_STYLE[clsKey] && STYLES[KEEP_HOME_STYLE[clsKey]]) || STYLES[styleKey] || STYLES.town;
     const wallTile = style.wall === "STONEWALL" ? "STONEWALL" : "HOUSEWALL";
     const floorTile = style.floor;
     // Walled shape = plot rect minus lawn corner cutouts (local helpers so
@@ -1075,6 +1466,12 @@ window.Buildings = (() => {
     if ((clsKey === "cathedral" || clsKey === "church" || clsKey === "mead_hall" || clsKey === "great_hall" || clsKey === "tide_temple") && side !== "S") {
       putDoor(x0 + 1 + Math.floor((w - 2) / 2), y1);
     }
+    // v39: capital-center castles (and the fortress great hall, same class)
+    // are processional S+N: a second door due north faces the garden gate
+    // across the dais axis from the south door.
+    if (CAPITAL_CENTER_SET[clsKey] && side !== "N") {
+      putDoor(x0 + 1 + Math.floor((w - 2) / 2), y0);
+    }
     // windows: north + flanks, never corners/doors
     const windows = [];
     const isDoor = (x, y) => doors.some(d => d.x === x && d.y === y);
@@ -1109,10 +1506,18 @@ window.Buildings = (() => {
     // cutouts, never on the door path). If the classic spot fell into a
     // cutout, spiral out to the nearest free interior tile instead of
     // dropping the piece, so notched rooms stay furnished.
+    // v39 castle partitions: built as wall tiles (see castle branch below);
+    // reserved like the door path so furnishing never seals rooms shut. The
+    // grand axis (local lx 9-10) stays clear: throne + rug runner push direct
+    // (axis decor, doorPath-exempt), everything else keeps off.
+    let innerWallSet = null, noFurn = null;
     const free = (x, y) => {
       if (x <= x0 || x >= x1 || y <= y0 || y >= y1) return false;
       if (!inS(x - x0, y - y0) || edgeS(x - x0, y - y0)) return false;
       if (doorPath.has(x + "," + y)) return false;
+      if (innerWallSet && innerWallSet[(x - x0) + "," + (y - y0)]) return false;
+      if (noFurn && noFurn.has(x + "," + y)) return false;
+      if (innerWallSet && (x - x0 === 9 || x - x0 === 10)) return false;
       return !furniture.some(f => f.x === x && f.y === y);
     };
     const put = (kind, x, y) => {
@@ -1126,10 +1531,62 @@ window.Buildings = (() => {
     };
     const F = cls.furn;
     const cxI = x0 + (w >> 1);
-    if (F === "home" || F === "sakura_home") {
+    // v39: uniform 20x20 partitioned castle interiors (all 16 capital-center
+    // castles + the fortress great hall, same classes). Partition walls bake
+    // as wall tiles via innerWallSet. Rooms: north dais (throne), west guard
+    // room, east study, central court, south feast hall, storage corners.
+    // Throne + candles + axis rug runner push direct: they sit on the N/S
+    // door path by design (processional axis), which put() keeps clear.
+    if (CAPITAL_CENTER_SET[clsKey] && w === 20 && h === 20) {
+      const iw = {};
+      for (let lx = 4; lx <= 15; lx++) {
+        if (lx !== 9 && lx !== 10) iw[lx + ",4"] = 1; // dais screen
+        if (lx !== 6 && lx !== 9 && lx !== 10 && lx !== 13) iw[lx + ",13"] = 1; // feast screen
+      }
+      for (let ly = 5; ly <= 13; ly++) {
+        if (ly === 9 || ly === 10) continue; // aisle gaps
+        iw["4," + ly] = 1; iw["15," + ly] = 1; // west / east aisles
+      }
+      innerWallSet = iw;
+      furniture.push({ x: cxI, y: y0 + 1, kind: "throne" });
+      furniture.push({ x: cxI - 1, y: y0 + 1, kind: "candle" });
+      furniture.push({ x: cxI + 1, y: y0 + 1, kind: "candle" });
+      noFurn = new Set([cxI + "," + (y0 + 1), (cxI - 1) + "," + (y0 + 1), (cxI + 1) + "," + (y0 + 1)]);
+      for (let ly = 2; ly <= 17; ly++) furniture.push({ x: cxI, y: y0 + ly, kind: "rug" });
+      // dais flanks (ly1-3)
+      put("banner", x0 + 2, y0 + 1); put("banner", x1 - 2, y0 + 1);
+      put("statue", x0 + 1, y0 + 3); put("statue", x1 - 1, y0 + 3);
+      put("offering", cxI - 2, y0 + 2); put("offering", cxI + 2, y0 + 2);
+      put("shelf", x0 + 6, y0 + 3); put("shelf", x0 + 13, y0 + 3);
+      // west guard room (lx1-3, ly5-12)
+      put("bunk", x0 + 1, y0 + 5); put("bunk", x0 + 1, y0 + 6);
+      put("rack", x0 + 1, y0 + 8); put("rack", x0 + 2, y0 + 11);
+      put("brazier", x0 + 1, y0 + 12); put("bench", x0 + 3, y0 + 12);
+      put("table", x0 + 2, y0 + 9);
+      // east study (lx16-18, ly5-12)
+      put("shelf", x1 - 1, y0 + 5); put("shelf", x1 - 1, y0 + 6);
+      put("candle", x1 - 1, y0 + 7); put("desk", x1 - 1, y0 + 8);
+      put("chair", x1 - 2, y0 + 8); put("rug", x1 - 2, y0 + 11);
+      put("shelf", x1 - 1, y0 + 12);
+      // central court (lx5-14 off-axis, ly5-12)
+      put("column", x0 + 5, y0 + 5); put("column", x0 + 14, y0 + 5);
+      put("column", x0 + 5, y0 + 12); put("column", x0 + 14, y0 + 12);
+      put("chandelier", cxI - 3, y0 + 8); put("chandelier", cxI + 3, y0 + 8);
+      put("banner", x0 + 5, y0 + 6); put("banner", x0 + 14, y0 + 6);
+      put("offering", cxI - 2, y0 + 11); put("offering", cxI + 2, y0 + 11);
+      // south feast hall (ly14-18)
+      put("longtable", cxI - 3, y0 + 15); put("longtable", cxI + 3, y0 + 15);
+      put("longtable", cxI - 3, y0 + 16); put("longtable", cxI + 3, y0 + 16);
+      put("bench", cxI - 5, y0 + 15); put("bench", cxI + 5, y0 + 15);
+      put("hearth", x0 + 1, y0 + 17); put("hearth", x1 - 1, y0 + 17);
+      put("barrel", x0 + 1, y0 + 14); put("crate", x1 - 1, y0 + 14);
+      put("shelf", x0 + 2, y0 + 17); put("shelf", x1 - 2, y0 + 17);
+    } else if (F === "home" || F === "sakura_home") {
       put("bed", x0 + 1, y0 + 1); put("table", cxI, y0 + 2); put("shelf", x1 - 1, y0 + 1);
       put("hearth", x1 - 1, y1 - 1); put("rug", cxI, y1 - 2);
       if (w >= 7) put("chair", cxI + 1, y0 + 2);
+      put("nightstand", x0 + 2, y0 + 1); put("wardrobe", x0 + 1, y1 - 1);
+      put("planter", x1 - 1, y0 + 2);
     } else if (F === "farm") {
       put("bunk", x0 + 1, y0 + 1); put("table", cxI, y0 + 2); put("crate", x1 - 2, y0 + 1);
       put("crate", x1 - 1, y0 + 1); put("hearth", x1 - 1, y1 - 1); put("barrel", x0 + 1, y1 - 1);
@@ -1139,6 +1596,7 @@ window.Buildings = (() => {
       put("altar", cxI, y0 + 1); put("candle", cxI - 1, y0 + 1); put("candle", cxI + 1, y0 + 1);
       for (let r = 0; r < rows; r++) { put("pew_l", cxI - 1, y0 + 3 + r); put("pew_r", cxI + 1, y0 + 3 + r); }
       put("rug", cxI, y1 - 2);
+      put("banner", x0 + 1, y0 + 2); put("banner", x1 - 1, y0 + 2);
       // lorebook shelves: side stacks for the chapel library (holy2 keeps a second stack)
       put("shelf", x0 + 1, y1 - 1);
       if (F === "holy2") put("shelf", x1 - 1, y1 - 1);
@@ -1146,13 +1604,17 @@ window.Buildings = (() => {
       put("furnace", x0 + 1, y0 + 1); if (F === "forge2") put("furnace", x1 - 1, y0 + 1);
       put("anvil", cxI, y0 + 2); put("barrel", x0 + 1, y1 - 1); put("barrel", x0 + 2, y1 - 1);
       put("rack", x1 - 1, y0 + 2); put("trough", cxI + 1, y0 + 3); put("rug", cxI, y1 - 1);
+      put("brazier", cxI - 1, y0 + 4);
     } else if (F === "inn") {
       put("counter", x0 + 1, y0 + 1); put("counter", x0 + 2, y0 + 1); put("table", cxI - 1, y0 + 3);
       put("table", cxI + 2, y0 + 3); put("fireplace", x1 - 1, y0 + 1); put("bunk", x0 + 1, y1 - 1);
       put("bunk", x0 + 2, y1 - 1); put("rug", cxI, y1 - 2);
+      put("bench", cxI - 1, y0 + 4); put("bench", cxI + 2, y0 + 4);
+      put("nightstand", x0 + 3, y1 - 1); put("planter", x1 - 1, y1 - 1);
     } else if (F === "shop") {
       put("counter", cxI, y0 + 2); put("shelf", x0 + 1, y0 + 1); put("shelf", x1 - 1, y0 + 1);
       put("crate", x0 + 1, y1 - 1); put("crate", x1 - 1, y1 - 1); put("rug", cxI, y1 - 2);
+      put("planter", x0 + 2, y1 - 1); put("banner", cxI, y0 + 1); put("desk", x1 - 2, y1 - 1);
     } else if (F === "barracks") {
       put("bunk", x0 + 1, y0 + 1); put("bunk", x0 + 1, y0 + 2); put("bunk", x1 - 1, y0 + 1);
       put("rack", x1 - 1, y0 + 2); put("table", cxI, y0 + 3); put("rug", cxI, y1 - 1);
@@ -1160,9 +1622,14 @@ window.Buildings = (() => {
       put("longtable", cxI - 1, y0 + 2); put("longtable", cxI, y0 + 2); put("hearth", cxI, y0 + 1);
       put("throne", cxI, y1 - 1); put("rug", cxI, y0 + 4); put("shelf", x0 + 1, y0 + 1);
       put("barrel", x1 - 1, y1 - 1);
+      put("banner", x0 + 1, y0 + 3); put("banner", x1 - 1, y0 + 3);
+      put("bench", cxI - 1, y0 + 5); put("bench", cxI + 1, y0 + 5);
+      put("brazier", x0 + 2, y1 - 1); put("brazier", x1 - 2, y1 - 1);
     } else if (F === "manor") {
       put("bed", x0 + 1, y0 + 1); put("rug", cxI, y0 + 3); put("fireplace", x1 - 1, y0 + 1);
       put("shelf", x0 + 1, y1 - 1); put("table", cxI + 1, y0 + 2); put("chair", cxI + 2, y0 + 2);
+      put("wardrobe", x1 - 1, y1 - 1); put("nightstand", x0 + 2, y0 + 1);
+      put("desk", cxI - 1, y1 - 1); put("mirror", x1 - 2, y0 + 1);
     } else if (F === "store") {
       put("crate", x0 + 1, y0 + 1); put("crate", x0 + 2, y0 + 1); put("barrel", x1 - 1, y0 + 1);
       put("crate", x0 + 1, y1 - 1); put("barrel", x1 - 1, y1 - 1); put("crate", cxI, y0 + 2);
@@ -1170,23 +1637,33 @@ window.Buildings = (() => {
       put("altar", cxI, y0 + 1); put("pool", cxI - 1, y0 + 3); put("pool", cxI + 1, y0 + 3);
       put("pew_l", cxI - 1, y0 + 4); put("pew_r", cxI + 1, y0 + 4); put("shell", x0 + 1, y0 + 1);
       put("shelf", x1 - 1, y1 - 1);
+      put("statue", x0 + 1, y1 - 1); put("fountain", cxI, y1 - 1);
     } else if (F === "shrine") {
       put("altar", cxI, y0 + 1); put("offering", cxI, y0 + 3); put("lantern_f", x0 + 1, y0 + 1);
       put("lantern_f", x1 - 1, y0 + 1); put("rug", cxI, y1 - 2); put("shelf", x0 + 1, y1 - 1);
+      put("statue", x1 - 1, y1 - 1); put("banner", cxI - 1, y0 + 2); put("banner", cxI + 1, y0 + 2);
+      put("bench", cxI - 2, y1 - 1); put("bench", cxI + 2, y1 - 1);
     } else if (F === "tea") {
       put("lowtable", cxI, y0 + 2); put("tatami", cxI - 1, y0 + 3); put("tatami", cxI + 1, y0 + 3);
       put("screen", x1 - 1, y0 + 1); put("kettle", x0 + 1, y0 + 1);
+      put("bench", cxI, y1 - 1); put("planter", x0 + 1, y1 - 1);
     } else if (F === "bath") {
       put("pool", cxI - 1, y0 + 2); put("pool", cxI + 1, y0 + 2); put("screen", x0 + 1, y0 + 1);
       put("stool", cxI, y0 + 4); put("towel", x1 - 1, y1 - 1);
+      put("bench", cxI, y1 - 1); put("mirror", x1 - 1, y0 + 1); put("fountain", x0 + 1, y1 - 1);
     } else if (F === "dojo") {
       put("mat", cxI - 1, y0 + 2); put("mat", cxI, y0 + 2); put("rack", x0 + 1, y0 + 1);
       put("rack", x1 - 1, y0 + 1); put("drum", cxI, y0 + 1);
     } else if (F === "rune") {
-      put("altar", cxI, y0 + 1); put("runecircle", cxI, y0 + 3); put("candle", cxI - 1, y0 + 1);
-      put("candle", cxI + 1, y0 + 1); put("shelf", x0 + 1, y0 + 1); put("rug", cxI, y1 - 1);
+      // Rite circles are not churches: no altar (no blessing/vestry/workbench).
+      // They keep the runecircle (recharge) + shelf + rug.
+      if (clsKey !== "rite_circle") {
+        put("altar", cxI, y0 + 1); put("candle", cxI - 1, y0 + 1);
+        put("candle", cxI + 1, y0 + 1);
+      }
+      put("runecircle", cxI, y0 + 3); put("shelf", x0 + 1, y0 + 1); put("rug", cxI, y1 - 1);
     } else if (F === "stable") {
-      // Beast lodge: hay + water + hitching posts around a central pen rug.
+      // Hatchery: hay + water + hitching posts around a central pen rug.
       // One nexus marker (runecircle-styled pen) anchors the store/retrieve UI.
       put("hay", x0 + 1, y0 + 1); put("hay", x1 - 1, y0 + 1);
       put("trough", cxI, y0 + 1); put("hitch", x0 + 1, y0 + 2); put("hitch", x1 - 1, y0 + 2);
@@ -1194,7 +1671,7 @@ window.Buildings = (() => {
       put("nexus", cxI, y1 - 1); put("rug", cxI, y0 + 2);
       put("crate", x0 + 1, y1 - 1); put("barrel", x1 - 1, y1 - 1);
     } else if (F === "beast_lodge") {
-      // Beast Lodge: breeding lodge — two pens + a gene-cradle nexus.
+      // Hatchery: breeding lodge — two pens + a gene-cradle nexus.
       // breednexus anchors the breeding UI (E opens the Breed tab).
       put("hay", x0 + 1, y0 + 1); put("hay", x1 - 1, y0 + 1);
       put("trough", cxI, y0 + 1); put("hitch", x0 + 1, y0 + 2); put("hitch", x1 - 1, y0 + 2);
@@ -1221,28 +1698,73 @@ window.Buildings = (() => {
       put("longtable", cxI - 1, y0 + 3); put("longtable", cxI + 1, y0 + 3);
       put("rug", cxI, y0 + 5); put("shelf", x0 + 1, y0 + 1); put("shelf", x1 - 1, y0 + 1);
       put("hearth", x0 + 1, y1 - 1); put("offering", x1 - 1, y1 - 1);
+      put("chandelier", cxI, y0 + 4); put("banner", cxI - 2, y0 + 1); put("banner", cxI + 2, y0 + 1);
+      put("column", x0 + 1, y0 + 3); put("column", x1 - 1, y0 + 3);
+      put("statue", x0 + 2, y1 - 1); put("fountain", x1 - 2, y1 - 1);
     } else if (F === "harbor") {
       // Harbor office / lighthouse watch: counter, crates, barrels, trough + rug.
       put("counter", cxI, y0 + 2); put("crate", x0 + 1, y0 + 1); put("barrel", x1 - 1, y0 + 1);
       put("shelf", x0 + 1, y1 - 1); put("trough", cxI + 1, y0 + 3);
       put("table", cxI - 1, y0 + 3); put("rug", cxI, y1 - 1);
       put("lantern_f", x1 - 1, y1 - 1);
+    } else if (clsKey === "grand_castle") {
+      // Royal throne room + banquet + library: the capital's heart reads
+      // palatial — red-carpet runner to the dais, twin feast rows with
+      // chairs, candle rows, guard racks, sideboard tables + library corner.
+      // Castles are for charters, not churches: no altar here (no blessing,
+      // vestry or habitus workbench). The King sits the (cxI, y0+1) throne
+      // (ensureKing reads it live); the door faces south-center, so the
+      // north dais stays clear.
+      put("throne", cxI, y0 + 1);
+      put("screen", cxI - 2, y0 + 1); put("screen", cxI + 2, y0 + 1);
+      put("candle", cxI - 1, y0 + 1); put("candle", cxI + 1, y0 + 1);
+      put("offering", cxI - 3, y0 + 1); put("offering", cxI + 3, y0 + 1);
+      for (let ry = 2; ry <= 7; ry++) put("rug", cxI, y0 + ry);
+      put("longtable", cxI - 2, y0 + 4); put("longtable", cxI + 1, y0 + 4);
+      put("longtable", cxI - 2, y0 + 6); put("longtable", cxI + 1, y0 + 6);
+      put("chair", cxI - 2, y0 + 5); put("chair", cxI + 1, y0 + 5);
+      put("chair", cxI - 3, y0 + 4); put("chair", cxI + 3, y0 + 4);
+      put("hearth", x0 + 1, y0 + 2); put("hearth", x1 - 1, y0 + 2);
+      put("rack", x0 + 1, y0 + 5); put("rack", x1 - 1, y0 + 5);
+      put("rack", x0 + 1, y0 + 7); put("rack", x1 - 1, y0 + 7);
+      put("table", cxI - 5, y0 + 9); put("table", cxI + 5, y0 + 9);
+      put("kettle", cxI - 5, y0 + 10); put("kettle", cxI + 5, y0 + 10);
+      put("lantern_f", x0 + 1, y0 + 9); put("lantern_f", x1 - 1, y0 + 9);
+      put("shelf", x1 - 1, y1 - 1); put("shelf", x1 - 2, y1 - 1);
+      put("candle", x1 - 3, y1 - 1);
+      put("chair", x1 - 1, y1 - 3); put("table", x1 - 3, y1 - 3);
+      put("rug", cxI - 4, y1 - 2); put("rug", cxI + 4, y1 - 2);
+      put("column", cxI - 4, y0 + 3); put("column", cxI + 4, y0 + 3);
+      put("column", cxI - 4, y0 + 8); put("column", cxI + 4, y0 + 8);
+      put("chandelier", cxI - 4, y0 + 5); put("chandelier", cxI + 4, y0 + 5);
+      put("statue", x0 + 1, y1 - 1); put("statue", x1 - 1, y0 + 4);
+      put("banner", cxI - 6, y0 + 1); put("banner", cxI + 6, y0 + 1);
+      put("planter", x0 + 2, y0 + 9); put("planter", x1 - 2, y0 + 9);
     } else if (F === "keep") {
-      // Castle keep great chamber: throne dais, war tables, racks, hearth, altar.
+      // Castle keep great chamber: throne dais, war tables, racks, hearth.
+      // Castles are for charters, not churches: no altar here (no blessing,
+      // habitus vestry or workbench).
       put("throne", cxI, y0 + 1); put("hearth", cxI - 2, y0 + 1); put("hearth", cxI + 2, y0 + 1);
       put("longtable", cxI - 1, y0 + 3); put("longtable", cxI + 1, y0 + 3);
       put("rack", x0 + 1, y0 + 2); put("rack", x1 - 1, y0 + 2);
-      put("altar", cxI, y1 - 2); put("rug", cxI, y0 + 5); put("shelf", x0 + 1, y1 - 1);
+      put("rug", cxI, y0 + 5); put("shelf", x0 + 1, y1 - 1);
+      put("banner", cxI - 3, y0 + 1); put("banner", cxI + 3, y0 + 1);
+      put("brazier", x0 + 1, y0 + 4); put("brazier", x1 - 1, y0 + 4);
+      put("chandelier", cxI, y0 + 4);
+      put("column", x0 + 2, y1 - 1); put("column", x1 - 2, y1 - 1);
     } else if (F === "blackmarket") {
       // Black market: counter + crates + rug heart, offering bowl for deals.
       put("counter", cxI, y0 + 2); put("crate", x0 + 1, y0 + 1); put("crate", x1 - 1, y0 + 1);
       put("rug", cxI, y1 - 2); put("offering", cxI, y1 - 1); put("shelf", x0 + 1, y1 - 1);
       put("barrel", x1 - 1, y1 - 1);
     } else if (F === "arcane") {
-      // Arcane circle: runecircle heart + altar + shelves + candles.
-      put("runecircle", cxI, y0 + 3); put("altar", cxI, y0 + 1);
+      // Arcane circle: runecircle heart + shelves + candles. No altar —
+      // holy wares (habitus vestry/workbench, blessings) live in holy
+      // buildings; the circle sells robes, staves and wands instead.
+      put("runecircle", cxI, y0 + 3);
       put("candle", cxI - 1, y0 + 1); put("candle", cxI + 1, y0 + 1);
       put("shelf", x0 + 1, y0 + 1); put("shelf", x1 - 1, y0 + 1); put("rug", cxI, y1 - 1);
+      put("desk", x0 + 1, y1 - 1); put("mirror", x1 - 1, y1 - 1);
     } else if (F === "library") {
       // Library/bookstore: shelf stacks + tables + rug reading room.
       put("shelf", x0 + 1, y0 + 1); put("shelf", x1 - 1, y0 + 1); put("shelf", x0 + 1, y0 + 2);
@@ -1250,11 +1772,14 @@ window.Buildings = (() => {
       put("chair", cxI + 1, y0 + 3);
     }
     void rng;
-    const isHall = (clsKey === "great_hall" || clsKey === "castle_keep" || clsKey === "grand_castle");
+    // v39: every capital-center castle is structural like the great hall —
+    // kings sit them, sieges never pancake them.
+    const isHall = CAPITAL_CENTER_SET[clsKey] ? true : (clsKey === "great_hall" || clsKey === "castle_keep" || clsKey === "grand_castle");
     return {
       id: `b_${s.cx}_${s.cy}_${x0}_${y0}`, classKey: clsKey, title: cls.name, isHall,
       x0, y0, x1, y1, w, h, notches, wall: wallTile, floor: floorTile, style,
-      doors, windows, furniture, settlement: { cx: s.cx, cy: s.cy, type: s.type },
+      doors, windows, furniture, innerWallSet,
+      settlement: { cx: s.cx, cy: s.cy, type: s.type },
     };
   }
 
@@ -1383,7 +1908,7 @@ window.Buildings = (() => {
       // of sakura/trees can seal the step even after the step itself is
       // cleared to PATH at bake time (verified live: shrine steps boxed in
       // by T-tiles on all three outer sides).
-      // Grove (any choppable tree species) approaches count: bake/backfill clears the
+      // Grove (tree/pine/sakura) approaches count: bake/backfill clears the
       // step itself plus one grove approach to PATH, so a tree ring never
       // seals a new placement. Base solids (water/lava/wall) and walled
       // shapes still reject — those need bridges/gates, not a clearing.
@@ -1400,7 +1925,7 @@ window.Buildings = (() => {
               let tt = null;
               try { tt = W.settleTile(nx, ny, s); } catch (e) { tt = null; }
               if (tt == null) { approach = true; break; } // wild grass outside the bands
-              if (window.CFG.TREE_TILES.has(tt)) { approach = true; break; } // grove: bake/backfill clears one to a step (every tree species)
+              try { if (window.CFG.TREE_TILES && window.CFG.TREE_TILES.has(tt)) { approach = true; break; } } catch (e) { } // grove: bake/backfill clears one to a step
               if (SOLID.has(tt)) continue;
               // inside another building's walls/floor still needs that building's door
               try {
@@ -1423,11 +1948,12 @@ window.Buildings = (() => {
     } catch (e) { return false; }
     return true;
   }
-  function ensureStablePlaced(s, out, rng) {
+  function ensureStablePlaced(s, out, rng, reserved) {
     try {
       // war camps keep no lodge — beasts penned here are not for riding
       if (s && window.World && window.World.BASE_DEF && window.World.BASE_DEF[s.type]) return;
       if (out.some(b => b && b.classKey === "stable")) return;
+      const rsv = reserved || [];
       // cross-settlement neighbours for the footprint guard below
       const neighS = overlappingNeighbours(s);
       const cls = CLASSES.stable;
@@ -1457,6 +1983,7 @@ window.Buildings = (() => {
         }
         const rect = { x0, y0, x1, y1 };
         for (const b of out) if (rectsOverlap(rect, b, gap)) return false;
+        for (const r2 of rsv) if (rectsOverlap(rect, r2, gap)) return false;
         return true;
       };
       for (let a = 0; a < 2000; a++) {
@@ -1500,7 +2027,7 @@ window.Buildings = (() => {
     try {
       if (!s || !s.type) return true;
       if (window.World && window.World.BASE_DEF && window.World.BASE_DEF[s.type]) return false;
-      // small hamlets (r<=13) only sometimes keep a beast lodge; towns and
+      // small hamlets (r<=13) only sometimes keep a hatchery; towns and
       // metros always do. Deterministic per settlement so it never flickers.
       const R = s.radius | 0 || 20;
       if (R >= 20) return true;
@@ -1510,11 +2037,12 @@ window.Buildings = (() => {
       return ((h >>> 0) % 100) < 50;
     } catch (e) { return true; }
   }
-  function ensureBeastLodgePlaced(s, out, rng) {
+  function ensureBeastLodgePlaced(s, out, rng, reserved) {
     try {
       if (s && window.World && window.World.BASE_DEF && window.World.BASE_DEF[s.type]) return;
       if (out.some(b => b && isBeastLodgeKey(b.classKey))) return;
       if (!beastLodgeWanted(s)) return;
+      const rsv = reserved || [];
       const neighS = overlappingNeighbours(s);
       const cls = CLASSES.beast_lodge;
       if (!cls) return;
@@ -1536,6 +2064,7 @@ window.Buildings = (() => {
             }
             const rect = { x0, y0, x1, y1 };
             for (const b of out) if (rectsOverlap(rect, b, gap)) return false;
+            for (const r2 of rsv) if (rectsOverlap(rect, r2, gap)) return false;
             return true;
           };
           for (let a = 0; a < 2000; a++) {
@@ -1585,29 +2114,38 @@ window.Buildings = (() => {
     _buildingInProgress.add(key);
     try {
     const rng = rngFor(s.cx, s.cy, s.type);
-    const order = LAYOUTS[s.type] || LAYOUTS.town;
+    let order = LAYOUTS[s.type] || LAYOUTS.town;
+    // Capitals embody one hearth culture: their streets wear that culture's
+    // buildings at metro scale (a village-culture capital IS a large village
+    // around its Village Keep). Crown capitals keep the imperial layout.
+    if (s.type === "capital") {
+      try {
+        const _cul = capitalCultureFor(s);
+        if (_cul && _cul !== "crown" && CAPITAL_LAYOUTS[_cul]) order = CAPITAL_LAYOUTS[_cul];
+      } catch (e) { }
+    }
     const out = [];
     // cross-settlement neighbours (usually none — then the check below is
     // a free pass and layouts are byte-identical to before).
     const neigh = overlappingNeighbours(s);
-    // fortress keeps its great hall dead-center (old behavior, now furnished)
-    if (s.type === "fortress") {
-      const cls = CLASSES.great_hall;
-      const x0 = s.cx - 5, y0 = s.cy - 3;
-      out.push(designBuilding(s, "great_hall", x0, y0, rng));
-      void cls;
-    }
-    // capital keeps its castle keep dead-center (structural, never collapses like great hall)
-    if (s.type === "capital") {
-      // v12: huge village-sized Grand Castle at the heart (throne room + garden plot).
-      const cls = CLASSES.grand_castle;
-      const x0 = s.cx - (cls.w >> 1), y0 = s.cy - (cls.h >> 1);
-      out.push(designBuilding(s, "grand_castle", x0, y0, rng));
+    // v40 dead-center castle compounds: the 20x20 castle + its 30x30 walled
+    // garden place as one unit (see capitalCompoundFor) — the fortress great
+    // hall and each capital's culture-matched center castle. Scatter keeps a
+    // 1-tile spare ring clear of the whole compound, never just the castle.
+    const reserved = [];
+    if (s.type === "fortress" || s.type === "capital") {
+      const comp = capitalCompoundFor(s);
+      if (comp) {
+        const b = designBuilding(s, comp.ck, comp.bx0, comp.by0, rng);
+        b.compound = { cx0: comp.cx0, cy0: comp.cy0, cx1: comp.cx1, cy1: comp.cy1, doorX: comp.doorX, midY: comp.midY };
+        out.push(b);
+        reserved.push({ x0: comp.cx0, y0: comp.cy0, x1: comp.cx1, y1: comp.cy1 });
+      }
     }
     for (let i = 0; i < order.length; i++) {
       const ck = order[i];
       if (s.type === "fortress" && ck === "great_hall") continue; // already placed
-      if (s.type === "capital" && (ck === "castle_keep" || ck === "grand_castle")) continue; // already placed dead-center
+      if (s.type === "capital" && CAPITAL_CENTER_SET[ck]) continue; // already placed dead-center; never scattered
       // Tier enforcement: castles only rise in the capital; city-important
       // services (shops/guilds/civic/grand holy/guards) only in MID+LARGE.
       // Hamlets keep homes + small holy + inns/stables even if a layout drifts.
@@ -1647,6 +2185,11 @@ window.Buildings = (() => {
         // checks below still reject the exact sealed cases on top of this.
         for (const b of out) if (rectsOverlap(rect, b, 1)) { ok = false; break; }
         if (!ok) continue;
+        // v39: the walled garden is reserved ground — scatter never overlaps
+        // the compound (the castle rect alone is inside `out` already, but the
+        // garden ring around it is not a building).
+        for (const rsv of reserved) if (rectsOverlap(rect, rsv, 1)) { ok = false; break; }
+        if (!ok) continue;
         placed = designBuilding(s, ck, x0, y0, rng);
         // cross-settlement guard: the whole footprint plus every door
         // front must be owned by s, else this lodge would bake as the
@@ -1663,8 +2206,8 @@ window.Buildings = (() => {
       }
     void placed;
     }
-    ensureStablePlaced(s, out, rng);
-    ensureBeastLodgePlaced(s, out, rng);
+    ensureStablePlaced(s, out, rng, reserved);
+    ensureBeastLodgePlaced(s, out, rng, reserved);
     cacheSet(key, out);
     return out;
     } finally {
@@ -2237,6 +2780,17 @@ function lawnPaletteV5(sname){
     case "felt": return {A:"#7aaa5a",dark:"#648a46",light:"#93c46e",soil:"#5a4a2c",tuft:"#4f7036"};
     case "terrace": return {A:"#c08a5a",dark:"#a06a42",light:"#d9a06e",soil:"#5e3a24",tuft:"#8a6a3a"};
     case "snowpine": return {A:"#b9c9d4",dark:"#9aabb8",light:"#d4e2ec",soil:"#4a4232",tuft:"#6a8a9a"};
+    // v27 hell + heaven lawns: estate gardens inside demon holds, the Dark
+    // Castle and the Pantheon read in-dimension — never default green.
+    case "cinder": return {A:"#4a2a1a",dark:"#38200f",light:"#5e3620",soil:"#1e0f08",tuft:"#6a3a1a"};
+    case "gore": return {A:"#6a2430",dark:"#521a24",light:"#82303c",soil:"#2a0e14",tuft:"#8a3040"};
+    case "obsidian": return {A:"#2e2440",dark:"#221a30",light:"#3e3054",soil:"#0e0a14",tuft:"#4a3866"};
+    case "flesh": return {A:"#9a5a5a",dark:"#7e4646",light:"#b06e6e",soil:"#3a1a1c",tuft:"#8a4a4c"};
+    case "marrow": return {A:"#b0a88e",dark:"#948c74",light:"#c8c0a6",soil:"#4e483c",tuft:"#8a8268"};
+    case "gloom": return {A:"#3a2a5e",dark:"#2c2050",light:"#4c3676",soil:"#140e26",tuft:"#5a4890"};
+    case "abyssal": return {A:"#161220",dark:"#0e0a16",light:"#221a30",soil:"#050308",tuft:"#2a2038"};
+    case "fallen": return {A:"#33302e",dark:"#262422",light:"#403c38",soil:"#0e0c0a",tuft:"#4a3428"};
+    case "dawn": return {A:"#e8dcae",dark:"#c8b888",light:"#f8f0cc",soil:"#8a7a52",tuft:"#d0c080"};
     case "gilt": return {A:"#6aaa62",dark:"#549050",light:"#84c47c",soil:"#4a3a28",tuft:"#46854c"};
     case "harbor": return {A:"#6aae7a",dark:"#549060",light:"#84c48e",soil:"#4a4230",tuft:"#46825a"};
     case "crown": return {A:"#6aaa62",dark:"#549050",light:"#84c47c",soil:"#3e322a",tuft:"#46854c"};
@@ -2259,7 +2813,10 @@ function lawnPaletteV5(sname){
   // A small gate sign + one class marker (cross/anvil/mug/coin/torii/...)
   // keeps the type readable without rebuilding the rectangle.
   function estateRng(b) {
-    try { return mulberry(hashStr("estate:" + b.id)); } catch (e) { return Math.random; }
+    try {
+      const ws = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0;
+      return mulberry(hashStr(ws + ":estate:" + b.id));
+    } catch (e) { return Math.random; }
   }
   function drawExteriorFor(ctx, ts, ox, oy, b) {
     // Collapsed buildings show ONLY their rubble interior: no lawn, no
@@ -2826,7 +3383,7 @@ function lawnPaletteV5(sname){
   // caravanserai/bazaar/lighthouse are houses with holy/market/tower painters).
   // Every hearth culture gets its OWN castle class (see castleFormFor).
   function isTrueCastleKey(ck) {
-    return !!{ grand_castle: 1, castle_keep: 1, palace: 1, great_hall: 1, khan_hall: 1, terrace_hall: 1, ice_hall: 1, village_keep: 1, town_keep: 1, city_citadel: 1, tide_keep: 1, sakura_castle: 1, sun_keep: 1, gilt_keep: 1, harbor_keep: 1, bull_hall: 1, wight_throne: 1, orc_hall: 1, moss_hall: 1, alpha_mound: 1, kobold_nook: 1, matriarch_perch: 1, pit_chapel: 1 }[ck];
+    return !!{ grand_castle: 1, castle_keep: 1, palace: 1, great_hall: 1, khan_hall: 1, terrace_hall: 1, steppe_keep: 1, mesa_keep: 1, ice_hall: 1, village_keep: 1, town_keep: 1, city_citadel: 1, tide_keep: 1, sakura_castle: 1, sun_keep: 1, gilt_keep: 1, harbor_keep: 1, courthouse: 1, bull_hall: 1, wight_throne: 1, orc_hall: 1, moss_hall: 1, alpha_mound: 1, kobold_nook: 1, matriarch_perch: 1, pit_chapel: 1 }[ck];
   }
   // Per-culture castle form: silhouette + roof + wall grammar. No two hearth
   // castles share a form — that was the v7 complaint (same grammar, paint only).
@@ -2841,9 +3398,12 @@ function lawnPaletteV5(sname){
     if (ck === "harbor_keep") return "seafort";
     if (ck === "grand_castle" || ck === "castle_keep") return "royal";
     if (ck === "palace") return "palatial";
+    if (ck === "courthouse") return "civic";
     if (ck === "great_hall") return "ironhold";
     if (ck === "khan_hall") return "ordos";
     if (ck === "terrace_hall") return "cliff";
+    if (ck === "steppe_keep") return "ordos";
+    if (ck === "mesa_keep") return "cliff";
     if (ck === "ice_hall") return "icekeep";
     if (ck === "bull_hall") return "bullhorn";
     if (ck === "wight_throne") return "pale";
@@ -2855,62 +3415,230 @@ function lawnPaletteV5(sname){
     if (ck === "pit_chapel") return "pit";
     return "generic";
   }
+  // v43 realism kit: tonal helpers + carved windows + arch voussoirs. All
+  // deterministic (seeded hr) and bounded (a few dozen fills per surface),
+  // since exteriors repaint every frame for buildings in view.
+  function shadeHex(hex, f) {
+    try {
+      const n = parseInt(String(hex).slice(1), 16);
+      if (!isFinite(n)) return hex;
+      const m = (c) => Math.max(0, Math.min(255, Math.round(c * f)));
+      return "rgb(" + m((n >> 16) & 255) + "," + m((n >> 8) & 255) + "," + m(n & 255) + ")";
+    } catch (e) { return hex; }
+  }
+  function vGrad(ctx, y, h, c0, c1) {
+    try {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, c0); g.addColorStop(1, c1);
+      ctx.fillStyle = g;
+    } catch (e) { ctx.fillStyle = c1; }
+  }
+  // Carved window: chiseled surround (lit lintel, shaded jamb), glass with a
+  // dusk-warm gradient + hot core, mullion cross with a lit edge, glint, and
+  // a sill casting its own little shadow. arch=true rounds the head.
+  function castleWindow(ctx, x, y, w, h, u, warm, trimC, arch) {
+    const r = w / 2;
+    const glassTop = warm ? "#ffedb5" : "#ffe9a0";
+    const glassMid = warm ? "#ffc95e" : "#ffd97a";
+    const glassBot = warm ? "#a34d12" : "#c98a2e";
+    const glassPath = () => {
+      ctx.beginPath();
+      if (arch) {
+        ctx.moveTo(x, y + h);
+        ctx.lineTo(x, y + r);
+        ctx.arc(x + r, y + r, r, Math.PI, 0);
+        ctx.lineTo(x + w, y + h);
+      } else { ctx.rect(x, y, w, h); }
+      ctx.closePath();
+    };
+    // surround: dark socket, then a lit lip up top / shaded seat below
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    if (arch) {
+      ctx.beginPath();
+      ctx.moveTo(x - 1.6 * u, y + h + 1.6 * u);
+      ctx.lineTo(x - 1.6 * u, y + r);
+      ctx.arc(x + r, y + r, r + 1.6 * u, Math.PI, 0);
+      ctx.lineTo(x + w + 1.6 * u, y + h + 1.6 * u);
+      ctx.closePath(); ctx.fill();
+    } else { ctx.fillRect(x - 1.6 * u, y - 1.6 * u, w + 3.2 * u, h + 3.2 * u); }
+    ctx.fillStyle = "rgba(255,250,235,0.55)";
+    if (arch) {
+      ctx.beginPath(); ctx.arc(x + r, y + r, r + 1.6 * u, Math.PI * 1.05, Math.PI * 1.55); ctx.lineWidth = Math.max(1, 1.4 * u); ctx.strokeStyle = "rgba(255,250,235,0.55)"; ctx.stroke();
+    } else {
+      ctx.fillRect(x - 1.6 * u, y - 1.6 * u, w + 3.2 * u, 1.4 * u);
+      ctx.fillRect(x - 1.6 * u, y - 1.6 * u, 1.4 * u, h + 3.2 * u);
+    }
+    // glass
+    try {
+      const g = ctx.createLinearGradient(0, y - (arch ? r : 0), 0, y + h);
+      g.addColorStop(0, glassTop); g.addColorStop(arch ? 0.5 : 0.45, glassMid); g.addColorStop(1, glassBot);
+      ctx.fillStyle = g;
+    } catch (e) { ctx.fillStyle = glassMid; }
+    glassPath(); ctx.fill();
+    // mullions with a lit edge, glint, sill + shadow
+    ctx.fillStyle = trimC;
+    ctx.fillRect(x + w / 2 - u, y + (arch ? r * 0.5 : 0), 2 * u, h - (arch ? r * 0.5 : 0));
+    if (!arch) ctx.fillRect(x, y + h / 2 - u, w, 2 * u);
+    else { ctx.fillStyle = trimC; ctx.beginPath(); ctx.arc(x + r, y + r, 1.2 * u, 0, 7); ctx.fill(); }
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.fillRect(x + w / 2 - u, y + (arch ? r * 0.5 : 0), 1, h - (arch ? r * 0.5 : 0));
+    ctx.fillStyle = "rgba(255,255,255,0.65)";
+    ctx.fillRect(x + 1 * u, y + (arch ? r + 1 * u : 1 * u), Math.max(1, w * 0.28), 1.4 * u);
+    ctx.fillStyle = "rgba(255,250,235,0.5)";
+    ctx.fillRect(x - 2 * u, y + h, w + 4 * u, 1.6 * u);
+    ctx.fillStyle = "rgba(0,0,0,0.3)";
+    ctx.fillRect(x - 2 * u, y + h + 1.6 * u, w + 4 * u, 1.6 * u);
+  }
+  // Wedge ring of arch stones around a gate mouth + a paler keystone.
+  function castleVoussoirs(ctx, cx, cy, r, u, cA, cB) {
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const a0 = Math.PI + (i / n) * Math.PI, a1 = Math.PI + ((i + 1) / n) * Math.PI;
+      ctx.fillStyle = (i === ((n - 1) >> 1)) ? shadeHex(cB, 1.3) : (i % 2 ? cA : cB);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, a0, a1);
+      ctx.arc(cx, cy, Math.max(1, r - 3.6 * u), a1, a0, true);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = Math.max(1, 1.2 * u);
+    ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0); ctx.stroke();
+  }
   function castleBattlements(ctx, x, y, w, u, capC, trimC) {
     const m = Math.max(3 * u, 4), gap = m * 0.9, h = Math.max(3 * u, 5);
     ctx.fillStyle = capC;
     ctx.fillRect(x, y, w, Math.max(2, 2.4 * u));
-    ctx.fillStyle = trimC;
+    ctx.fillStyle = "rgba(255,255,255,0.16)";
+    ctx.fillRect(x, y, w, 1);
     for (let xx = x; xx + m * 0.6 < x + w + 1; xx += m + gap) {
+      // lit face, shaded flank, sunlit cap: cut stone, not a cartoon bar
+      ctx.fillStyle = "rgba(0,0,0,0.30)";
+      ctx.fillRect(xx + 1 * u, y - h + 1 * u, m, h + 2 * u);
+      vGrad(ctx, y - h, h + 2 * u, shadeHex(capC, 1.14), shadeHex(capC, 0.82));
       ctx.fillRect(xx, y - h, m, h + 2 * u);
-      ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(xx, y - h, m, 1.4 * u);
-      ctx.fillStyle = trimC;
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.fillRect(xx + m - Math.max(1.2, 1.6 * u), y - h, Math.max(1.2, 1.6 * u), h + 2 * u);
+      ctx.fillStyle = "rgba(255,255,255,0.30)";
+      ctx.fillRect(xx, y - h, m, Math.max(1, 1.2 * u));
     }
   }
   function castleWallCourses(ctx, x, y, w, h, ts, u, stone, wallC, trimC, hr) {
-    ctx.fillStyle = wallC;
+    // Raking-light render: sunlit crown fading into grounded shade, plus a
+    // warm kiss from the upper-left and cool shade pooling lower-right, so
+    // the mass reads as lit masonry instead of a flat cartoon panel.
+    try {
+      const g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, shadeHex(wallC, 1.14));
+      g.addColorStop(0.55, wallC);
+      g.addColorStop(1, shadeHex(wallC, 0.60));
+      ctx.fillStyle = g;
+    } catch (e) { ctx.fillStyle = wallC; }
     ctx.fillRect(x, y, w, h);
-    // sun shade: left lit, right shaded, base grounded
-    ctx.fillStyle = "rgba(255,255,255,0.10)";
-    ctx.fillRect(x, y, Math.max(1.5, 2 * u), h);
-    ctx.fillStyle = "rgba(0,0,0,0.14)";
-    ctx.fillRect(x + w - Math.max(1.5, 2.4 * u), y, Math.max(1.5, 2.4 * u), h);
-    ctx.fillStyle = "rgba(0,0,0,0.20)";
-    ctx.fillRect(x, y + h - Math.max(2, 3 * u), w, Math.max(2, 3 * u));
+    try {
+      const g2 = ctx.createLinearGradient(x, y, x + w, y + h);
+      g2.addColorStop(0, "rgba(255,244,220,0.12)");
+      g2.addColorStop(0.5, "rgba(255,255,255,0)");
+      g2.addColorStop(1, "rgba(10,10,30,0.18)");
+      ctx.fillStyle = g2;
+      ctx.fillRect(x, y, w, h);
+    } catch (e) {}
     if (stone) {
-      const ch = Math.max(5, ts * 0.22);
+      // Ashlar courses: every block gets its own sun-struck or weathered
+      // tone, mortar joints carry a shadow + lime bevel, quoins anchor the
+      // corners, and a few rain streaks / moss patches / cracks age it.
+      const ch = Math.max(5, ts * 0.22), bw = ch * 1.8;
       let row = 0;
       for (let yy = y; yy < y + h; yy += ch, row++) {
-        ctx.fillStyle = row % 2 ? "rgba(0,0,0,0.22)" : "rgba(0,0,0,0.10)";
-        ctx.fillRect(x, yy + ch - 1.4 * u, w, 1.4 * u);
-        for (let xx = x + (row % 2 ? ch * 0.9 : ch * 0.4); xx < x + w; xx += ch * 1.8) {
-          ctx.fillStyle = "rgba(0,0,0,0.22)";
-          ctx.fillRect(xx, yy, 1.4 * u, ch);
+        const off = (row % 2 ? bw * 0.5 : bw * 0.22);
+        const rh = Math.min(ch, y + h - yy);
+        for (let xx = x - bw + off; xx < x + w; xx += bw) {
+          const bx0 = Math.max(xx, x), bx1 = Math.min(xx + bw, x + w);
+          if (bx1 - bx0 < 1) continue;
+          const j = hr();
+          if (j < 0.30) ctx.fillStyle = "rgba(255,250,235," + (0.04 + j * 0.14).toFixed(3) + ")";
+          else if (j > 0.70) ctx.fillStyle = "rgba(8,8,16," + ((j - 0.70) * 0.30).toFixed(3) + ")";
+          else continue;
+          ctx.fillRect(bx0, yy, bx1 - bx0, rh);
         }
+        // mortar shadow + lime highlight beneath: carved relief, not a stripe
+        ctx.fillStyle = row % 2 ? "rgba(0,0,0,0.30)" : "rgba(0,0,0,0.18)";
+        ctx.fillRect(x, yy + ch - 1.6 * u, w, 1.6 * u);
         ctx.fillStyle = "rgba(255,255,255,0.10)";
-        ctx.fillRect(x, yy, w, 1);
+        ctx.fillRect(x, yy + ch - 0.6 * u, w, Math.max(1, 0.8 * u));
+        for (let xx = x + off; xx < x + w; xx += bw) {
+          ctx.fillStyle = "rgba(0,0,0,0.26)";
+          ctx.fillRect(xx, yy, 1.4 * u, rh);
+          ctx.fillStyle = "rgba(255,255,255,0.08)";
+          ctx.fillRect(xx + 1.4 * u, yy, 1, rh);
+        }
       }
-      // quoins: alternating corner blocks on stone keeps/towers
-      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      // quoins: alternating corner blocks with a sunlit cap each
       const qh = Math.max(4, ts * 0.16);
       for (let yy = y, qi = 0; yy < y + h - 1; yy += qh, qi++) {
         const qw = Math.max(3, ts * (qi % 2 ? 0.14 : 0.22));
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
         ctx.fillRect(x, yy, qw, qh * 0.8);
         ctx.fillRect(x + w - qw, yy + (qi % 2 ? qh * 0.4 : 0), qw, qh * 0.8);
+        ctx.fillStyle = "rgba(255,250,235,0.20)";
+        ctx.fillRect(x, yy, qw, 1);
+        ctx.fillRect(x + w - qw, yy + (qi % 2 ? qh * 0.4 : 0), qw, 1);
+      }
+      // rain streaks bleeding down from the crown
+      for (let i = 0; i < 3; i++) {
+        const sx = x + hr() * w, sw = Math.max(2, ts * (0.06 + hr() * 0.08));
+        ctx.fillStyle = "rgba(20,20,28," + (0.05 + hr() * 0.06).toFixed(3) + ")";
+        ctx.fillRect(sx, y + hr() * h * 0.3, sw, h * (0.3 + hr() * 0.5));
+      }
+      // moss colonizing the foot of the wall
+      for (let i = 0; i < 3; i++) {
+        const mx = x + hr() * w, my = y + h - Math.max(3, ts * 0.2) * hr() - 2 * u;
+        ctx.fillStyle = "rgba(74,124,60," + (0.25 + hr() * 0.20).toFixed(3) + ")";
+        ctx.beginPath(); ctx.ellipse(mx, my, Math.max(3, ts * 0.12) * (0.6 + hr() * 0.8), Math.max(2, ts * 0.06), 0, 0, 7); ctx.fill();
+        ctx.fillStyle = "rgba(30,60,26,0.4)";
+        ctx.fillRect(mx - 2 * u, my - 1 * u, 3 * u, 1.4 * u);
+      }
+      // the odd settlement crack, jagged with a lit lip
+      if (hr() < 0.6) {
+        let cxp = x + hr() * w, cyp = y + hr() * h * 0.4;
+        ctx.strokeStyle = "rgba(0,0,0,0.42)"; ctx.lineWidth = Math.max(1, 1.2 * u);
+        const cpts = [[cxp, cyp]];
+        for (let s = 0; s < 4; s++) { cxp += (hr() - 0.5) * ts * 0.2; cyp += ts * 0.16; cpts.push([cxp, cyp]); }
+        ctx.beginPath(); ctx.moveTo(cpts[0][0], cpts[0][1]);
+        for (const cp of cpts.slice(1)) ctx.lineTo(cp[0], cp[1]);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(255,250,235,0.18)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(cpts[0][0] + 1.2, cpts[0][1]);
+        for (const cp of cpts.slice(1)) ctx.lineTo(cp[0] + 1.2, cp[1]);
+        ctx.stroke();
       }
       ctx.fillStyle = "rgba(255,255,255,0.08)";
       for (let i = 0; i < 6; i++) ctx.fillRect(x + hr() * w, y + hr() * h, 2 * u, 1.4 * u);
     } else {
-      ctx.fillStyle = "rgba(120,90,50,0.20)";
-      for (let i = 0; i < 12; i++) ctx.fillRect(x + hr() * w, y + hr() * h, 2.4 * u, 1.6 * u);
+      // Timber render: oak beams with grain + knots over mottled plaster,
+      // beams modeled with a lit crown and shaded foot, not black bars.
       ctx.fillStyle = trimC;
       const bw = Math.max(2, ts * 0.08);
       ctx.fillRect(x, y, w, bw);
       ctx.fillRect(x, y + h * 0.5, w, bw);
-      // timber studs
-      ctx.fillStyle = "rgba(0,0,0,0.25)";
-      for (let xx = x + w * 0.18; xx < x + w - 2; xx += Math.max(9 * u, ts * 0.4)) {
-        ctx.fillRect(xx, y + bw, Math.max(1.5, 2 * u), h - bw);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(x, y + h * 0.5, w, 1);
+      for (let xx = x + w * 0.14; xx < x + w - 2; xx += Math.max(9 * u, ts * 0.4)) {
+        const sw = Math.max(1.5, 2.2 * u);
+        try {
+          const sg = ctx.createLinearGradient(xx, 0, xx + sw, 0);
+          sg.addColorStop(0, shadeHex(trimC, 1.4)); sg.addColorStop(0.5, trimC); sg.addColorStop(1, shadeHex(trimC, 0.55));
+          ctx.fillStyle = sg;
+        } catch (e) { ctx.fillStyle = trimC; }
+        ctx.fillRect(xx, y + bw, sw, h - bw);
+        ctx.fillStyle = "rgba(0,0,0,0.30)";
+        for (let i = 0; i < 3; i++) ctx.fillRect(xx + hr() * sw, y + bw + hr() * Math.max(1, h - bw), 1, Math.max(2, ts * 0.08));
+      }
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = "rgba(30,18,8,0.55)";
+        ctx.beginPath(); ctx.ellipse(x + hr() * w, y + hr() * h, Math.max(1.5, 2 * u), Math.max(1, 1.4 * u), 0, 0, 7); ctx.fill();
+      }
+      for (let i = 0; i < 10; i++) {
+        ctx.fillStyle = hr() < 0.5 ? "rgba(255,255,255,0.05)" : "rgba(120,90,50,0.10)";
+        ctx.fillRect(x + hr() * w, y + hr() * h, Math.max(1.5, 2.4 * u), Math.max(1.5, 2 * u));
       }
     }
   }
@@ -2942,12 +3670,29 @@ function lawnPaletteV5(sname){
       return;
     }
     if (sname === "adobe" || sname === "felt" || sname === "gilt") {
-      // dome: sand / white felt / gilt copper
-      ctx.fillStyle = roofC;
+      // dome: sand / white felt / gilt copper, modeled with a lit crown,
+      // shaded haunch and ribs fanning from the finial
+      try {
+        const dg = ctx.createLinearGradient(cx - w * 0.5, y, cx + w * 0.5, y + rh);
+        dg.addColorStop(0, shadeHex(roofC, 1.22));
+        dg.addColorStop(0.5, roofC);
+        dg.addColorStop(1, shadeHex(roofC, 0.58));
+        ctx.fillStyle = dg;
+      } catch (e) { ctx.fillStyle = roofC; }
       ctx.beginPath(); ctx.arc(cx, y + rh * 0.92, w * 0.52, Math.PI, 0); ctx.fill();
-      ctx.lineWidth = Math.max(1.5, 2 * u); ctx.strokeStyle = trimC; ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,0.22)";
-      ctx.beginPath(); ctx.arc(cx - w * 0.16, y + rh * 0.48, w * 0.10, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(255,252,240,0.28)";
+      ctx.beginPath(); ctx.ellipse(cx - w * 0.17, y + rh * 0.40, w * 0.20, rh * 0.24, -0.5, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(0,0,20,0.22)";
+      ctx.beginPath(); ctx.ellipse(cx + w * 0.19, y + rh * 0.66, w * 0.19, rh * 0.24, -0.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = Math.max(1, 1.3 * u);
+      for (const f of [-0.32, -0.16, 0, 0.16, 0.32]) {
+        ctx.beginPath(); ctx.moveTo(cx + f * w * 0.1, y + 2 * u);
+        ctx.quadraticCurveTo(cx + f * w, y + rh * 0.5, cx + f * w * 1.30, y + rh * 0.92); ctx.stroke();
+      }
+      ctx.strokeStyle = "rgba(255,252,240,0.20)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, y + rh * 0.92, w * 0.52, Math.PI * 1.08, Math.PI * 1.42); ctx.stroke();
+      ctx.lineWidth = Math.max(1.5, 2 * u); ctx.strokeStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath(); ctx.arc(cx, y + rh * 0.92, w * 0.52, Math.PI, 0); ctx.stroke();
       if (sname === "felt") {
         ctx.fillStyle = "#c94e3a";
         ctx.fillRect(x + 1 * u, y + rh * 0.86, w - 2 * u, Math.max(2, 3 * u));
@@ -2981,11 +3726,50 @@ function lawnPaletteV5(sname){
     }
     // default: steep spire (snow capped for snowpine, ember tipped for iron)
     const apexY = y;
-    ctx.fillStyle = roofC;
-    ctx.beginPath();
-    ctx.moveTo(x - 2 * u, y + rh); ctx.lineTo(cx, apexY); ctx.lineTo(x + w + 2 * u, y + rh);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = Math.max(1.6, 2 * u); ctx.strokeStyle = trimC; ctx.stroke();
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.moveTo(x - 2 * u, y + rh); ctx.lineTo(cx, apexY); ctx.lineTo(x + w + 2 * u, y + rh);
+      ctx.closePath(); ctx.clip();
+    } catch (e) {}
+    // sunlit west slope, shaded east slope: one gradient, no flat panel
+    try {
+      const sg = ctx.createLinearGradient(x - 2 * u, 0, x + w + 2 * u, 0);
+      sg.addColorStop(0, shadeHex(roofC, 1.30));
+      sg.addColorStop(0.45, roofC);
+      sg.addColorStop(1, shadeHex(roofC, 0.52));
+      ctx.fillStyle = sg;
+    } catch (e) { ctx.fillStyle = roofC; }
+    ctx.fillRect(x - 2 * u, y, w + 4 * u, rh);
+    // shingle courses stepping down the slope + a few lifted shingles
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    const srows = Math.max(3, Math.min(7, Math.round(rh / Math.max(8, rh * 0.16))));
+    for (let i = 1; i <= srows; i++) {
+      const syy = y + (rh * i) / (srows + 1);
+      const half = (w / 2 + 2 * u) * ((syy - y) / rh);
+      ctx.fillRect(cx - half, syy, half * 2, Math.max(1, 1.2 * u));
+      if (i % 2 === 0) {
+        for (let sx = cx - half + 2 * u; sx < cx + half - 2 * u; sx += Math.max(6 * u, w / 12)) {
+          ctx.fillRect(sx, syy, 1.2 * u, Math.max(2, 2.6 * u));
+        }
+      }
+    }
+    // grime washing toward the eaves + deep eave shadow grounding the roof
+    try {
+      const eg = ctx.createLinearGradient(0, y + rh * 0.55, 0, y + rh);
+      eg.addColorStop(0, "rgba(0,0,0,0)"); eg.addColorStop(1, "rgba(0,0,0,0.34)");
+      ctx.fillStyle = eg;
+      ctx.fillRect(x - 2 * u, y + rh * 0.55, w + 4 * u, rh * 0.45);
+    } catch (e) {}
+    try { ctx.restore(); } catch (e) {}
+    // soft arrises: lit ridge-line up the west slope, shade down the east —
+    // no hard cartoon outline
+    ctx.strokeStyle = "rgba(255,250,235,0.45)"; ctx.lineWidth = Math.max(1, 1.2 * u);
+    ctx.beginPath(); ctx.moveTo(x - 2 * u, y + rh); ctx.lineTo(cx, apexY); ctx.stroke();
+    ctx.strokeStyle = "rgba(0,0,0,0.40)"; ctx.lineWidth = Math.max(1.2, 1.8 * u);
+    ctx.beginPath(); ctx.moveTo(cx, apexY); ctx.lineTo(x + w + 2 * u, y + rh); ctx.stroke();
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(x - 2 * u, y + rh - 1.4 * u, w + 4 * u, 1.4 * u);
     if (sname === "snowpine") {
       ctx.fillStyle = "rgba(240,246,252,0.92)";
       ctx.beginPath();
@@ -3010,19 +3794,40 @@ function lawnPaletteV5(sname){
     }
   }
   function castlePennant(ctx, x, y, len, u, col) {
-    ctx.fillStyle = col;
+    // rippling cloth: shaded fly end, lit hoist, stitched edge
+    try {
+      const pg = ctx.createLinearGradient(x, 0, x + len, 0);
+      pg.addColorStop(0, shadeHex(col, 1.15)); pg.addColorStop(1, shadeHex(col, 0.72));
+      ctx.fillStyle = pg;
+    } catch (e) { ctx.fillStyle = col; }
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y + 3 * u); ctx.lineTo(x, y + 6 * u); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.25)";
+    ctx.fillRect(x + 1 * u, y + 1 * u, Math.max(1, len * 0.3), 1.2 * u);
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(x + len - Math.max(1.5, 2 * u), y + 1.5 * u, Math.max(1.5, 2 * u), 3 * u);
   }
   function castleBanner(ctx, x, y, w, h, u, cloth, sigil) {
     ctx.fillStyle = "rgba(0,0,0,0.30)";
     ctx.fillRect(x + 1.2 * u, y + 1.5 * u, w, h);
-    ctx.fillStyle = cloth;
+    try {
+      const bg = ctx.createLinearGradient(x, 0, x + w, 0);
+      bg.addColorStop(0, shadeHex(cloth, 1.18)); bg.addColorStop(0.5, cloth); bg.addColorStop(1, shadeHex(cloth, 0.62));
+      ctx.fillStyle = bg;
+    } catch (e) { ctx.fillStyle = cloth; }
     ctx.fillRect(x, y, w, h);
+    // hanging folds
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
+    ctx.fillRect(x + w * 0.22, y, Math.max(1, 1.6 * u), h);
+    ctx.fillRect(x + w * 0.68, y, Math.max(1, 1.6 * u), h);
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.fillRect(x + w * 0.22 + Math.max(1, 1.6 * u), y, 1, h);
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.fillRect(x, y + h - 2.4 * u, w, 2.4 * u);
     ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w / 2, y + h + 4 * u); ctx.lineTo(x + w, y + h); ctx.closePath(); ctx.fill();
     ctx.fillStyle = sigil;
     ctx.beginPath(); ctx.arc(x + w / 2, y + h * 0.38, Math.min(w * 0.22, 3.4 * u), 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath(); ctx.arc(x + w / 2 - 1 * u, y + h * 0.38 - 1 * u, Math.min(w * 0.11, 1.6 * u), 0, 7); ctx.fill();
     ctx.fillStyle = "#2b2118";
     ctx.fillRect(x + w / 2 - 1 * u, y + 1 * u, 2 * u, 3 * u);
   }
@@ -3032,16 +3837,150 @@ function lawnPaletteV5(sname){
     const m = Math.max(4 * u, 6), gap = m * 0.7, h = Math.max(4 * u, 7);
     ctx.fillStyle = capC;
     ctx.fillRect(x, y, w, Math.max(2, 2.4 * u));
-    ctx.fillStyle = trimC;
+    ctx.fillStyle = "rgba(255,255,255,0.14)";
+    ctx.fillRect(x, y, w, 1);
     for (let xx = x; xx + m * 0.6 < x + w + 1; xx += m + gap) {
+      ctx.fillStyle = "rgba(0,0,0,0.30)";
+      ctx.fillRect(xx + 1 * u, y - h + 1 * u, m, h + 2 * u);
+      vGrad(ctx, y - h, h + 2 * u, shadeHex(capC, 1.14), shadeHex(capC, 0.82));
       ctx.fillRect(xx, y - h, m, h + 2 * u);
-      ctx.fillStyle = "rgba(255,255,255,0.14)";
-      ctx.fillRect(xx, y - h, m, 1.4 * u);
-      ctx.fillStyle = trimC;
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.fillRect(xx + m - Math.max(1.2, 1.6 * u), y - h, Math.max(1.2, 1.6 * u), h + 2 * u);
+      ctx.fillStyle = "rgba(255,255,255,0.30)";
+      ctx.fillRect(xx, y - h, m, Math.max(1, 1.2 * u));
     }
   }
   // v8 bespoke: Kyoto/Himeji tenshu — white plaster tiers, black timber bands,
   // curved dark roofs, stone base, gold shachi. No torii (that belongs to the shrine).
+  // Formal castle grounds (v42): the exterior mask used to fill the plot
+  // wall-to-wall with keep, leaving no lawn. Center castles now sit slimmer
+  // so the foreground strip below the platform and the side margins read as
+  // gardens: symmetric edged parterre beds with alternating blooms flanking
+  // the gate walk, knot beds beside the curtain, topiary balls/cones, and
+  // petal scatter. Painted AFTER the mass so blooms sit on the lawn, clipped
+  // to the free margins so nothing ever covers the keep, gate or walks.
+  function castleFlowerCols(sname) {
+    if (sname === "tile") return ["#e8a0c0", "#f2f2f2", "#ffd93d", "#c77dff"];
+    if (sname === "iron" || sname === "slate" || sname === "ironhide") return ["#e8e4d8", "#ffd93d", "#c77dff", "#ff6b6b"];
+    if (sname === "cowl") return ["#c77dff", "#8a4ae0", "#e8a0c0", "#7fd4ff"];
+    if (sname === "pale" || sname === "bonehide") return ["#e8e4d8", "#d9c9a0", "#c9b98a", "#ff8a5e"];
+    if (sname === "canal" || sname === "coil" || sname === "harbor") return ["#7fd4ff", "#f2f2f2", "#ffd93d", "#ff8a5e"];
+    return ["#e8546a", "#ffd93d", "#f2f2f2", "#e8a0c0", "#ff8a2e"];
+  }
+  function castleBloom(ctx, x, y, r, u, col) {
+    ctx.fillStyle = "#2e7d3a";
+    ctx.fillRect(x - 1.2 * u, y - 1 * u, 2.4 * u, 5 * u);
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y - 2 * u, r, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    ctx.beginPath(); ctx.arc(x - r * 0.4, y - 2 * u - r * 0.4, r * 0.35, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + r * 0.4, y - 2 * u + r * 0.1, r * 0.3, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fff3b0";
+    ctx.beginPath(); ctx.arc(x, y - 2 * u, r * 0.36, 0, 7); ctx.fill();
+  }
+  function castleBed(ctx, bx, by, bw, bh, u, ts, cols, seed, soilC) {
+    if (!(bw > ts * 0.45 && bh > ts * 0.35)) return;
+    ctx.fillStyle = "rgba(0,0,0,0.30)";
+    ctx.fillRect(bx - 2 * u, by - 2 * u, bw + 4 * u, bh + 4 * u);
+    ctx.fillStyle = "#2e5a2e";
+    ctx.fillRect(bx - 2 * u, by - 2 * u, bw + 4 * u, bh + 4 * u);
+    ctx.fillStyle = soilC || "#4a3826";
+    ctx.fillRect(bx, by, bw, bh);
+    const per = Math.max(2, Math.floor(bw / (9 * u)));
+    for (let row = 0; row < 2; row++) {
+      const yy = by + bh * (row === 0 ? 0.34 : 0.70);
+      for (let i = 0; i < per; i++) {
+        const xx = bx + (bw * (i + 0.5)) / per + ((row + seed) % 2 ? 3 * u : -3 * u) * 0.4;
+        castleBloom(ctx, xx, yy, (row === 0 ? 3.4 : 2.7) * u, u, cols[(i + row * 2 + seed) % cols.length]);
+      }
+    }
+  }
+  function castleTopiaryBall(ctx, x, y, r, u) {
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath(); ctx.ellipse(x, y + r * 0.5, r, r * 0.5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#2e7d3a";
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = "#3f9a46";
+    ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.65, 0, 7); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    ctx.beginPath(); ctx.arc(x - r * 0.32, y - r * 0.38, r * 0.28, 0, 7); ctx.fill();
+  }
+  function castleTopiaryCone(ctx, x, y, w, h, u) {
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.beginPath(); ctx.ellipse(x, y + 1 * u, w * 0.6, 2 * u, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#2e7d3a";
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y); ctx.lineTo(x, y - h); ctx.lineTo(x + w / 2, y);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#3f9a46";
+    ctx.beginPath();
+    ctx.moveTo(x - w * 0.18, y - h * 0.1); ctx.lineTo(x, y - h); ctx.lineTo(x + w * 0.18, y - h * 0.1);
+    ctx.closePath(); ctx.fill();
+  }
+  function drawCastleGrounds(ctx, o) {
+    try {
+      const px0 = o.px0, py0 = o.py0, PW = o.PW, PH = o.PH;
+      const cx0 = o.cx0, cw = o.cw, baseY = o.baseY, midX = o.midX;
+      const ts = o.ts, u = o.u, sname = o.sname || "shingle";
+      if (!(PW > 0 && PH > 0 && cw > 0)) return;
+      const cols = castleFlowerCols(sname);
+      const fgTop = baseY + 4 * u, fgBot = py0 + PH - 3 * u, fgH = fgBot - fgTop;
+      const walkHalf = (o.gw || ts) / 2 + 7 * u;
+      // Forecourt parterres: long symmetric beds left + right of the gate walk.
+      if (fgH > ts * 0.40) {
+        const bedL0 = px0 + 4 * u, bedL1 = midX - walkHalf;
+        const bedR0 = midX + walkHalf, bedR1 = px0 + PW - 4 * u;
+        castleBed(ctx, bedL0, fgTop, bedL1 - bedL0, fgH, u, ts, cols, 1);
+        castleBed(ctx, bedR0, fgTop, bedR1 - bedR0, fgH, u, ts, cols, 3);
+        // Topiary balls at the outer ends + flanking the gate mouth.
+        const br = Math.max(3 * u, ts * 0.14);
+        if (bedL1 - bedL0 > ts * 0.6) castleTopiaryBall(ctx, bedL0 + 5 * u, fgTop + fgH / 2, br, u);
+        if (bedR1 - bedR0 > ts * 0.6) castleTopiaryBall(ctx, bedR1 - 5 * u, fgTop + fgH / 2, br, u);
+        castleTopiaryBall(ctx, midX - walkHalf + 2 * u, fgTop + 5 * u, br * 0.9, u);
+        castleTopiaryBall(ctx, midX + walkHalf - 2 * u, fgTop + 5 * u, br * 0.9, u);
+      }
+      // Side knot beds in the freed side margins, below the curtain line.
+      const sideY = baseY - Math.min(PH * 0.22, ts * 2.2);
+      const sideH = Math.min(PH * 0.16, ts * 1.4);
+      const sL0 = px0 + 3 * u, sL1 = cx0 - 3 * u;
+      const sR0 = cx0 + cw + 3 * u, sR1 = px0 + PW - 3 * u;
+      if (sL1 - sL0 > ts * 0.5) castleBed(ctx, sL0, sideY, sL1 - sL0, sideH, u, ts, cols, 5);
+      if (sR1 - sR0 > ts * 0.5) castleBed(ctx, sR0, sideY, sR1 - sR0, sideH, u, ts, cols, 7);
+      // Corner topiary cones where the plot corners are free.
+      const cwCone = Math.max(6 * u, ts * 0.30), chCone = Math.max(10 * u, ts * 0.5);
+      castleTopiaryCone(ctx, px0 + 8 * u, py0 + PH - 6 * u, cwCone, chCone, u);
+      castleTopiaryCone(ctx, px0 + PW - 8 * u, py0 + PH - 6 * u, cwCone, chCone, u);
+      // Petal + tuft scatter, strictly inside the free margins.
+      const rr = o.hr || Math.random;
+      ctx.fillStyle = "#3f9a46";
+      for (let i = 0; i < 22; i++) {
+        let sx, sy;
+        if (rr() < 0.55) {
+          const left = rr() < 0.5;
+          const b0 = left ? px0 + 4 * u : midX + walkHalf + 2 * u;
+          const b1 = left ? midX - walkHalf - 2 * u : px0 + PW - 4 * u;
+          if (b1 - b0 < 4 * u) continue;
+          sx = b0 + rr() * (b1 - b0);
+          sy = fgTop + rr() * Math.max(2, fgH);
+        } else {
+          const left = rr() < 0.5;
+          const b0 = left ? sL0 : sR0, b1 = left ? sL1 : sR1;
+          if (b1 - b0 < 4 * u) continue;
+          sx = b0 + rr() * (b1 - b0);
+          sy = py0 + PH * 0.30 + rr() * Math.max(2, (sideY + sideH) - (py0 + PH * 0.30));
+          if (sy > sideY - 2 * u && sy < sideY + sideH + 4 * u) { /* inside bed: petals instead */ }
+        }
+        if (rr() < 0.5) {
+          ctx.fillStyle = cols[(rr() * cols.length) | 0];
+          ctx.beginPath(); ctx.arc(sx, sy, Math.max(1.4, 2 * u), 0, 7); ctx.fill();
+          ctx.fillStyle = "#3f9a46";
+        } else {
+          const s = Math.max(1.5, 2.2 * u);
+          ctx.fillRect(sx, sy - 3 * s * 0.5, s * 0.7, 3 * s * 0.5);
+        }
+      }
+    } catch (e) {}
+  }
   function drawTenshuCastle(ctx, P) {
     try {
       const ts = P.ts, u = P.u, st = P.st || {}, ck = P.ck || "sakura_castle";
@@ -3050,25 +3989,39 @@ function lawnPaletteV5(sname){
       const px0 = (P.px0 != null ? P.px0 : P.hx), py0 = (P.py0 != null ? P.py0 : P.hy);
       const PW = (P.pW != null ? P.pW : P.hw), PH = (P.pH != null ? P.pH : P.hh);
       if (!(PW > 0 && PH > 0)) return false;
-      const trimC = "#1e2438", doorC = "#4a1f1f";
-      const white = "#f2ede2", black = "#23232c";
-      const roofC = "#2e3444", ridgeC = "#c9a227";
-      const cw = PW * 0.84, cx0 = px0 + (PW - cw) / 2;
-      const baseY = py0 + PH * 0.86;
+     const trimC = "#1e2438", doorC = "#4a1f1f";
+     const white = "#f2ede2", black = "#23232c";
+     const roofC = "#2e3444", ridgeC = "#c9a227";
+      const cw = PW * 0.78, cx0 = px0 + (PW - cw) / 2;
+      const baseY = py0 + PH * 0.82;
       // stone base (musha-gaeshi batter)
       ctx.fillStyle = "rgba(0,0,0,0.32)";
       ctx.fillRect(cx0 - 1 * u + 2 * u, baseY + 2 * u, cw + 2 * u, 5 * u);
       const baseH = Math.max(ts * 0.5, PH * 0.14);
-      ctx.fillStyle = "#6a6a72";
+      try {
+        const bg2 = ctx.createLinearGradient(0, baseY - baseH, 0, baseY);
+        bg2.addColorStop(0, "#7d7d85"); bg2.addColorStop(1, "#54545c");
+        ctx.fillStyle = bg2;
+      } catch (e) { ctx.fillStyle = "#6a6a72"; }
       ctx.beginPath();
       ctx.moveTo(cx0 - 2 * u, baseY - baseH);
       ctx.lineTo(cx0 + cw + 2 * u, baseY - baseH);
       ctx.lineTo(cx0 + cw + 4 * u, baseY);
       ctx.lineTo(cx0 - 4 * u, baseY);
       ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "rgba(0,0,0,0.25)";
-      for (let yy = baseY - baseH + 2 * u; yy < baseY - 1; yy += Math.max(4, ts * 0.14)) {
-        ctx.fillRect(cx0 - 2 * u, yy, cw + 4 * u, 1.2 * u);
+      // fitted block joints staggering down the batter + per-block tone
+      const bch = Math.max(4, ts * 0.15);
+      let brow = 0;
+      for (let yy = baseY - baseH + 2 * u; yy < baseY - 1; yy += bch, brow++) {
+        ctx.fillStyle = "rgba(0,0,0,0.30)";
+        ctx.fillRect(cx0 - 2 * u, yy + bch - 1.2 * u, cw + 4 * u, 1.2 * u);
+        const boff = (brow % 2 ? ts * 0.30 : ts * 0.12);
+        for (let xx = cx0 - 2 * u + boff; xx < cx0 + cw + 2 * u; xx += ts * 0.55) {
+          ctx.fillStyle = "rgba(0,0,0,0.28)";
+          ctx.fillRect(xx, yy, 1.2 * u, bch);
+          const bj = hr();
+          if (bj < 0.4) { ctx.fillStyle = "rgba(255,255,255," + (0.05 + bj * 0.12).toFixed(3) + ")"; ctx.fillRect(xx + 1.2 * u, yy, ts * 0.55 - 1.2 * u, bch - 1.2 * u); }
+        }
       }
       ctx.fillStyle = "rgba(255,255,255,0.10)";
       ctx.fillRect(cx0 - 2 * u, baseY - baseH, cw + 4 * u, 1.5 * u);
@@ -3091,9 +4044,30 @@ function lawnPaletteV5(sname){
         ctx.lineTo(rwx - 4 * u, rwy + 2.5 * u);
         ctx.closePath(); ctx.fill();
         ctx.lineWidth = Math.max(1.6, 2 * u); ctx.strokeStyle = black; ctx.stroke();
-        // sunlit upper slope
+        // sunlit upper slope + deep eave shadow grounding the slab
         ctx.fillStyle = "rgba(255,255,255,0.16)";
         ctx.fillRect(rwx, rwy - rhh * 0.55, rww, Math.max(1.2, 1.6 * u));
+        try {
+          const eg2 = ctx.createLinearGradient(0, rwy - rhh * 0.4, 0, rwy + 2.5 * u);
+          eg2.addColorStop(0, "rgba(0,0,0,0)"); eg2.addColorStop(1, "rgba(0,0,0,0.36)");
+          ctx.fillStyle = eg2;
+          ctx.fillRect(rwx - 4 * u, rwy - rhh * 0.4, rww + 8 * u, rhh * 0.4 + 2.5 * u);
+        } catch (e) {}
+        // overlapping tile rows: dark scallops with a lit lip each
+        ctx.fillStyle = "rgba(0,0,0,0.28)";
+        for (let tr = 0; tr < 2; tr++) {
+          const tyy = rwy - rhh * (0.30 + tr * 0.22);
+          const tmarg = rww * 0.20 * (0.3 + tr * 0.22) + 7 * u;
+          for (let tx = rwx + tmarg; tx < rwx + rww - tmarg * 0.5; tx += Math.max(7 * u, rww / 9)) {
+            ctx.beginPath(); ctx.arc(tx, tyy, Math.max(2.4 * u, rww / 22), 0.15 * Math.PI, 0.85 * Math.PI); ctx.fill();
+          }
+          ctx.fillStyle = "rgba(255,255,255,0.13)";
+          ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.lineWidth = 1;
+          for (let tx = rwx + tmarg; tx < rwx + rww - tmarg * 0.5; tx += Math.max(7 * u, rww / 9)) {
+            ctx.beginPath(); ctx.arc(tx, tyy - 1 * u, Math.max(2.4 * u, rww / 22), 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+          }
+          ctx.fillStyle = "rgba(0,0,0,0.28)";
+        }
         ctx.fillStyle = ridgeC;
         ctx.fillRect(rwx + 2 * u, rwy + 0.5 * u, rww - 4 * u, Math.max(1.6, 2.4 * u));
         // upturned corner tips
@@ -3108,8 +4082,17 @@ function lawnPaletteV5(sname){
         // white wall + black timber bands
         ctx.fillStyle = "rgba(0,0,0,0.28)";
         ctx.fillRect(tx + 1.5 * u, ty + 2 * u, tw, th);
-        ctx.fillStyle = white;
+        try {
+          const pg2 = ctx.createLinearGradient(0, ty, 0, ty + th);
+          pg2.addColorStop(0, "#fffdf6"); pg2.addColorStop(0.7, white); pg2.addColorStop(1, "#d8cbb2");
+          ctx.fillStyle = pg2;
+        } catch (e) { ctx.fillStyle = white; }
         ctx.fillRect(tx, ty, tw, th);
+        // plaster age: faint weather stains + a hairline crack or two
+        for (let si = 0; si < 2; si++) {
+          ctx.fillStyle = "rgba(150,130,105," + (0.06 + hr() * 0.08).toFixed(3) + ")";
+          ctx.beginPath(); ctx.ellipse(tx + hr() * tw, ty + hr() * th, Math.max(3, ts * 0.1) * hr() + 2 * u, Math.max(4, ts * 0.16), 0, 0, 7); ctx.fill();
+        }
         // sun shading: lit left, shaded right
         ctx.fillStyle = "rgba(255,255,255,0.20)";
         ctx.fillRect(tx, ty, Math.max(1.5, 2 * u), th);
@@ -3157,7 +4140,11 @@ function lawnPaletteV5(sname){
       // fortified gate (yaguramon): white walls + dark curved roof, centered
       const gw = Math.min(cw * 0.30, ts * 0.9), gh = Math.max(ts * 0.5, PH * 0.13);
       const gx = cx - gw / 2, gy = baseY - baseH - gh + 2 * u;
-      ctx.fillStyle = white;
+      try {
+        const gg2 = ctx.createLinearGradient(0, gy, 0, gy + gh);
+        gg2.addColorStop(0, "#fffdf6"); gg2.addColorStop(1, "#dccfb6");
+        ctx.fillStyle = gg2;
+      } catch (e) { ctx.fillStyle = white; }
       ctx.fillRect(gx, gy, gw, gh);
       ctx.fillStyle = black;
       ctx.fillRect(gx, gy, gw, Math.max(2, 2.4 * u));
@@ -3172,10 +4159,27 @@ function lawnPaletteV5(sname){
         for (const sgn of [-1, 1]) {
           const ax = sgn < 0 ? cx0 + 2 * u : cx0 + cw - 2 * u - cw * 0.16;
           const aw = cw * 0.16, ah = PH * 0.22, ay = baseY - baseH - ah;
-          ctx.fillStyle = white;
+          try {
+            const ag2 = ctx.createLinearGradient(0, ay, 0, ay + ah);
+            ag2.addColorStop(0, "#fffdf6"); ag2.addColorStop(1, "#dccfb6");
+            ctx.fillStyle = ag2;
+          } catch (e) { ctx.fillStyle = white; }
           ctx.fillRect(ax, ay, aw, ah);
           ctx.fillStyle = black;
           ctx.fillRect(ax, ay, aw, Math.max(2, 2.4 * u));
+          ctx.fillRect(ax, ay + ah - Math.max(2, 2.4 * u), aw, Math.max(2, 2.4 * u));
+          const anxW = Math.min(ts * 0.26, aw * 0.34);
+          const anxX = ax + aw / 2 - anxW / 2, anxY = ay + ah * 0.42;
+          ctx.fillStyle = "rgba(255,200,90,0.30)";
+          ctx.fillRect(anxX - 2.5 * u, anxY - 2.5 * u, anxW + 5 * u, anxW + 5 * u);
+          ctx.fillStyle = black;
+          ctx.fillRect(anxX - 1.2 * u, anxY - 1.2 * u, anxW + 2.4 * u, anxW + 2.4 * u);
+          ctx.fillStyle = "#ffd97a";
+          ctx.fillRect(anxX, anxY, anxW, anxW);
+          ctx.fillStyle = "rgba(255,255,255,0.55)";
+          ctx.fillRect(anxX, anxY, anxW, anxW * 0.35);
+          ctx.fillStyle = black;
+          ctx.fillRect(anxX + anxW / 2 - u, anxY, 2 * u, anxW);
           roofAt(ax - 2 * u, ay, aw + 4 * u, Math.min(ts * 0.3, ah * 0.4));
         }
       }
@@ -3189,89 +4193,167 @@ function lawnPaletteV5(sname){
         ctx.beginPath(); ctx.arc(bx + 2 * u, baseY - 7 * u, 2.6 * u, 0, 7); ctx.fill();
       }
       drawCastlePlaque(ctx, cx, baseY - baseH - 2 * u, cw * 0.6, ts, u, (b && b.title) || "Sakura Castle");
+      try { drawCastleGrounds(ctx, { px0, py0, PW, PH, cx0, cw, baseY, midX: cx, gw, ts, u, sname: st.name || "tile", hr }); } catch (e) {}
       void hr; void doorC;
       return true;
-    } catch (e) { return false; }
+    } catch (e) { try { window.__castleErr = "tenshu:" + (e && e.stack || e); } catch (e2) {} return false; }
   }
-  // v8 bespoke: timber motte-and-bailey — log palisade, round timber towers
-  // with conical roofs, small timber keep. The village seat of power.
-  function drawMotteCastle(ctx, P) {
-    try {
-      const ts = P.ts, u = P.u, st = P.st || {}, ck = P.ck || "village_keep";
-      const b = P.b || null;
-      const hr = extRand(extHash("motte:" + (b && b.id ? String(b.id) : ck)));
-      const px0 = (P.px0 != null ? P.px0 : P.hx), py0 = (P.py0 != null ? P.py0 : P.hy);
-      const PW = (P.pW != null ? P.pW : P.hw), PH = (P.pH != null ? P.pH : P.hh);
-      if (!(PW > 0 && PH > 0)) return false;
-      const wallC = "#8a6a45", trimC = "#4a3320", roofC = "#a08040", ridgeC = "#e0bd76";
-      const cw = PW * 0.86, cx0 = px0 + (PW - cw) / 2;
-      const baseY = py0 + PH * 0.84;
-      const ch = Math.min(PH * 0.62, ts * 2.6);
-      const palY = baseY - ch * 0.55;
-      // earth motte mound
+ // v8 bespoke: timber motte-and-bailey — log palisade, round timber towers
+  // with conical roofs and a tall timber great-keep. The village seat of
+  // power — grand capital scale like every other center castle (fills the
+  // 20x20 plot, ~16 tiles of vertical mass, not the old 2.6-tile squish).
+ function drawMotteCastle(ctx, P) {
+   try {
+     const ts = P.ts, u = P.u, st = P.st || {}, ck = P.ck || "village_keep";
+     const b = P.b || null;
+     const hr = extRand(extHash("motte:" + (b && b.id ? String(b.id) : ck)));
+     const px0 = (P.px0 != null ? P.px0 : P.hx), py0 = (P.py0 != null ? P.py0 : P.hy);
+     const PW = (P.pW != null ? P.pW : P.hw), PH = (P.pH != null ? P.pH : P.hh);
+     if (!(PW > 0 && PH > 0)) return false;
+     const wallC = "#8a6a45", trimC = "#4a3320", roofC = "#a08040", ridgeC = "#e0bd76";
+      // Grand capital scale: the mass fills the plot like every other center
+      // castle (base near the plot foot, crown budgeted from the plot top).
+      const cw = PW * 0.78, cx0 = px0 + (PW - cw) / 2;
+      const baseY = py0 + PH * 0.82;
+      const topBudget = py0 + ts * 1.8;
+      const ch = Math.max(ts * 2, baseY - topBudget);
+      const palH = ch * 0.58, palY = baseY - palH;
+      // earth motte mound + stone footing
       ctx.fillStyle = "rgba(0,0,0,0.30)";
       ctx.beginPath(); ctx.ellipse(cx0 + cw / 2 + 2 * u, baseY + 2 * u, cw * 0.52, 6 * u, 0, 0, 7); ctx.fill();
       ctx.fillStyle = "#7a6a45";
       ctx.beginPath(); ctx.ellipse(cx0 + cw / 2, baseY, cw * 0.52, 7 * u, 0, 0, 7); ctx.fill();
-      // log palisade (vertical pointed logs)
+      ctx.fillStyle = "#5a5a64";
+      ctx.fillRect(cx0 - 2 * u, baseY - 1 * u, cw + 4 * u, 5 * u);
+      ctx.fillStyle = "rgba(255,255,255,0.12)";
+      ctx.fillRect(cx0 - 2 * u, baseY - 1 * u, cw + 4 * u, 1.5 * u);
+      // tall log palisade (vertical pointed logs with walkway rail)
       const logW = Math.max(3 * u, ts * 0.12);
       for (let xx = cx0; xx < cx0 + cw - 1; xx += logW) {
-        const lh = ch * 0.55 + hr() * ch * 0.08;
+        const lh = palH + hr() * ch * 0.05;
         ctx.fillStyle = "rgba(0,0,0,0.3)";
         ctx.fillRect(xx + 1 * u, palY - lh + 2 * u, logW, lh);
         ctx.fillStyle = (Math.floor(xx / logW) % 2) ? "#7a5a35" : "#8a6a45";
         ctx.fillRect(xx, palY - lh, logW, lh);
+        // per-log life: sun-struck or weathered uprights, grain + knots
+        const lj = hr();
+        if (lj < 0.35) { ctx.fillStyle = "rgba(255,240,210," + (0.05 + lj * 0.15).toFixed(3) + ")"; ctx.fillRect(xx, palY - lh, logW, lh); }
+        else if (lj > 0.68) { ctx.fillStyle = "rgba(20,12,6," + ((lj - 0.68) * 0.35).toFixed(3) + ")"; ctx.fillRect(xx, palY - lh, logW, lh); }
+        ctx.fillStyle = "rgba(40,24,10,0.35)";
+        ctx.fillRect(xx + logW * (0.3 + hr() * 0.4), palY - lh + 3 * u, 1, lh - 4 * u);
+        if (hr() < 0.22) {
+          ctx.fillStyle = "rgba(35,20,8,0.6)";
+          ctx.beginPath(); ctx.ellipse(xx + logW / 2, palY - lh * hr(), Math.max(1.2, 1.8 * u), Math.max(1, 1.3 * u), 0, 0, 7); ctx.fill();
+        }
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        for (let yy = palY - lh + 6 * u; yy < palY; yy += 7 * u) ctx.fillRect(xx, yy, logW, 1.3 * u);
         ctx.beginPath();
         ctx.moveTo(xx, palY - lh); ctx.lineTo(xx + logW / 2, palY - lh - 3 * u); ctx.lineTo(xx + logW, palY - lh);
         ctx.closePath(); ctx.fillStyle = "#9a7a4a"; ctx.fill();
       }
       ctx.fillStyle = trimC;
-      ctx.fillRect(cx0, palY - ch * 0.30, cw, Math.max(1.6, 2 * u));
-      // two round timber towers with conical thatch
-      const twW = cw * 0.24;
-      for (const tx of [cx0 + cw * 0.04, cx0 + cw * 0.96 - twW]) {
+      ctx.fillRect(cx0, palY - ch * 0.16, cw, Math.max(2, 3 * u));
+      ctx.fillStyle = "rgba(255,255,255,0.10)";
+      ctx.fillRect(cx0, palY - ch * 0.16, cw, 1.4 * u);
+      // two tall round timber towers with steep conical thatch
+      const twW = cw * 0.20;
+      for (const tx of [cx0 + cw * 0.015, cx0 + cw * 0.985 - twW]) {
         const twH = ch * 0.78, twY = baseY - twH;
         ctx.fillStyle = "rgba(0,0,0,0.28)";
         ctx.fillRect(tx + 1.5 * u, twY + 2 * u, twW, twH);
-        ctx.fillStyle = wallC;
-        ctx.fillRect(tx, twY, twW, twH);
-        ctx.fillStyle = "rgba(0,0,0,0.25)";
-        for (let yy = twY + 4 * u; yy < twY + twH; yy += 6 * u) ctx.fillRect(tx, yy, twW, 1.4 * u);
-        // conical roof
+        castleWallCourses(ctx, tx, twY, twW, twH, ts, u, false, wallC, trimC, hr);
+        const twRh = Math.min(twH * 0.48, ts * 1.1);
+        const twRoofY = twY - twRh;
         ctx.fillStyle = roofC;
         ctx.beginPath();
-        ctx.moveTo(tx - 2 * u, twY); ctx.lineTo(tx + twW / 2, twY - ch * 0.34); ctx.lineTo(tx + twW + 2 * u, twY);
+        ctx.moveTo(tx - 2 * u, twY); ctx.lineTo(tx + twW / 2, twRoofY); ctx.lineTo(tx + twW + 2 * u, twY);
         ctx.closePath(); ctx.fill();
         ctx.lineWidth = Math.max(1.5, 2 * u); ctx.strokeStyle = trimC; ctx.stroke();
+        // thatch courses on the cone
+        ctx.fillStyle = "rgba(90,64,26,0.55)";
+        for (let yy = twRoofY + twRh * 0.3; yy < twY; yy += Math.max(4, ts * 0.12)) {
+          ctx.fillRect(tx, yy, twW, 1.3 * u);
+        }
         ctx.fillStyle = ridgeC;
-        ctx.fillRect(tx + twW / 2 - 1.2 * u, twY - ch * 0.34 - 4 * u, 2.4 * u, 5 * u);
-        // slit glow
-        ctx.fillStyle = "#ffd97a";
-        ctx.fillRect(tx + twW / 2 - 1.4 * u, twY + twH * 0.35, 2.8 * u, 5 * u);
+        ctx.fillRect(tx + twW / 2 - 1.2 * u, twRoofY - 4 * u, 2.4 * u, 5 * u);
+        ctx.beginPath(); ctx.arc(tx + twW / 2, twRoofY - 5 * u, 2.2 * u, 0, 7); ctx.fill();
+        castlePennant(ctx, tx + twW / 2 + 1 * u, twRoofY - 5 * u, Math.max(7 * u, ts * 0.42), u, "#c94e3a");
+        // carved slit + arched lancet with real glass per tower
+        castleWindow(ctx, tx + twW / 2 - 1.7 * u, twY + twH * 0.20, 3.4 * u, 8 * u, u, true, trimC, false);
+        castleWindow(ctx, tx + twW / 2 - 3.5 * u, twY + twH * 0.55, 7 * u, 9 * u, u, true, trimC, true);
       }
-      // timber keep behind the palisade
-      const keepW = cw * 0.36, keepH = ch * 0.95;
+      // tall timber great-keep (3 stories) behind the palisade
+      const keepW = cw * 0.40, keepH = ch * 0.98;
       const keepX = cx0 + cw / 2 - keepW / 2, keepY = baseY - keepH;
       ctx.fillStyle = "rgba(0,0,0,0.30)";
       ctx.fillRect(keepX + 2 * u, keepY + 3 * u, keepW, keepH);
       castleWallCourses(ctx, keepX, keepY, keepW, keepH, ts, u, false, wallC, trimC, hr);
-      const rhK = Math.min(keepH * 0.42, ts * 0.9);
-      castleRoofSpire(ctx, keepX - 2 * u, keepY - rhK, keepW + 4 * u, Math.max(ts * 0.3, rhK), u, roofC, trimC, ridgeC, "thatch", true);
-      castlePennant(ctx, keepX + keepW / 2 - 1 * u, keepY - rhK - 8 * u, Math.max(9 * u, ts * 0.5), u, "#c94e3a");
-      // wooden gate with iron bands
-      const gw = Math.min(keepW * 0.5, ts * 0.8), gh = Math.max(ts * 0.42, keepH * 0.30);
-      const gx = keepX + keepW / 2 - gw / 2, gy = baseY - gh;
+      // story bands
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.34, keepW + 2 * u, Math.max(2, 3 * u));
+      ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.64, keepW + 2 * u, Math.max(2, 3 * u));
       ctx.fillStyle = trimC;
-      ctx.fillRect(gx - 2 * u, gy - 2 * u, gw + 4 * u, gh + 2 * u);
+      ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.34, keepW + 2 * u, Math.max(1.5, 2 * u));
+      ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.64, keepW + 2 * u, Math.max(1.5, 2 * u));
+      castleBattlements(ctx, keepX, keepY, keepW, u, wallC, trimC);
+      const rhK = Math.min(keepH * 0.35, ts * 1.1);
+      const keepRoofY = keepY - rhK;
+      castleRoofSpire(ctx, keepX - 2 * u, keepRoofY, keepW + 4 * u, Math.max(ts * 0.3, rhK), u, roofC, trimC, ridgeC, "thatch", true);
+      castlePennant(ctx, keepX + keepW / 2 - 1 * u, keepRoofY - 8 * u, Math.max(9 * u, ts * 0.5), u, "#c94e3a");
+      // cross-braced timber studs on the keep face
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      for (let xx = keepX + keepW * 0.14; xx < keepX + keepW - 2; xx += Math.max(9 * u, ts * 0.4)) {
+        ctx.fillRect(xx, keepY + 2 * u, Math.max(1.5, 2 * u), keepH - 2 * u);
+      }
+      // glowing windows: two per story
+      for (const wyF of [0.16, 0.46, 0.76]) {
+        for (const sgn of [-1, 1]) {
+          const ww = Math.min(ts * 0.32, keepW * 0.15), wh = ww * 1.5;
+          const wx = keepX + keepW / 2 + sgn * keepW * 0.24 - ww / 2;
+          const wy = keepY + keepH * wyF;
+          if (wx < keepX + 2 || wx + ww > keepX + keepW - 2) continue;
+          castleWindow(ctx, wx, wy, ww, wh, u, true, trimC, false);
+        }
+      }
+      // shields along the palisade walk
+      const _cols = ["#c0392b", "#2b6fd4", "#ffd93d"];
+      let _si = 0;
+      for (let xx = keepX - twW * 0.9; xx < keepX + keepW + twW * 0.9; xx += Math.max(12 * u, ts * 0.5), _si++) {
+        if (xx < cx0 + 4 || xx > cx0 + cw - 10) continue;
+        if (xx > keepX - 4 && xx < keepX + keepW + 4) continue;
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        ctx.beginPath(); ctx.arc(xx, palY - ch * 0.16 + 6 * u, 4.6 * u, 0, 7); ctx.fill();
+        ctx.fillStyle = _cols[_si % _cols.length];
+        ctx.beginPath(); ctx.arc(xx, palY - ch * 0.16 + 5 * u, 4.2 * u, 0, 7); ctx.fill();
+        ctx.fillStyle = "#e8e0d0";
+        ctx.beginPath(); ctx.arc(xx, palY - ch * 0.16 + 5 * u, 1.6 * u, 0, 7); ctx.fill();
+      }
+      // wooden gatehouse with iron bands + portcullis
+      const gw = Math.min(keepW * 0.44, ts * 1.1), gh = Math.max(ts * 0.55, keepH * 0.26);
+      const gx = keepX + keepW / 2 - gw / 2, gy = baseY - gh;
+      ctx.fillStyle = "rgba(0,0,0,0.32)";
+      ctx.fillRect(gx + 1.5 * u, gy + 2 * u, gw, gh + 2 * u);
+      ctx.fillStyle = trimC;
+      ctx.fillRect(gx - 3 * u, gy - 2 * u, gw + 6 * u, gh + 2 * u);
       ctx.fillStyle = "#5a3a22";
       ctx.fillRect(gx, gy, gw, gh);
-      ctx.fillStyle = "#2e2622";
-      ctx.fillRect(gx, gy + gh * 0.3, gw, 1.6 * u);
-      ctx.fillRect(gx, gy + gh * 0.65, gw, 1.6 * u);
+      ctx.fillStyle = "#14101c";
+      ctx.fillRect(gx + 1.5 * u, gy + gh * 0.25, gw - 3 * u, gh * 0.75);
+      ctx.fillStyle = "rgba(160,160,170,0.9)";
+      for (let xx = gx + 3 * u; xx < gx + gw - 2 * u; xx += 3.4 * u) ctx.fillRect(xx, gy + gh * 0.22, 1.4 * u, gh * 0.78);
+      ctx.fillRect(gx + 1.5 * u, gy + gh * 0.55, gw - 3 * u, 1.6 * u);
+      for (const sgn of [-1, 1]) {
+        const lx = gx + (sgn < 0 ? -5 * u : gw + 3 * u);
+        ctx.fillStyle = "#23232c";
+        ctx.fillRect(lx, gy + gh * 0.35, 3.4 * u, 5 * u);
+        ctx.fillStyle = "#ffd97a";
+        ctx.fillRect(lx + 0.7 * u, gy + gh * 0.35 + 1 * u, 2 * u, 3 * u);
+      }
       drawCastlePlaque(ctx, keepX + keepW / 2, gy, keepW, ts, u, (b && b.title) || "Village Keep");
+      try { drawCastleGrounds(ctx, { px0, py0, PW, PH, cx0, cw, baseY, midX: keepX + keepW / 2, gw, ts, u, sname: (st && st.name) || "thatch", hr }); } catch (e) {}
       void st;
       return true;
-    } catch (e) { return false; }
+    } catch (e) { try { window.__castleErr = "motte:" + (e && e.stack || e); } catch (e2) {} return false; }
   }
   // v8 bespoke: an ACTUAL shrine — torii approach, stone lanterns, offering
   // hall with shimenawa + offering box on a stepped platform, honden behind.
@@ -3415,10 +4497,15 @@ function lawnPaletteV5(sname){
       const PW = (P.pW != null ? P.pW : P.hw), PH = (P.pH != null ? P.pH : P.hh);
       if (!(PW > 0 && PH > 0)) return false;
       const sname = st.name || "shingle";
-      // Norman + citadel masses are ashlar even though town style is timber.
-      const stone = !!(b && b.wall === "STONEWALL") || ck === "town_keep" || ck === "city_citadel";
-      const wallC = st.plaster || "#d8d8e0", trimC = st.trim || "#1e2448";
-      const roofC = st.roof || "#3a4a8e", ridgeC = st.ridge || "#ffd93d", doorC = st.doorC || "#23233c";
+     // Norman + citadel masses are ashlar even though town style is timber.
+     const stone = !!(b && b.wall === "STONEWALL") || ck === "town_keep" || ck === "city_citadel";
+      let wallC = st.plaster || "#d8d8e0", trimC = st.trim || "#1e2448";
+      let roofC = st.roof || "#3a4a8e", ridgeC = st.ridge || "#ffd93d", doorC = st.doorC || "#23233c";
+      // Crown seats share the capital style but read differently at a glance:
+      // palace = white marble + gold roofs, courthouse = pale ashlar + dark
+      // slate roofs, castle/grand keep the royal blue + gold.
+      if (ck === "palace") { wallC = "#e8e2d2"; trimC = "#6a5a2a"; roofC = "#c9a227"; ridgeC = "#fff2b0"; }
+      if (ck === "courthouse") { wallC = "#cfd4dc"; trimC = "#1e2448"; roofC = "#2e3a58"; ridgeC = "#8a9aaa"; }
       const R = (v) => Math.max(1, v * u);
       // ---- lighthouse: tall beacon tower + annex (own grammar, still in-plot) ----
       if (ck === "lighthouse") {
@@ -3491,9 +4578,12 @@ function lawnPaletteV5(sname){
       // ---- bespoke Kyoto tenshu + village motte (own grammars, still in-plot) ----
       if (ck === "sakura_castle") { if (drawTenshuCastle(ctx, P)) return true; }
       if (ck === "village_keep") { if (drawMotteCastle(ctx, P)) return true; }
-      // ---- generic majestic castle (per-form silhouettes — never one shape) ----
-      const form = castleFormFor(ck);
-      const grand = (ck === "grand_castle" || ck === "castle_keep" || ck === "palace" || ck === "city_citadel");
+     // ---- generic majestic castle (per-form silhouettes — never one shape) ----
+     const form = castleFormFor(ck);
+      // All 16 capital-center castles build at grand scale (they own a whole
+      // 20x20 plot dead-center): same tall massing so none reads as a manor.
+      const isCapitalCenter = (typeof CAPITAL_CENTER_SET !== "undefined" && !!CAPITAL_CENTER_SET[ck]);
+      const grand = isCapitalCenter || (ck === "grand_castle" || ck === "castle_keep" || ck === "palace" || ck === "city_citadel" || ck === "courthouse" || ck === "ice_hall");
       // flat-topped forts (Norman mass, kasbah merlons, canal/gilt/harbor parapets)
       const flatTop = (form === "norman" || form === "kasbah" || form === "canalfort" || form === "giltfort" || form === "seafort");
       // dome-crowned towers (canal teal, kasbah sand, gilt copper, harbor blue)
@@ -3506,9 +4596,13 @@ function lawnPaletteV5(sname){
       // Small plots (5-8 tiles) get a bolder fill so the keep doesn't drown
       // in lawn: wider masses, taller gate, no fiddly turrets.
       const smallPlot = PW < ts * 7.2 || PH < ts * 6.2;
-      const cw = PW * (ck === "grand_castle" ? 0.90 : grand ? 0.86 : smallPlot ? 0.88 : 0.82);
+      // Center castles sit slimmer than before (v42): the complex cedes the
+      // foreground + side lawns to formal gardens instead of filling the plot
+      // wall-to-wall. Other halls keep their old massing.
+      const cw = isCapitalCenter ? PW * (ck === "grand_castle" ? 0.80 : 0.76)
+        : PW * (ck === "grand_castle" ? 0.90 : grand ? 0.86 : smallPlot ? 0.88 : 0.82);
       const cx0 = px0 + (PW - cw) / 2;
-      const baseY = py0 + PH * 0.84;
+      const baseY = py0 + PH * (isCapitalCenter ? 0.80 : 0.84);
       const spireH = Math.min(PH * 0.30, ts * (grand ? 1.6 : 1.1));
       const topY = py0 + spireH + 2;
       const ch = Math.max(ts * 1.2, baseY - topY);
@@ -3531,41 +4625,52 @@ function lawnPaletteV5(sname){
       ctx.fillRect(cx0 - 2 * u, baseY - 1 * u, cw + 4 * u, 5 * u);
       ctx.fillStyle = "rgba(255,255,255,0.12)";
       ctx.fillRect(cx0 - 2 * u, baseY - 1 * u, cw + 4 * u, 1.5 * u);
-      // outer turrets (behind)
-      if (wide) {
-        for (const tx of [turL_X, turR_X]) {
-          ctx.fillStyle = "rgba(0,0,0,0.28)";
-          ctx.fillRect(tx + 1.5 * u, turY + 2 * u, turretW, turretH);
-          castleWallCourses(ctx, tx, turY, turretW, turretH, ts, u, stone, wallC, trimC, hr);
-          castleBattlements(ctx, tx, turY, turretW, u, wallC, trimC);
-          if (flatTop) { castleMerlons(ctx, tx, turY, turretW, u, wallC, trimC); }
+     // outer turrets (behind)
+     if (wide) {
+       for (const tx of [turL_X, turR_X]) {
+         ctx.fillStyle = "rgba(0,0,0,0.28)";
+         ctx.fillRect(tx + 1.5 * u, turY + 2 * u, turretW, turretH);
+         castleWallCourses(ctx, tx, turY, turretW, turretH, ts, u, stone, wallC, trimC, hr);
+         castleBattlements(ctx, tx, turY, turretW, u, wallC, trimC);
+          if (flatTop) {
+            castleMerlons(ctx, tx, turY, turretW, u, wallC, trimC);
+            // dome-crowned forts rise a dome behind the merlon ring so the
+            // canal/kasbah/gilt/seafort read at a glance (not flat slabs).
+            if (domeRoof) {
+              const domeH = Math.min(turretH * 0.55, ts * 0.65);
+              const domeY = turY - Math.max(6 * u, 8) - domeH;
+              castleRoofSpire(ctx, tx - 1 * u, domeY, turretW + 2 * u, domeH, u, towerRoofC, trimC, ridgeC, roofForm, true);
+              castlePennant(ctx, tx + turretW / 2 - 1 * u, domeY - 7 * u, Math.max(6 * u, ts * 0.34), u, ridgeC);
+            }
+          }
           else { const rhT = Math.min(turretH * 0.5, ts * 0.55);
           castleRoofSpire(ctx, tx - 1 * u, turY - rhT, turretW + 2 * u, rhT, u, towerRoofC, trimC, ridgeC, roofForm, true); }
+       }
+     }
+     // side towers
+     for (const tx of [leftX, rightX]) {
+       ctx.fillStyle = "rgba(0,0,0,0.28)";
+       ctx.fillRect(tx + 1.5 * u, towerY + 2 * u, towerW, towerH);
+       castleWallCourses(ctx, tx, towerY, towerW, towerH, ts, u, stone, wallC, trimC, hr);
+       castleBattlements(ctx, tx, towerY, towerW, u, wallC, trimC);
+        const rhT = Math.min(towerH * (flatTop && !domeRoof ? 0.30 : 0.42), ts * 0.8);
+        if (flatTop) {
+          castleMerlons(ctx, tx, towerY, towerW, u, wallC, trimC);
+          if (domeRoof) {
+            const domeH = Math.min(towerH * 0.42, ts * 0.8);
+            const domeY = towerY - Math.max(6 * u, 8) - domeH;
+            castleRoofSpire(ctx, tx - 1.5 * u, domeY, towerW + 3 * u, domeH, u, towerRoofC, trimC, ridgeC, roofForm, true);
+            castlePennant(ctx, tx + towerW / 2 - 1 * u, domeY - 7 * u, Math.max(7 * u, ts * 0.42), u, ridgeC);
+          }
+          else castlePennant(ctx, tx + towerW / 2 - 1 * u, towerY - 12 * u, Math.max(7 * u, ts * 0.42), u, ridgeC);
         }
-      }
-      // side towers
-      for (const tx of [leftX, rightX]) {
-        ctx.fillStyle = "rgba(0,0,0,0.28)";
-        ctx.fillRect(tx + 1.5 * u, towerY + 2 * u, towerW, towerH);
-        castleWallCourses(ctx, tx, towerY, towerW, towerH, ts, u, stone, wallC, trimC, hr);
-        castleBattlements(ctx, tx, towerY, towerW, u, wallC, trimC);
-        const rhT = Math.min(towerH * (flatTop ? 0.30 : 0.42), ts * 0.8);
-        if (flatTop) { castleMerlons(ctx, tx, towerY, towerW, u, wallC, trimC); }
-        else castleRoofSpire(ctx, tx - 1.5 * u, towerY - rhT, towerW + 3 * u, rhT, u, towerRoofC, trimC, ridgeC, roofForm, true);
-        // tower flag (flat-topped forts fly the flag from a pole, not a spire tip)
-        if (flatTop) castlePennant(ctx, tx + towerW / 2 - 1 * u, towerY - 12 * u, Math.max(7 * u, ts * 0.42), u, ridgeC);
-        else castlePennant(ctx, tx + towerW / 2 - 1 * u, towerY - rhT - 7 * u, Math.max(7 * u, ts * 0.42), u, (ck === "castle_keep" || ck === "grand_castle") ? "#ffd93d" : ridgeC);
-        // glowing slit + lancet (bolder so they read at plot scale)
-        ctx.fillStyle = "#1a1210";
-        ctx.fillRect(tx + towerW / 2 - 1.7 * u, towerY + towerH * 0.22, 3.4 * u, 8 * u);
-        ctx.fillStyle = (sname === "iron" || sname === "cowl" || sname === "ironhide") ? "#ffb02e" : "#ffd97a";
-        ctx.fillRect(tx + towerW / 2 - 1.7 * u, towerY + towerH * 0.22 + 1 * u, 3.4 * u, 3.6 * u);
-        ctx.fillStyle = "rgba(0,0,0,0.4)";
-        ctx.fillRect(tx + towerW / 2 - 3.5 * u - 1 * u, towerY + towerH * 0.55 - 1 * u, 7 * u + 2 * u, 9 * u + 2 * u);
-        ctx.fillStyle = (sname === "iron" || sname === "ironhide") ? "#ffb02e" : "#ffe9a0";
-        ctx.fillRect(tx + towerW / 2 - 3.5 * u, towerY + towerH * 0.55, 7 * u, 9 * u);
-        ctx.fillStyle = trimC;
-        ctx.fillRect(tx + towerW / 2 - 1 * u, towerY + towerH * 0.55, 2 * u, 8 * u);
+        else {
+          castleRoofSpire(ctx, tx - 1.5 * u, towerY - rhT, towerW + 3 * u, rhT, u, towerRoofC, trimC, ridgeC, roofForm, true);
+          castlePennant(ctx, tx + towerW / 2 - 1 * u, towerY - rhT - 7 * u, Math.max(7 * u, ts * 0.42), u, (ck === "castle_keep" || ck === "grand_castle") ? "#ffd93d" : ridgeC);
+        }
+        // carved slit + arched lancet with real glass (reads at plot scale)
+        castleWindow(ctx, tx + towerW / 2 - 1.7 * u, towerY + towerH * 0.22, 3.4 * u, 8 * u, u, (sname === "iron" || sname === "cowl" || sname === "ironhide"), trimC, false);
+        castleWindow(ctx, tx + towerW / 2 - 3.5 * u, towerY + towerH * 0.55, 7 * u, 9 * u, u, (sname === "iron" || sname === "ironhide"), trimC, true);
       }
       // curtain walls (keep <-> towers) with slits
       const curtL0 = leftX + towerW - 1 * u, curtL1 = keepX + 1 * u;
@@ -3593,14 +4698,23 @@ function lawnPaletteV5(sname){
       ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.52, keepW + 2 * u, Math.max(2, 3 * u));
       ctx.fillStyle = trimC;
       ctx.fillRect(keepX - 1 * u, keepY + keepH * 0.52, keepW + 2 * u, Math.max(1.5, 2 * u));
-      castleBattlements(ctx, keepX, keepY, keepW, u, wallC, trimC);
-      if (flatTop) castleMerlons(ctx, keepX, keepY, keepW, u, wallC, trimC);
-      const keepRh = Math.min(keepH * 0.42, topY - py0 + spireH - 2, ts * (grand ? 1.9 : 1.5));
-      const keepRoofY = keepY - Math.max(ts * 0.34, keepRh);
-      if (flatTop) { /* crenellated crown stands on its own — no spire */ }
+     castleBattlements(ctx, keepX, keepY, keepW, u, wallC, trimC);
+     if (flatTop) castleMerlons(ctx, keepX, keepY, keepW, u, wallC, trimC);
+     const keepRh = Math.min(keepH * 0.42, topY - py0 + spireH - 2, ts * (grand ? 1.9 : 1.5));
+     const keepRoofY = keepY - Math.max(ts * 0.34, keepRh);
+      if (flatTop) {
+        // Dome-crowned forts: a grand dome rises behind the merlon crown;
+        // true flat-tops (Norman) keep the crenellated crown on its own.
+        if (domeRoof) {
+          const domeH = Math.min(keepH * 0.34, ts * 1.0);
+          const domeY = keepY - Math.max(6 * u, 8) - domeH;
+          castleRoofSpire(ctx, keepX - 2 * u, domeY, keepW + 4 * u, domeH, u, (form === "giltfort" ? "#c9a227" : roofC), trimC, ridgeC, roofForm, true);
+          castlePennant(ctx, keepX + keepW / 2 - 1 * u, domeY - 8 * u, Math.max(9 * u, ts * 0.5), u, "#ffd93d");
+        } else { ctx.fillStyle = trimC; ctx.fillRect(keepX + keepW / 2 - 1 * u, keepY - 14 * u, 2 * u, 14 * u); castlePennant(ctx, keepX + keepW / 2 + 1 * u, keepY - 14 * u, Math.max(9 * u, ts * 0.5), u, "#ffd93d"); }
+      }
       else castleRoofSpire(ctx, keepX - 2 * u, keepRoofY, keepW + 4 * u, Math.max(ts * 0.3, keepRh), u, roofC, trimC, ridgeC, roofForm, true);
       // main pennant on the keep (pole on flat tops, spire tip otherwise)
-      if (flatTop) { ctx.fillStyle = trimC; ctx.fillRect(keepX + keepW / 2 - 1 * u, keepY - 14 * u, 2 * u, 14 * u); castlePennant(ctx, keepX + keepW / 2 + 1 * u, keepY - 14 * u, Math.max(9 * u, ts * 0.5), u, "#ffd93d"); }
+      if (flatTop) { if (!domeRoof) { /* pole pennant drawn above */ } }
       else castlePennant(ctx, keepX + keepW / 2 - 1 * u, keepRoofY - 8 * u, Math.max(9 * u, ts * 0.5), u, sname === "iron" ? "#ff9d2e" : "#ffd93d");
       // Norman corner pilasters: flat square mass reads Romanesque, not spired
       if (normanMass) {
@@ -3608,15 +4722,10 @@ function lawnPaletteV5(sname){
         ctx.fillRect(keepX + 2 * u, keepY, Math.max(3, ts * 0.12), keepH);
         ctx.fillStyle = "rgba(0,0,0,0.20)";
         ctx.fillRect(keepX + keepW - Math.max(3, ts * 0.16), keepY, Math.max(3, ts * 0.16), keepH);
-        // tiny round-arched Norman windows high on the keep
-        ctx.fillStyle = "#1a1210";
+        // round-arched Norman windows high on the keep, glazed like the rest
         for (const sgn of [-1, 1]) {
-          const wx = keepX + keepW / 2 + sgn * keepW * 0.22;
-          ctx.fillRect(wx - 2.4 * u, keepY + keepH * 0.20, 4.8 * u, 8 * u);
-          ctx.beginPath(); ctx.arc(wx, keepY + keepH * 0.20, 2.4 * u, Math.PI, 0); ctx.fillStyle = "#1a1210"; ctx.fill();
-          ctx.fillStyle = "#ffe9a0";
-          ctx.fillRect(wx - 2.4 * u, keepY + keepH * 0.20 + 2 * u, 4.8 * u, 3 * u);
-          ctx.fillStyle = "#1a1210";
+          const wx = keepX + keepW / 2 + sgn * keepW * 0.22 - 2.4 * u;
+          castleWindow(ctx, wx, keepY + keepH * 0.20, 4.8 * u, 8 * u, u, false, trimC, true);
         }
       }
       // keep windows: rose for the city citadel, slits + glow otherwise (temples
@@ -3669,14 +4778,7 @@ function lawnPaletteV5(sname){
           const wx = keepX + keepW / 2 + sgn * keepW * 0.22 - ww / 2;
           const wy = keepY + keepH * wyF;
           if (wx < keepX + 2 || wx + ww > keepX + keepW - 2) continue;
-          ctx.fillStyle = "rgba(0,0,0,0.4)";
-          ctx.fillRect(wx - 1.2 * u, wy - 1.2 * u, ww + 2.4 * u, wh + 2.4 * u);
-          ctx.fillStyle = (sname === "iron" || sname === "cowl") ? "#ffb02e" : "#ffd97a";
-          ctx.fillRect(wx, wy, ww, wh);
-          ctx.fillStyle = "rgba(255,255,255,0.5)";
-          ctx.fillRect(wx, wy, ww, wh * 0.3);
-          ctx.fillStyle = trimC;
-          ctx.fillRect(wx + ww / 2 - u, wy, 2 * u, wh);
+          castleWindow(ctx, wx, wy, ww, wh, u, (sname === "iron" || sname === "cowl"), trimC, false);
         }
       }
       // banners on the keep face
@@ -3696,13 +4798,27 @@ function lawnPaletteV5(sname){
       ctx.fillRect(gx - 3 * u, gy - 2 * u, gw + 6 * u, gh + 2 * u);
       ctx.fillStyle = wallC;
       ctx.fillRect(gx, gy, gw, gh);
-      // arch mouth
-      ctx.fillStyle = "#14101c";
+      // arch mouth: a tunnel with depth, ringed by voussoir arch stones
+      try {
+        const tg = ctx.createLinearGradient(0, gy + gh * 0.25, 0, gy + gh);
+        tg.addColorStop(0, "#2a2438"); tg.addColorStop(0.35, "#14101c"); tg.addColorStop(1, "#050508");
+        ctx.fillStyle = tg;
+      } catch (e) { ctx.fillStyle = "#14101c"; }
       ctx.fillRect(gx + 1.5 * u, gy + gh * 0.25, gw - 3 * u, gh * 0.75);
-      ctx.beginPath(); ctx.arc(gx + gw / 2, gy + gh * 0.25, (gw - 3 * u) / 2, Math.PI, 0); ctx.fillStyle = "#14101c"; ctx.fill();
-      // portcullis
-      ctx.fillStyle = "rgba(160,160,170,0.9)";
+      ctx.beginPath(); ctx.arc(gx + gw / 2, gy + gh * 0.25, (gw - 3 * u) / 2, Math.PI, 0); ctx.fill();
+      // torch-glow bleeding from inside the tunnel
+      ctx.fillStyle = "rgba(255,170,60,0.16)";
+      ctx.beginPath(); ctx.ellipse(gx + gw / 2, gy + gh * 0.82, (gw - 3 * u) * 0.36, gh * 0.14, 0, 0, 7); ctx.fill();
+      castleVoussoirs(ctx, gx + gw / 2, gy + gh * 0.25, (gw - 3 * u) / 2 + 3.6 * u, u, trimC, wallC);
+      // worn threshold step
+      ctx.fillStyle = "rgba(255,250,235,0.20)";
+      ctx.fillRect(gx - 1 * u, gy + gh - 1.6 * u, gw + 2 * u, 1.6 * u);
+      // portcullis: iron bars with a lit edge + crossbar
+      ctx.fillStyle = "rgba(30,30,38,0.95)";
       for (let xx = gx + 3 * u; xx < gx + gw - 2 * u; xx += 3.4 * u) ctx.fillRect(xx, gy + gh * 0.22, 1.4 * u, gh * 0.78);
+      ctx.fillStyle = "rgba(190,190,200,0.55)";
+      for (let xx = gx + 3 * u; xx < gx + gw - 2 * u; xx += 3.4 * u) ctx.fillRect(xx, gy + gh * 0.22, 0.8 * u, gh * 0.78);
+      ctx.fillStyle = "rgba(30,30,38,0.95)";
       ctx.fillRect(gx + 1.5 * u, gy + gh * 0.55, gw - 3 * u, 1.6 * u);
       // glowing gate lanterns
       for (const sgn of [-1, 1]) {
@@ -3736,8 +4852,11 @@ function lawnPaletteV5(sname){
       // tide columns, torii, sun disc, bazaar coins — what makes each culture
       // read at a glance instead of same-castle-different-paint.
       try { drawCastleCulture(ctx, keepX, keepY, keepW, keepH, gx, gy, gw, baseY, cx0, cw, ts, u, ck, sname, ridgeC, hr); } catch (e) {}
+      if (isCapitalCenter) {
+        try { drawCastleGrounds(ctx, { px0, py0, PW, PH, cx0, cw, baseY, midX: keepX + keepW / 2, gw, ts, u, sname, hr }); } catch (e) {}
+      }
       return true;
-    } catch (e) { return false; }
+    } catch (e) { try { window.__castleErr = "house:" + (e && e.stack || e); } catch (e2) {} return false; }
   }
   function drawCastlePlaque(ctx, cx, gy, keepW, ts, u, label) {
     try {
@@ -3956,15 +5075,106 @@ function lawnPaletteV5(sname){
       ctx.fillStyle = "rgba(255,220,120,0.25)";
       ctx.beginPath(); ctx.arc(cx0 + cw - keepW * 0.2, keepY - 4 * u, 5.5 * u, 0, 7); ctx.fill();
     }
-    if (ck === "town_keep") {
-      // royal rose + gold heart on the Norman mass (the citadel earns the
-      // full traceried rose in the keep-window pass instead)
-      ctx.fillStyle = "#c0392b";
-      ctx.beginPath(); ctx.arc(cx, keepY + keepH * 0.14, Math.max(3 * u, ts * 0.13), 0, 7); ctx.fill();
+   if (ck === "town_keep") {
+     // royal rose + gold heart on the Norman mass (the citadel earns the
+     // full traceried rose in the keep-window pass instead)
+     ctx.fillStyle = "#c0392b";
+     ctx.beginPath(); ctx.arc(cx, keepY + keepH * 0.14, Math.max(3 * u, ts * 0.13), 0, 7); ctx.fill();
+     ctx.fillStyle = "#ffd93d";
+     ctx.beginPath(); ctx.arc(cx, keepY + keepH * 0.14, Math.max(1.4 * u, ts * 0.06), 0, 7); ctx.fill();
+   }
+   if (ck === "castle_keep" || ck === "grand_castle") {
+      // royal gold band below the crown + big crimson banners on the face
       ctx.fillStyle = "#ffd93d";
-      ctx.beginPath(); ctx.arc(cx, keepY + keepH * 0.14, Math.max(1.4 * u, ts * 0.06), 0, 7); ctx.fill();
+      ctx.fillRect(keepX + 2 * u, keepY + keepH * 0.10, keepW - 4 * u, Math.max(3, 6 * u));
+      ctx.fillStyle = "rgba(255,255,255,0.45)";
+      ctx.fillRect(keepX + 2 * u, keepY + keepH * 0.10, keepW - 4 * u, 1.8 * u);
+      ctx.fillStyle = "#c0392b";
+      for (const sgn of [-1, 1]) {
+        const bx = keepX + keepW / 2 + sgn * keepW * 0.30, by = keepY + keepH * 0.52;
+        const bw = Math.max(8 * u, ts * 0.30), bh = Math.max(16 * u, ts * 0.62);
+        if (bx - bw / 2 < keepX + 2 || bx + bw / 2 > keepX + keepW - 2) continue;
+        ctx.fillStyle = "rgba(0,0,0,0.30)";
+        ctx.fillRect(bx - bw / 2 + 1.5 * u, by + 2 * u, bw, bh + 4 * u);
+        ctx.fillStyle = "#c0392b";
+        ctx.fillRect(bx - bw / 2, by, bw, bh);
+        ctx.beginPath(); ctx.moveTo(bx - bw / 2, by + bh); ctx.lineTo(bx, by + bh + 5 * u); ctx.lineTo(bx + bw / 2, by + bh); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#ffd93d";
+        ctx.beginPath(); ctx.arc(bx, by + bh * 0.32, Math.min(bw * 0.24, 3.6 * u), 0, 7); ctx.fill();
+        ctx.fillStyle = "#c0392b";
+      }
+      if (ck === "grand_castle") {
+        // twin gold pennants on the widest keep
+        castlePennant(ctx, keepX + keepW / 2 - keepW * 0.12, keepY - 20 * u, Math.max(9 * u, ts * 0.5), u, "#ffd93d");
+        castlePennant(ctx, keepX + keepW / 2 + keepW * 0.02, keepY - 20 * u, Math.max(7 * u, ts * 0.42), u, "#fff2b0");
+      }
     }
-  }
+    if (ck === "palace") {
+      // white marble colonnade + gold balcony above the gate
+      ctx.fillStyle = "#f4f0e4";
+      for (const sgn of [-1, 1]) {
+        const colX = gx + (sgn < 0 ? -10 * u : gw + 6 * u);
+        if (colX < cx0 + 2 || colX > cx0 + cw - 5) continue;
+        const colTop = gy - keepH * 0.34, colBot = baseY;
+        ctx.fillStyle = "rgba(0,0,0,0.30)";
+        ctx.fillRect(colX + 1.5 * u, colTop + 2 * u, 4.4 * u, colBot - colTop);
+        ctx.fillStyle = "#f4f0e4";
+        ctx.fillRect(colX, colTop, 4.4 * u, colBot - colTop);
+        ctx.fillStyle = "#c9a86a";
+        ctx.fillRect(colX - 1.5 * u, colTop - 2 * u, 7.4 * u, 3 * u);
+        ctx.fillRect(colX - 1.5 * u, colBot - 2 * u, 7.4 * u, 2.4 * u);
+        ctx.fillStyle = "#f4f0e4";
+      }
+      ctx.fillStyle = "#c9a86a";
+      ctx.fillRect(gx - 10 * u, gy - 4 * u, gw + 20 * u, 3.4 * u);
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      ctx.fillRect(gx - 10 * u, gy - 4 * u, gw + 20 * u, 1.2 * u);
+      for (const fx of [0.25, 0.5, 0.75]) {
+        ctx.fillStyle = "#ffd93d";
+        ctx.beginPath(); ctx.arc(keepX + keepW * fx, keepY + keepH * 0.10 + 2 * u, 2.6 * u, 0, 7); ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.6)";
+        ctx.beginPath(); ctx.arc(keepX + keepW * fx - 0.8 * u, keepY + keepH * 0.10 + 1 * u, 1 * u, 0, 7); ctx.fill();
+        ctx.fillStyle = "#ffd93d";
+      }
+    }
+    if (ck === "courthouse") {
+      // white pediment + entablature + columns + gold scales above the gate
+      const pedW = keepW * 0.66, pedH = Math.max(10 * u, ts * 0.42);
+      const pedX = cx - pedW / 2, pedY = keepY + keepH * 0.10;
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.beginPath(); ctx.moveTo(pedX + 1.5 * u, pedY + pedH + 2 * u); ctx.lineTo(cx + 1.5 * u, pedY + 2 * u); ctx.lineTo(pedX + pedW + 1.5 * u, pedY + pedH + 2 * u); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#f2ede2";
+      ctx.beginPath(); ctx.moveTo(pedX, pedY + pedH); ctx.lineTo(cx, pedY); ctx.lineTo(pedX + pedW, pedY + pedH); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = trimC; ctx.lineWidth = Math.max(1.6, 2.2 * u); ctx.stroke();
+      ctx.fillStyle = "#c9a86a";
+      ctx.fillRect(pedX - 2 * u, pedY + pedH, pedW + 4 * u, Math.max(2.5, 3.4 * u));
+      ctx.fillStyle = "#f4f0e4";
+      for (let i = 0; i < 4; i++) {
+        const colX = pedX + pedW * (0.14 + i * 0.24);
+        ctx.fillRect(colX, pedY + pedH + Math.max(2.5, 3.4 * u), 3.4 * u, keepH * 0.20);
+      }
+      const sx = cx, sy = gy - Math.max(9 * u, ts * 0.32);
+      ctx.strokeStyle = "#ffd93d"; ctx.lineWidth = Math.max(1.4, 2 * u);
+      ctx.beginPath(); ctx.moveTo(sx, sy - 4 * u); ctx.lineTo(sx, sy + 4 * u); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx - 5 * u, sy - 2 * u); ctx.lineTo(sx + 5 * u, sy - 2 * u); ctx.stroke();
+      ctx.fillStyle = "#ffd93d";
+      ctx.beginPath(); ctx.arc(sx - 5 * u, sy + 1 * u, 2.2 * u, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(sx + 5 * u, sy + 1 * u, 2.2 * u, 0, 7); ctx.fill();
+    }
+    if (ck === "city_citadel") {
+      // silver-blue shield row on the curtain + twin blue banners
+      ctx.fillStyle = "#2e3a48";
+      for (const sgn of [-1, 1]) {
+        const bx = cx + sgn * keepW * 0.30, by = keepY + keepH * 0.58;
+        const bw = Math.max(6 * u, ts * 0.22), bh = Math.max(12 * u, ts * 0.46);
+        if (bx - bw / 2 < keepX + 2 || bx + bw / 2 > keepX + keepW - 2) continue;
+        ctx.fillRect(bx - bw / 2, by, bw, bh);
+        ctx.fillStyle = "#8a9aaa";
+        ctx.beginPath(); ctx.arc(bx, by + bh * 0.35, Math.min(bw * 0.22, 3 * u), 0, 7); ctx.fill();
+        ctx.fillStyle = "#2e3a48";
+      }
+    }
+ }
 
   function drawHouse(ctx, P) {
     // Majestic castles first: keep / towers / curtain / gatehouse grammar.
@@ -5440,214 +6650,341 @@ function lawnPaletteV5(sname){
       } catch (e) { }
     } catch (e) { }
   }
+  // Furniture readability: every SOLID piece casts a small offset shadow and
+  // wears a dark outline + top highlight, so bodies pop off the floor; flat
+  // floor-dressing (rug/tatami/mat/pen/runecircle/nexus rings) stays
+  // shadowless with woven/fringed patterning — a framed, pillowed,
+  // gold-trimmed bed can never read as a carpet at a glance.
   function drawFurniture(ctx, ts, ox, oy, f) {
     const sx = f.x * ts + ox, sy = f.y * ts + oy;
     const s = ts / 32;
+    const OUT = "rgba(14,8,4,0.9)";
+    const SH = "rgba(0,0,0,0.35)";
+    const LW = Math.max(1, 1.2 * s);
+    const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(sx + x * s, sy + y * s, w * s, h * s); };
+    const SHR = (x, y, w, h) => { ctx.fillStyle = SH; ctx.fillRect(sx + (x + 2) * s, sy + (y + 3) * s, w * s, h * s); };
+    const ED = (x, y, w, h) => { ctx.strokeStyle = OUT; ctx.lineWidth = LW; ctx.strokeRect(sx + x * s + LW / 2, sy + y * s + LW / 2, Math.max(1, w * s - LW), Math.max(1, h * s - LW)); };
     ctx.save();
     try {
       switch (f.kind) {
         case "bed": {
-          ctx.fillStyle = "#6b4226"; ctx.fillRect(sx + 4 * s, sy + 6 * s, 24 * s, 20 * s);
-          ctx.fillStyle = "#a03a2e"; ctx.fillRect(sx + 5 * s, sy + 12 * s, 22 * s, 13 * s);
-          ctx.fillStyle = "#f2ede2"; ctx.fillRect(sx + 6 * s, sy + 7 * s, 10 * s, 7 * s);
+          SHR(3, 5, 26, 26);
+          R(4, 26, 4, 5, "#2e1a0a"); R(24, 26, 4, 5, "#2e1a0a");
+          R(3, 4, 3, 9, "#3a2412"); R(26, 4, 3, 9, "#3a2412");
+          R(3, 3, 3, 2, "#ffd93d"); R(26, 3, 3, 2, "#ffd93d");
+          R(4, 6, 24, 20, "#4a2c14"); ED(4, 6, 24, 20);
+          R(4, 6, 24, 5, "#6b4423"); R(4, 10, 24, 1, "#2e1a0a");
+          R(6, 12, 20, 8, "#a03a2e"); R(6, 12, 20, 3, "#c85540");
+          R(6, 18, 20, 1, "#ffd93d");
+          R(3, 20, 3, 7, "#3a2412"); R(26, 20, 3, 7, "#3a2412");
+          R(3, 19, 3, 2, "#ffd93d"); R(26, 19, 3, 2, "#ffd93d");
+          R(4, 21, 24, 5, "#5e3a1c"); ED(4, 21, 24, 5);
+          R(4, 21, 24, 1, "#7a5230");
+          R(7, 6, 9, 5, "#f2ede2");
+          ctx.strokeStyle = "rgba(130,120,105,0.95)"; ctx.lineWidth = Math.max(1, s);
+          ctx.strokeRect(sx + 7 * s, sy + 6 * s, 9 * s, 5 * s);
           break;
         }
         case "bunk": {
-          ctx.fillStyle = "#5a4a3a"; ctx.fillRect(sx + 4 * s, sy + 6 * s, 24 * s, 9 * s);
-          ctx.fillStyle = "#5a4a3a"; ctx.fillRect(sx + 4 * s, sy + 17 * s, 24 * s, 9 * s);
-          ctx.fillStyle = "#7a9aaa"; ctx.fillRect(sx + 5 * s, sy + 7 * s, 22 * s, 7 * s);
-          ctx.fillStyle = "#7a9aaa"; ctx.fillRect(sx + 5 * s, sy + 18 * s, 22 * s, 7 * s);
+          SHR(4, 5, 24, 26);
+          R(4, 26, 4, 5, "#2e1a0a"); R(25, 26, 3, 5, "#2e1a0a");
+          R(4, 6, 3, 20, "#3a2412"); R(25, 6, 3, 20, "#3a2412");
+          R(4, 4, 3, 2, "#8a5a33"); R(25, 4, 3, 2, "#8a5a33");
+          R(4, 6, 24, 9, "#5a3a22"); ED(4, 6, 24, 9);
+          R(4, 17, 24, 9, "#5a3a22"); ED(4, 17, 24, 9);
+          R(6, 7, 20, 6, "#7a9aaa"); R(6, 18, 20, 6, "#7a9aaa");
+          R(6, 7, 20, 1, "#a8c8dc"); R(6, 18, 20, 1, "#a8c8dc");
+          R(6, 7, 4, 6, "#e8e2d4"); R(6, 18, 4, 6, "#e8e2d4");
+          R(8, 4, 2, 3, "#3a2412"); R(22, 4, 2, 3, "#3a2412");
+          R(8, 4, 16, 2, "#3a2412");
           break;
         }
         case "table": {
-          ctx.fillStyle = "#4a2f1a"; ctx.fillRect(sx + 8 * s, sy + 18 * s, 3 * s, 10 * s); ctx.fillRect(sx + 21 * s, sy + 18 * s, 3 * s, 10 * s);
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 4 * s, sy + 10 * s, 24 * s, 9 * s);
-          ctx.fillStyle = "#a06a3a"; ctx.fillRect(sx + 4 * s, sy + 10 * s, 24 * s, 2 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 13 * s, sy + 12 * s, 6 * s, 4 * s); // candle dish
+          R(8, 18, 3, 10, "#33200f"); R(21, 18, 3, 10, "#33200f");
+          SHR(4, 10, 24, 9);
+          R(4, 10, 24, 9, "#8a5a33"); ED(4, 10, 24, 9);
+          R(4, 10, 24, 2, "#c08a4e");
+          R(14, 12, 4, 5, "#5a3a22"); R(15, 10, 2, 3, "#f2ede2");
+          R(15, 9, 2, 2, "#ffd93d"); R(15, 9, 2, 1, "#fff2b0");
           break;
         }
         case "lowtable": {
-          ctx.fillStyle = "#6b4226"; ctx.fillRect(sx + 6 * s, sy + 16 * s, 20 * s, 6 * s);
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 6 * s, sy + 16 * s, 20 * s, 2 * s);
-          ctx.fillStyle = "#f2e7c9"; ctx.fillRect(sx + 10 * s, sy + 12 * s, 4 * s, 4 * s);
-          ctx.fillStyle = "#f2e7c9"; ctx.fillRect(sx + 18 * s, sy + 12 * s, 4 * s, 4 * s);
+          SHR(6, 16, 20, 6);
+          R(0, 17, 5, 8, "#8a3a5a"); R(27, 17, 5, 8, "#8a3a5a");
+          R(6, 16, 20, 6, "#6b4226"); ED(6, 16, 20, 6);
+          R(6, 16, 20, 2, "#a06a3a");
+          R(10, 11, 4, 4, "#f2e7c9"); R(18, 11, 4, 4, "#f2e7c9");
+          R(11, 11, 2, 2, "#5a7a4a"); R(19, 11, 2, 2, "#5a7a4a");
           break;
         }
         case "chair": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 11 * s, sy + 12 * s, 10 * s, 3 * s);
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 11 * s, sy + 15 * s, 3 * s, 12 * s);
+          SHR(11, 6, 10, 12);
+          R(11, 6, 10, 8, "#5a3a22"); ED(11, 6, 10, 8);
+          R(12, 7, 8, 2, "#7a5230");
+          R(11, 14, 10, 4, "#8a5a33"); ED(11, 14, 10, 4);
+          R(11, 18, 3, 10, "#3a2412"); R(18, 18, 3, 10, "#3a2412");
           break;
         }
         case "pew_l": case "pew_r": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 5 * s, sy + 14 * s, 22 * s, 6 * s);
-          ctx.fillStyle = "#7a4a2e"; ctx.fillRect(sx + 5 * s, sy + 14 * s, 22 * s, 2 * s);
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 5 * s, sy + 20 * s, 3 * s, 8 * s); ctx.fillRect(sx + 24 * s, sy + 20 * s, 3 * s, 8 * s);
+          SHR(5, 10, 22, 12);
+          R(5, 10, 22, 8, "#7a4a2e"); ED(5, 10, 22, 8);
+          R(5, 10, 22, 2, "#9a6240");
+          R(5, 18, 22, 5, "#4a2f1a"); ED(5, 18, 22, 5);
+          R(5, 23, 3, 6, "#33200f"); R(24, 23, 3, 6, "#33200f");
           break;
         }
         case "longtable": {
-          ctx.fillStyle = "#4a2f1a"; ctx.fillRect(sx + 2 * s, sy + 12 * s, 28 * s, 8 * s);
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 2 * s, sy + 12 * s, 28 * s, 2 * s);
-          ctx.fillStyle = "#c9c9c9"; ctx.fillRect(sx + 8 * s, sy + 14 * s, 4 * s, 3 * s); ctx.fillRect(sx + 20 * s, sy + 14 * s, 4 * s, 3 * s);
+          R(4, 18, 3, 10, "#33200f"); R(25, 18, 3, 10, "#33200f");
+          SHR(2, 12, 28, 8);
+          R(2, 12, 28, 8, "#7a4e2c"); ED(2, 12, 28, 8);
+          R(2, 12, 28, 2, "#a06a3a");
+          R(7, 14, 5, 4, "#e8e2d4"); R(20, 14, 5, 4, "#e8e2d4");
+          R(8, 14, 3, 2, "#c94e3a"); R(21, 14, 3, 2, "#c94e3a");
+          R(14, 13, 3, 4, "#ffd93d"); R(15, 12, 1, 2, "#fff2b0");
           break;
         }
         case "altar": {
-          ctx.fillStyle = "#8a8a92"; ctx.fillRect(sx + 6 * s, sy + 18 * s, 20 * s, 10 * s);
-          ctx.fillStyle = "#f2f2f2"; ctx.fillRect(sx + 5 * s, sy + 14 * s, 22 * s, 6 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 14 * s, sy + 8 * s, 4 * s, 7 * s);
+          SHR(6, 14, 20, 12);
+          R(8, 20, 16, 6, "#5a5a62"); ED(8, 20, 16, 6);
+          R(6, 14, 20, 8, "#8a8a92"); ED(6, 14, 20, 8);
+          R(5, 12, 22, 4, "#f2f2f2"); ED(5, 12, 22, 4);
+          R(5, 15, 22, 1, "#ffd93d");
+          R(12, 5, 8, 9, "rgba(255,217,61,0.22)");
+          R(14, 6, 4, 7, "#ffd93d"); R(15, 5, 2, 3, "#fff2b0");
           break;
         }
         case "candle": {
-          ctx.fillStyle = "#f2ede2"; ctx.fillRect(sx + 14 * s, sy + 18 * s, 4 * s, 8 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 14 * s, sy + 14 * s, 4 * s, 4 * s);
-          ctx.fillStyle = "#fff2b0"; ctx.fillRect(sx + 15 * s, sy + 15 * s, 2 * s, 2 * s);
+          R(12, 9, 8, 8, "rgba(255,217,61,0.22)");
+          R(11, 24, 10, 3, "#8a6a1a"); ED(11, 24, 10, 3);
+          SHR(14, 16, 4, 9);
+          R(14, 16, 4, 9, "#f2ede2"); ED(14, 16, 4, 9);
+          R(14, 16, 4, 1, "#fff8e8");
+          R(14, 11, 4, 5, "#ffd93d"); R(15, 12, 2, 3, "#fff2b0");
           break;
         }
         case "lantern_f": {
-          ctx.fillStyle = "#55555c"; ctx.fillRect(sx + 11 * s, sy + 10 * s, 10 * s, 14 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 13 * s, sy + 13 * s, 6 * s, 8 * s);
+          SHR(11, 8, 10, 18);
+          R(10, 6, 12, 3, "#23232c");
+          R(11, 9, 10, 14, "#3a3a42"); ED(11, 9, 10, 14);
+          R(13, 11, 6, 10, "#ffd93d"); R(14, 12, 4, 8, "#fff2b0");
+          R(13, 9, 6, 2, "#23232c"); R(13, 21, 6, 2, "#23232c");
+          R(10, 23, 12, 3, "#23232c"); ED(10, 23, 12, 3);
           break;
         }
         case "anvil": {
-          ctx.fillStyle = "#3a3f4a"; ctx.fillRect(sx + 10 * s, sy + 22 * s, 12 * s, 6 * s);
-          ctx.fillStyle = "#5a606c"; ctx.fillRect(sx + 6 * s, sy + 14 * s, 20 * s, 8 * s);
-          ctx.fillStyle = "#8a8f9a"; ctx.fillRect(sx + 6 * s, sy + 14 * s, 20 * s, 2 * s);
+          SHR(8, 20, 16, 8);
+          R(8, 20, 16, 8, "#5a3a22"); ED(8, 20, 16, 8);
+          R(8, 20, 16, 2, "#7a5230");
+          R(6, 13, 20, 8, "#5a606c"); ED(6, 13, 20, 8);
+          R(6, 13, 20, 2, "#9aa2ae");
+          R(24, 14, 5, 4, "#5a606c"); ED(24, 14, 5, 4);
           break;
         }
         case "furnace": {
-          ctx.fillStyle = "#4a4a55"; ctx.fillRect(sx + 4 * s, sy + 8 * s, 24 * s, 20 * s);
-          ctx.fillStyle = "#23232c"; ctx.fillRect(sx + 9 * s, sy + 16 * s, 14 * s, 12 * s);
-          ctx.fillStyle = "#ff9d2e"; ctx.fillRect(sx + 10 * s, sy + 19 * s, 12 * s, 7 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 12 * s, sy + 21 * s, 8 * s, 3 * s);
+          SHR(4, 8, 24, 20);
+          R(4, 8, 24, 20, "#4a4a55"); ED(4, 8, 24, 20);
+          R(4, 8, 24, 3, "#5e5e6a");
+          R(9, 15, 14, 13, "#1c1c24"); ED(9, 15, 14, 13);
+          R(10, 19, 12, 7, "#ff6b2e"); R(12, 21, 8, 4, "#ffd93d"); R(14, 22, 4, 2, "#fff2b0");
           break;
         }
         case "trough": {
-          ctx.fillStyle = "#3a3f4a"; ctx.fillRect(sx + 6 * s, sy + 16 * s, 20 * s, 10 * s);
-          ctx.fillStyle = "#59d6d6"; ctx.fillRect(sx + 8 * s, sy + 18 * s, 16 * s, 4 * s);
+          R(7, 22, 3, 6, "#33200f"); R(22, 22, 3, 6, "#33200f");
+          SHR(6, 14, 20, 10);
+          R(6, 14, 20, 10, "#5a3a22"); ED(6, 14, 20, 10);
+          R(6, 14, 20, 2, "#7a5230");
+          R(8, 16, 16, 6, "#3aa6c6");
+          R(8, 16, 16, 2, "#9ae2f2");
           break;
         }
         case "rack": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 6 * s, sy + 8 * s, 3 * s, 20 * s); ctx.fillRect(sx + 23 * s, sy + 8 * s, 3 * s, 20 * s);
-          ctx.fillStyle = "#c9ccd4"; ctx.fillRect(sx + 10 * s, sy + 10 * s, 2 * s, 12 * s); ctx.fillRect(sx + 15 * s, sy + 10 * s, 2 * s, 12 * s); ctx.fillRect(sx + 20 * s, sy + 10 * s, 2 * s, 12 * s);
+          SHR(6, 8, 23, 20);
+          R(6, 8, 3, 20, "#3a2412"); ED(6, 8, 3, 20);
+          R(26, 8, 3, 20, "#3a2412"); ED(26, 8, 3, 20);
+          R(6, 8, 23, 3, "#8a5a33"); ED(6, 8, 23, 3);
+          R(10, 12, 2, 12, "#c9ccd4"); R(9, 10, 4, 2, "#8a6a1a");
+          R(15, 12, 2, 12, "#c9ccd4"); R(14, 10, 4, 2, "#8a6a1a");
+          R(20, 12, 2, 12, "#c9ccd4"); R(19, 10, 4, 2, "#8a6a1a");
           break;
         }
         case "counter": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 4 * s, sy + 14 * s, 24 * s, 12 * s);
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 4 * s, sy + 14 * s, 24 * s, 3 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 8 * s, sy + 10 * s, 5 * s, 4 * s);
-          ctx.fillStyle = "#5dd68a"; ctx.fillRect(sx + 18 * s, sy + 10 * s, 5 * s, 4 * s);
+          SHR(4, 12, 24, 14);
+          R(4, 14, 24, 12, "#5a3a22"); ED(4, 14, 24, 12);
+          R(3, 11, 26, 4, "#8a5a33"); ED(3, 11, 26, 4);
+          R(3, 11, 26, 1, "#c08a4e");
+          R(7, 7, 5, 4, "#ffd93d");
+          R(14, 6, 4, 5, "#5dd68a"); R(14, 6, 4, 1, "#c9ffd9");
+          R(21, 8, 3, 3, "#c94e3a");
           break;
         }
         case "shelf": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 5 * s, sy + 8 * s, 22 * s, 18 * s);
-          ctx.fillStyle = "#7a2b8f"; ctx.fillRect(sx + 7 * s, sy + 10 * s, 5 * s, 6 * s);
-          ctx.fillStyle = "#2e7fe0"; ctx.fillRect(sx + 14 * s, sy + 10 * s, 5 * s, 6 * s);
-          ctx.fillStyle = "#5dd68a"; ctx.fillRect(sx + 20 * s, sy + 10 * s, 5 * s, 6 * s);
-          ctx.fillStyle = "#c9a86a"; ctx.fillRect(sx + 7 * s, sy + 18 * s, 18 * s, 4 * s);
+          SHR(5, 8, 22, 18);
+          R(5, 8, 22, 18, "#3a2412"); ED(5, 8, 22, 18);
+          R(7, 10, 4, 6, "#7a2b8f"); R(12, 9, 4, 7, "#2e7fe0");
+          R(17, 10, 4, 6, "#5dd68a"); R(22, 9, 3, 7, "#c94e3a");
+          R(7, 17, 18, 2, "#8a5a33");
+          R(7, 19, 5, 5, "#c9a86a"); R(13, 18, 4, 6, "#2e8a7a"); R(18, 19, 5, 5, "#8a6a1a");
           break;
         }
         case "crate": {
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 7 * s, sy + 13 * s, 18 * s, 14 * s);
-          ctx.fillStyle = "#6b4226"; ctx.fillRect(sx + 7 * s, sy + 13 * s, 18 * s, 2 * s); ctx.fillRect(sx + 7 * s, sy + 19 * s, 18 * s, 2 * s);
-          ctx.fillStyle = "#6b4226"; ctx.fillRect(sx + 7 * s, sy + 13 * s, 2 * s, 14 * s); ctx.fillRect(sx + 23 * s, sy + 13 * s, 2 * s, 14 * s);
+          SHR(7, 13, 18, 14);
+          R(7, 13, 18, 14, "#8a5a33"); ED(7, 13, 18, 14);
+          R(7, 13, 18, 2, "#a06a3a"); R(7, 25, 18, 2, "#6b4226");
+          R(7, 13, 2, 14, "#6b4226"); R(23, 13, 2, 14, "#6b4226");
+          R(15, 13, 2, 14, "#6b4226"); R(9, 19, 14, 2, "#6b4226");
+          R(8, 14, 2, 2, "#3a2412"); R(22, 14, 2, 2, "#3a2412");
+          R(8, 24, 2, 2, "#3a2412"); R(22, 24, 2, 2, "#3a2412");
           break;
         }
         case "barrel": {
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 9 * s, sy + 10 * s, 14 * s, 18 * s);
-          ctx.fillStyle = "#6b4226"; ctx.fillRect(sx + 9 * s, sy + 15 * s, 14 * s, 2 * s); ctx.fillRect(sx + 9 * s, sy + 21 * s, 14 * s, 2 * s);
-          ctx.fillStyle = "#a06a3a"; ctx.fillRect(sx + 9 * s, sy + 10 * s, 14 * s, 2 * s);
+          SHR(9, 10, 14, 18);
+          R(9, 10, 14, 18, "#8a5a33"); ED(9, 10, 14, 18);
+          R(9, 10, 14, 3, "#a06a3a");
+          R(11, 13, 1, 12, "#6b4226"); R(15, 13, 1, 12, "#6b4226"); R(19, 13, 1, 12, "#6b4226");
+          R(9, 14, 14, 2, "#3a3f4a"); R(9, 22, 14, 2, "#3a3f4a");
           break;
         }
         case "hearth": case "fireplace": {
-          ctx.fillStyle = "#6a6a76"; ctx.fillRect(sx + 6 * s, sy + 8 * s, 20 * s, 20 * s);
-          ctx.fillStyle = "#23232c"; ctx.fillRect(sx + 10 * s, sy + 16 * s, 12 * s, 10 * s);
-          ctx.fillStyle = "#ff6b2e"; ctx.fillRect(sx + 11 * s, sy + 19 * s, 10 * s, 5 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 13 * s, sy + 20 * s, 6 * s, 3 * s);
+          SHR(6, 8, 20, 20);
+          R(6, 8, 20, 20, "#6a6a76"); ED(6, 8, 20, 20);
+          R(5, 6, 22, 3, "#7e7e8a"); ED(5, 6, 22, 3);
+          R(8, 10, 2, 2, "#9a9aa4"); R(22, 10, 2, 2, "#9a9aa4");
+          R(10, 15, 12, 13, "#1c1c24"); ED(10, 15, 12, 13);
+          R(11, 20, 10, 6, "#ff6b2e"); R(13, 22, 6, 4, "#ffd93d"); R(15, 23, 2, 2, "#fff2b0");
           break;
         }
         case "rug": {
-          ctx.fillStyle = "#7a2b4e"; ctx.fillRect(sx + 4 * s, sy + 10 * s, 24 * s, 14 * s);
-          ctx.fillStyle = "#a03a5e"; ctx.fillRect(sx + 6 * s, sy + 12 * s, 20 * s, 10 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 6 * s, sy + 12 * s, 20 * s, 1 * s); ctx.fillRect(sx + 6 * s, sy + 21 * s, 20 * s, 1 * s);
+          R(4, 10, 24, 14, "#7a2b4e");
+          R(6, 12, 20, 10, "#a03a5e");
+          R(6, 12, 20, 1, "#ffd93d"); R(6, 21, 20, 1, "#ffd93d");
+          R(10, 15, 12, 4, "#8a3450");
+          R(14, 16, 4, 2, "#ffd93d");
+          for (let fx = 5; fx <= 25; fx += 4) { R(fx, 8, 2, 2, "#e8d9b8"); R(fx, 24, 2, 2, "#e8d9b8"); }
           break;
         }
         case "tatami": {
-          ctx.fillStyle = "#c9b98a"; ctx.fillRect(sx + 4 * s, sy + 10 * s, 24 * s, 14 * s);
-          ctx.fillStyle = "#b0a172"; ctx.fillRect(sx + 4 * s, sy + 16 * s, 24 * s, 1 * s);
+          R(4, 10, 24, 14, "#c9b98a");
+          R(4, 10, 24, 2, "#5a7a4a"); R(4, 22, 24, 2, "#5a7a4a");
+          R(4, 16, 24, 1, "#b0a172");
+          for (let fx = 6; fx < 28; fx += 4) R(fx, 13, 1, 3, "#bfae7e");
           break;
         }
         case "screen": {
-          ctx.fillStyle = "#d9c9a8"; ctx.fillRect(sx + 8 * s, sy + 6 * s, 16 * s, 20 * s);
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 8 * s, sy + 6 * s, 16 * s, 2 * s); ctx.fillRect(sx + 8 * s, sy + 24 * s, 16 * s, 2 * s);
-          ctx.fillStyle = "#e8a0c0"; ctx.fillRect(sx + 12 * s, sy + 12 * s, 8 * s, 8 * s);
+          R(6, 26, 4, 3, "#3a2412"); R(22, 26, 4, 3, "#3a2412");
+          SHR(8, 6, 16, 20);
+          R(8, 6, 16, 20, "#d9c9a8"); ED(8, 6, 16, 20);
+          R(8, 6, 16, 2, "#5a3a22"); R(8, 24, 16, 2, "#5a3a22");
+          R(15, 6, 2, 20, "#5a3a22");
+          R(11, 12, 8, 8, "#e8a0c0");
+          R(12, 13, 6, 6, "#f4c4d8");
+          R(13, 17, 2, 4, "#5a3a22");
           break;
         }
         case "pool": {
-          ctx.fillStyle = "#8a8a92"; ctx.fillRect(sx + 3 * s, sy + 8 * s, 26 * s, 18 * s);
-          ctx.fillStyle = "#2b6fd4"; ctx.fillRect(sx + 5 * s, sy + 10 * s, 22 * s, 14 * s);
-          ctx.fillStyle = "#7fc4ff"; ctx.fillRect(sx + 5 * s, sy + 10 * s, 22 * s, 3 * s);
+          SHR(3, 8, 26, 18);
+          R(3, 8, 26, 18, "#6a6a76"); ED(3, 8, 26, 18);
+          R(5, 10, 22, 14, "#2b6fd4");
+          R(5, 10, 22, 3, "#7fc4ff");
+          R(7, 15, 8, 2, "#7fc4ff"); R(17, 19, 7, 2, "rgba(127,196,255,0.7)");
           break;
         }
         case "shell": {
-          ctx.fillStyle = "#e8a0c0"; ctx.fillRect(sx + 10 * s, sy + 14 * s, 12 * s, 8 * s);
-          ctx.fillStyle = "#f7d0e0"; ctx.fillRect(sx + 12 * s, sy + 15 * s, 8 * s, 3 * s);
+          SHR(10, 14, 12, 8);
+          R(10, 14, 12, 8, "#e8a0c0"); ED(10, 14, 12, 8);
+          R(12, 15, 8, 3, "#f7d0e0");
+          R(12, 14, 2, 8, "#c9789c"); R(16, 14, 2, 8, "#c9789c"); R(20, 14, 2, 8, "#c9789c");
           break;
         }
         case "offering": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 9 * s, sy + 16 * s, 14 * s, 10 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 11 * s, sy + 12 * s, 10 * s, 5 * s);
+          R(12, 6, 8, 10, "rgba(255,217,61,0.22)");
+          SHR(9, 16, 14, 10);
+          R(9, 16, 14, 10, "#5a3a22"); ED(9, 16, 14, 10);
+          R(9, 16, 14, 2, "#7a5230");
+          R(11, 11, 10, 5, "#ffd93d"); ED(11, 11, 10, 5);
+          R(14, 7, 4, 4, "#fff2b0");
           break;
         }
         case "kettle": {
-          ctx.fillStyle = "#3a3f4a"; ctx.fillRect(sx + 11 * s, sy + 16 * s, 10 * s, 8 * s);
-          ctx.fillStyle = "#8a8f9a"; ctx.fillRect(sx + 13 * s, sy + 17 * s, 6 * s, 2 * s);
+          R(15, 6, 2, 5, "rgba(240,240,240,0.55)");
+          SHR(11, 15, 10, 9);
+          R(11, 15, 10, 9, "#3a3f4a"); ED(11, 15, 10, 9);
+          R(13, 16, 6, 2, "#9aa2ae");
+          R(13, 13, 6, 2, "#3a3f4a"); R(15, 12, 2, 1, "#8a8f9a");
+          R(21, 17, 3, 3, "#3a3f4a");
           break;
         }
         case "stool": {
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 11 * s, sy + 18 * s, 10 * s, 4 * s);
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 12 * s, sy + 22 * s, 2 * s, 6 * s); ctx.fillRect(sx + 18 * s, sy + 22 * s, 2 * s, 6 * s);
+          SHR(11, 17, 10, 5);
+          R(11, 17, 10, 5, "#a06a3a"); ED(11, 17, 10, 5);
+          R(11, 17, 10, 1, "#c08a4e");
+          R(12, 22, 2, 6, "#3a2412"); R(18, 22, 2, 6, "#3a2412");
+          R(12, 24, 8, 2, "#3a2412");
           break;
         }
         case "towel": {
-          ctx.fillStyle = "#f2f2f2"; ctx.fillRect(sx + 8 * s, sy + 14 * s, 16 * s, 8 * s);
-          ctx.fillStyle = "#7fc4ff"; ctx.fillRect(sx + 8 * s, sy + 18 * s, 16 * s, 2 * s);
+          R(8, 18, 16, 4, "#cfd8dc");
+          SHR(8, 13, 16, 6);
+          R(8, 13, 16, 6, "#f2f2f2"); ED(8, 13, 16, 6);
+          R(8, 16, 16, 2, "#7fc4ff");
+          R(8, 13, 16, 1, "#ffffff");
           break;
         }
         case "mat": {
-          ctx.fillStyle = "#4a6a8a"; ctx.fillRect(sx + 4 * s, sy + 12 * s, 24 * s, 12 * s);
-          ctx.fillStyle = "#5a7a9a"; ctx.fillRect(sx + 4 * s, sy + 12 * s, 24 * s, 2 * s);
+          R(4, 12, 24, 12, "#4a6a8a");
+          R(4, 12, 24, 2, "#6a8aaa"); R(4, 22, 24, 2, "#3a5a7a");
+          for (let fx = 6; fx < 28; fx += 3) R(fx, 14, 1, 8, "#3f5f7d");
           break;
         }
         case "drum": {
-          ctx.fillStyle = "#8a2a2e"; ctx.fillRect(sx + 10 * s, sy + 16 * s, 12 * s, 10 * s);
-          ctx.fillStyle = "#f2ede2"; ctx.fillRect(sx + 10 * s, sy + 16 * s, 12 * s, 3 * s);
+          R(11, 24, 2, 5, "#3a2412"); R(19, 24, 2, 5, "#3a2412");
+          SHR(10, 14, 12, 11);
+          R(10, 15, 12, 10, "#8a2a2e"); ED(10, 15, 12, 10);
+          R(10, 15, 12, 4, "#f2ede2"); ED(10, 15, 12, 4);
+          R(9, 18, 14, 1, "#5a1a1e"); R(9, 22, 14, 1, "#5a1a1e");
+          R(10, 13, 12, 1, "#d9a03a"); R(15, 11, 1, 7, "#d9a03a");
           break;
         }
         case "runecircle": {
-          ctx.strokeStyle = "#ffb02e"; ctx.lineWidth = 2;
+          ctx.strokeStyle = "#ffb02e"; ctx.lineWidth = Math.max(1.5, 2 * s);
           ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 11 * s, 0, 7); ctx.stroke();
-          ctx.fillStyle = "#ffb02e"; ctx.fillRect(sx + 14 * s, sy + 10 * s, 4 * s, 4 * s);
+          ctx.strokeStyle = "rgba(255,176,46,0.6)"; ctx.lineWidth = Math.max(1, s);
+          ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 7 * s, 0, 7); ctx.stroke();
+          R(14, 5, 4, 3, "#ffb02e"); R(14, 24, 4, 3, "#ffb02e");
+          R(5, 14, 3, 4, "#ffb02e"); R(24, 14, 3, 4, "#ffb02e");
+          R(15, 15, 2, 2, "#ffe9b0");
           break;
         }
         case "hay": {
-          ctx.fillStyle = "#c9a227"; ctx.fillRect(sx + 6 * s, sy + 12 * s, 20 * s, 12 * s);
-          ctx.fillStyle = "#e0c455"; ctx.fillRect(sx + 8 * s, sy + 13 * s, 16 * s, 3 * s);
-          ctx.fillStyle = "#8a6a1a"; ctx.fillRect(sx + 8 * s, sy + 18 * s, 16 * s, 2 * s);
+          R(6, 12, 20, 12, "#c9a227");
+          ctx.strokeStyle = "rgba(120,90,20,0.9)"; ctx.lineWidth = LW;
+          ctx.strokeRect(sx + 6 * s + LW / 2, sy + 12 * s + LW / 2, 20 * s - LW, 12 * s - LW);
+          R(8, 13, 16, 3, "#e0c455");
+          for (let hx = 8; hx < 24; hx += 4) { R(hx, 17, 3, 1, "#8a6a1a"); R(hx + 1, 19, 3, 1, "#8a6a1a"); }
+          R(8, 21, 16, 2, "#8a6a1a");
           break;
         }
         case "hitch": {
-          ctx.fillStyle = "#5a3a22"; ctx.fillRect(sx + 7 * s, sy + 8 * s, 3 * s, 20 * s); ctx.fillRect(sx + 22 * s, sy + 8 * s, 3 * s, 20 * s);
-          ctx.fillStyle = "#8a5a33"; ctx.fillRect(sx + 7 * s, sy + 8 * s, 18 * s, 3 * s);
+          SHR(7, 8, 18, 20);
+          R(7, 8, 3, 20, "#3a2412"); ED(7, 8, 3, 20);
+          R(22, 8, 3, 20, "#3a2412"); ED(22, 8, 3, 20);
+          R(7, 8, 18, 3, "#8a5a33"); ED(7, 8, 18, 3);
+          R(15, 11, 2, 8, "#c9a86a"); R(14, 19, 4, 3, "#c9a86a");
           break;
         }
         case "pen": {
-          ctx.strokeStyle = "#8a5a33"; ctx.lineWidth = 3;
+          R(4, 6, 24, 20, "rgba(201,162,39,0.22)");
+          ctx.strokeStyle = "#8a5a33"; ctx.lineWidth = Math.max(2, 3 * s);
           ctx.strokeRect(sx + 4 * s, sy + 6 * s, 24 * s, 20 * s);
-          ctx.fillStyle = "rgba(201,162,39,0.25)"; ctx.fillRect(sx + 4 * s, sy + 6 * s, 24 * s, 20 * s);
+          R(4, 6, 3, 3, "#3a2412"); R(25, 6, 3, 3, "#3a2412");
+          R(4, 23, 3, 3, "#3a2412"); R(25, 23, 3, 3, "#3a2412");
           break;
         }
         case "nexus": {
           // beast-nexus: glowing pen ring — the stable store/retrieve point (E)
+          R(2, 2, 28, 28, "rgba(93,214,138,0.10)");
           ctx.fillStyle = "rgba(93,214,138,0.2)"; ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 13 * s, 0, 7); ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = Math.max(1, s);
+          ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 12.5 * s, 0, 7); ctx.stroke();
           ctx.strokeStyle = "#5dd68a"; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 11 * s, 0, 7); ctx.stroke();
           ctx.fillStyle = "#5dd68a"; ctx.font = `bold ${Math.round(14 * s)}px sans-serif`; ctx.textAlign = "center";
@@ -5656,7 +6993,10 @@ function lawnPaletteV5(sname){
         }
         case "breednexus": {
           // bestiary-nexus: violet gene-cradle ring — the breeding point (E)
+          R(2, 2, 28, 28, "rgba(154,123,255,0.12)");
           ctx.fillStyle = "rgba(154,123,255,0.22)"; ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 13 * s, 0, 7); ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = Math.max(1, s);
+          ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 12.5 * s, 0, 7); ctx.stroke();
           ctx.strokeStyle = "#9a7bff"; ctx.lineWidth = 3;
           ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 16 * s, 11 * s, 0, 7); ctx.stroke();
           ctx.fillStyle = "#c9b8ff"; ctx.font = `bold ${Math.round(14 * s)}px sans-serif`; ctx.textAlign = "center";
@@ -5664,13 +7004,208 @@ function lawnPaletteV5(sname){
           break;
         }
         case "throne": {
-          ctx.fillStyle = "#8a6a1a"; ctx.fillRect(sx + 9 * s, sy + 8 * s, 14 * s, 18 * s);
-          ctx.fillStyle = "#ffd93d"; ctx.fillRect(sx + 11 * s, sy + 10 * s, 10 * s, 8 * s);
+          SHR(8, 5, 16, 20);
+          R(9, 1, 3, 3, "#ffd93d"); R(15, 0, 3, 4, "#ffd93d"); R(21, 1, 3, 3, "#ffd93d");
+          R(6, 24, 20, 4, "#5a5a62"); ED(6, 24, 20, 4);
+          R(8, 14, 3, 10, "#8a6a1a"); ED(8, 14, 3, 10);
+          R(21, 14, 3, 10, "#8a6a1a"); ED(21, 14, 3, 10);
+          R(9, 18, 14, 6, "#a03a2e"); ED(9, 18, 14, 6);
+          R(9, 18, 14, 2, "#c85540");
+          R(8, 4, 16, 15, "#8a6a1a"); ED(8, 4, 16, 15);
+          R(10, 6, 12, 11, "#ffd93d");
+          R(10, 6, 12, 2, "#fff2b0");
+          R(10, 10, 12, 1, "#c8952a"); R(10, 13, 12, 1, "#c8952a");
+          break;
+        }
+        case "wardrobe": {
+          SHR(8, 4, 16, 24);
+          R(8, 27, 3, 3, "#2e1a0a"); R(21, 27, 3, 3, "#2e1a0a");
+          R(8, 4, 16, 24, "#5a3a22"); ED(8, 4, 16, 24);
+          R(8, 4, 16, 2, "#7a5230");
+          R(15, 6, 2, 20, "#2e1a0a");
+          R(13, 14, 2, 3, "#ffd93d"); R(17, 14, 2, 3, "#ffd93d");
+          R(8, 24, 16, 2, "#3a2412");
+          break;
+        }
+        case "nightstand": {
+          SHR(10, 12, 12, 14);
+          R(10, 22, 12, 4, "#3a2412");
+          R(10, 13, 12, 10, "#6b4226"); ED(10, 13, 12, 10);
+          R(10, 13, 12, 1, "#8a5f36");
+          R(12, 16, 8, 4, "#4a2f1a"); ED(12, 16, 8, 4);
+          R(15, 17, 2, 2, "#ffd93d");
+          R(13, 8, 4, 6, "#f2ede2"); ED(13, 8, 4, 5);
+          R(12, 6, 6, 6, "rgba(255,217,61,0.22)");
+          R(14, 6, 2, 4, "#ffd93d"); R(14, 6, 2, 2, "#fff2b0");
+          break;
+        }
+        case "desk": {
+          R(6, 20, 3, 8, "#33200f"); R(23, 20, 3, 8, "#33200f");
+          SHR(4, 12, 24, 9);
+          R(4, 12, 24, 9, "#7a5230"); ED(4, 12, 24, 9);
+          R(4, 12, 24, 2, "#9a6a3e");
+          R(6, 21, 20, 4, "#5a3a22");
+          R(8, 13, 7, 5, "#e8e2d4");
+          R(9, 14, 5, 1, "#8a8a92"); R(9, 16, 5, 1, "#8a8a92");
+          R(18, 14, 3, 4, "#23232c"); R(19, 12, 1, 3, "#c9c9c9");
+          break;
+        }
+        case "bench": {
+          R(6, 20, 3, 8, "#33200f"); R(23, 20, 3, 8, "#33200f");
+          SHR(4, 14, 24, 7);
+          R(4, 14, 24, 7, "#8a5a33"); ED(4, 14, 24, 7);
+          R(4, 14, 24, 2, "#c08a4e");
+          R(8, 16, 16, 2, "#6b4226");
+          break;
+        }
+        case "chandelier": {
+          R(15, 0, 2, 9, "#3a3f4a");
+          ctx.strokeStyle = "#8a6a1a"; ctx.lineWidth = Math.max(1.5, 2 * s);
+          ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 20 * s, 9 * s, 0, 7); ctx.stroke();
+          ctx.fillStyle = "#ffd93d";
+          ctx.beginPath(); ctx.arc(sx + 16 * s, sy + 20 * s, 9 * s, 0, 7); ctx.fill();
+          R(7, 17, 3, 4, "#f2ede2"); R(22, 17, 3, 4, "#f2ede2");
+          R(14, 15, 4, 5, "#f2ede2"); R(14, 26, 4, 5, "#f2ede2");
+          R(7, 15, 3, 3, "#ffd93d"); R(22, 15, 3, 3, "#ffd93d");
+          R(15, 13, 2, 3, "#ffd93d"); R(15, 24, 2, 3, "#ffd93d");
+          R(7, 15, 3, 1, "#fff2b0"); R(22, 15, 3, 1, "#fff2b0");
+          R(15, 13, 2, 1, "#fff2b0"); R(15, 24, 2, 1, "#fff2b0");
+          break;
+        }
+        case "column": {
+          SHR(8, 5, 16, 23);
+          R(8, 23, 16, 5, "#6a6a76"); ED(8, 23, 16, 5);
+          R(8, 4, 16, 3, "#7e7e8a"); ED(8, 4, 16, 3);
+          R(10, 7, 12, 16, "#9a9aa4"); ED(10, 7, 12, 16);
+          R(12, 7, 2, 16, "#7e7e8a"); R(16, 7, 2, 16, "#7e7e8a"); R(20, 7, 2, 16, "#7e7e8a");
+          R(10, 7, 12, 2, "#b8b8c2");
+          break;
+        }
+        case "statue": {
+          SHR(9, 6, 14, 22);
+          R(9, 22, 14, 6, "#5a5a62"); ED(9, 22, 14, 6);
+          R(9, 22, 14, 1, "#7e7e8a");
+          R(9, 20, 14, 2, "#6a6a76"); ED(9, 20, 14, 2);
+          R(12, 11, 8, 9, "#c9c9d4"); ED(12, 11, 8, 9);
+          R(13, 6, 6, 5, "#d4d4de"); ED(13, 6, 6, 5);
+          R(11, 12, 2, 5, "#b8b8c2"); R(19, 12, 2, 5, "#b8b8c2");
+          break;
+        }
+        case "brazier": {
+          R(12, 24, 2, 6, "#2c2c34"); R(18, 24, 2, 6, "#2c2c34"); R(14, 25, 4, 5, "#2c2c34");
+          R(10, 13, 12, 6, "rgba(255,150,40,0.28)");
+          SHR(9, 14, 14, 6);
+          R(9, 14, 14, 6, "#3a3f4a"); ED(9, 14, 14, 6);
+          R(11, 15, 10, 3, "#1c1c24");
+          R(11, 12, 10, 4, "#ff7b2e"); R(13, 11, 6, 4, "#ffd93d"); R(15, 10, 2, 3, "#fff2b0");
+          R(14, 20, 4, 5, "#2c2c34"); ED(14, 20, 4, 5);
+          break;
+        }
+        case "planter": {
+          SHR(8, 16, 16, 10);
+          R(8, 16, 16, 10, "#6b4226"); ED(8, 16, 16, 10);
+          R(8, 16, 16, 2, "#8a5f36");
+          R(10, 14, 12, 3, "#3a2a1a");
+          R(15, 6, 2, 9, "#3f7a3a");
+          R(11, 8, 4, 4, "#5dd68a"); R(17, 9, 4, 4, "#4ec27e");
+          R(12, 7, 3, 3, "#7be39a"); R(18, 8, 3, 3, "#7be39a");
+          R(12, 9, 2, 2, "#e87a8a"); R(19, 10, 2, 2, "#ffd93d");
+          break;
+        }
+        case "banner": {
+          R(6, 4, 20, 2, "#3a2412"); ED(6, 4, 20, 2);
+          R(8, 6, 16, 19, "#7a1f3a"); ED(8, 6, 16, 19);
+          R(8, 6, 16, 2, "#a03a5e");
+          R(8, 23, 16, 2, "#5e1428");
+          R(15, 8, 2, 15, "#2e1a0a");
+          R(11, 12, 10, 7, "#ffd93d");
+          R(13, 14, 6, 3, "#7a1f3a");
+          R(11, 12, 10, 1, "#fff2b0");
+          break;
+        }
+        case "mirror": {
+          R(10, 26, 3, 4, "#3a2412"); R(19, 26, 3, 4, "#3a2412");
+          SHR(11, 6, 10, 18);
+          R(11, 6, 10, 18, "#8a6a1a"); ED(11, 6, 10, 18);
+          R(12, 7, 8, 16, "#bfe2f2");
+          R(13, 8, 3, 10, "rgba(255,255,255,0.75)");
+          R(17, 13, 3, 8, "rgba(255,255,255,0.4)");
+          break;
+        }
+        case "fountain": {
+          SHR(4, 16, 24, 10);
+          R(4, 16, 24, 10, "#6a6a76"); ED(4, 16, 24, 10);
+          R(6, 18, 20, 6, "#2b6fd4");
+          R(6, 18, 20, 2, "#7fc4ff");
+          R(14, 8, 4, 10, "#8a8a92"); ED(14, 8, 4, 10);
+          R(11, 6, 10, 3, "#9a9aa4"); ED(11, 6, 10, 3);
+          R(15, 3, 2, 4, "#7fc4ff"); R(12, 6, 8, 1, "#bfe2f2");
+          break;
+        }
+        case "treecanopy": {
+          // living crown over a grove trunk: layered canopy + hanging moss
+          SHR(4, 2, 24, 16);
+          R(14, 24, 4, 8, "#4a2f1a"); ED(14, 24, 4, 8);
+          R(15, 24, 2, 8, "#6b4423");
+          R(4, 4, 24, 14, "#1e4d2a"); ED(4, 4, 24, 14);
+          R(8, 2, 18, 12, "#2f6b3a");
+          R(12, 0, 10, 8, "#418641");
+          R(14, 2, 5, 4, "#5cab5c");
+          R(8, 16, 3, 6, "#3f8a3f"); R(21, 16, 3, 5, "#3f8a3f");
+          R(10, 6, 3, 3, "#5cab5c"); R(20, 8, 3, 3, "#5cab5c");
+          break;
+        }
+        case "canopy_big": {
+          // broad grandfather crown for stilt platforms: wide lobed canopy
+          // on a thick bole with hanging moss + ember buds
+          SHR(2, 2, 28, 18);
+          R(13, 22, 6, 10, "#4a2f1a"); ED(13, 22, 6, 10);
+          R(15, 22, 2, 10, "#6b4423");
+          R(13, 22, 6, 2, "#7a5230");
+          R(2, 4, 28, 16, "#1e4d2a"); ED(2, 4, 28, 16);
+          R(6, 2, 22, 13, "#2f6b3a");
+          R(10, 0, 14, 9, "#418641");
+          R(13, 2, 7, 5, "#5cab5c");
+          R(4, 8, 5, 5, "#2f6b3a"); R(23, 8, 5, 5, "#2f6b3a");
+          R(6, 16, 3, 7, "#3f8a3f"); R(23, 16, 3, 7, "#3f8a3f");
+          R(9, 5, 3, 3, "#5cab5c"); R(20, 6, 3, 3, "#6fbf6f");
+          R(11, 18, 2, 5, "#3f8a3f"); R(19, 18, 2, 5, "#3f8a3f");
+          R(14, 10, 2, 2, "#ffd93d"); R(21, 12, 2, 2, "#ffb02e");
+          break;
+        }
+        case "rootarch": {
+          // doorway arch of two living roots meeting overhead + leaf tuft
+          SHR(6, 4, 20, 24);
+          R(6, 12, 6, 16, "#241207"); ED(6, 12, 6, 16);
+          R(20, 12, 6, 16, "#241207"); ED(20, 12, 6, 16);
+          R(7, 13, 4, 15, "#8a5f36");
+          R(21, 13, 4, 15, "#8a5f36");
+          R(7, 13, 4, 2, "#241207"); R(21, 13, 4, 2, "#241207");
+          R(7, 24, 4, 2, "#c9a06a"); R(21, 24, 4, 2, "#c9a06a");
+          R(6, 6, 20, 8, "#241207"); ED(6, 6, 20, 8);
+          R(8, 7, 16, 5, "#6e4a26");
+          R(10, 8, 12, 2, "#c9a06a");
+          R(13, 3, 6, 4, "#2f6b3a"); R(15, 1, 3, 3, "#418641");
+          R(6, 26, 8, 2, "#c9a06a"); R(18, 26, 8, 2, "#c9a06a");
+          break;
+        }
+        case "treeladder": {
+          // rope ladder down a living trunk: bark post + rope rails + rungs
+          SHR(11, 4, 10, 24);
+          R(11, 4, 10, 8, "#1e4d2a"); ED(11, 4, 10, 8);
+          R(13, 2, 6, 5, "#2f6b3a");
+          R(14, 10, 4, 18, "#4a2f1a"); ED(14, 10, 4, 18);
+          R(15, 10, 2, 18, "#6b4423");
+          R(12, 10, 2, 18, "#c9a86a"); R(18, 10, 2, 18, "#c9a86a");
+          R(12, 13, 8, 1, "#8a6c46"); R(12, 17, 8, 1, "#8a6c46");
+          R(12, 21, 8, 1, "#8a6c46"); R(12, 25, 8, 1, "#8a6c46");
+          R(12, 28, 8, 2, "#8a6c46");
           break;
         }
         default: {
+          SHR(10, 10, 12, 12);
           ctx.fillStyle = "rgba(255,255,255,0.25)";
-          ctx.fillRect(sx + 10 * s, sy + 10 * s, 12 * s, 12 * s);
+          ctx.fillRect(sx + 10 * s, sy + 10 * s, 12 * s, 12 * s); ED(10, 10, 12, 12);
         }
       }
     } finally { ctx.restore(); }
@@ -5703,9 +7238,25 @@ function lawnPaletteV5(sname){
       const lx = gx - b.x0, ly = gy - b.y0;
       if (lx < 0 || ly < 0 || lx >= b.w || ly >= b.h) return null;
       // Lawn cutouts inside the plot rect are garden ground, not building.
-      if (!inShape(b, lx, ly)) return T.GRASS;
+      // Dim-aware: hell plots cut to ash, heaven plots to cloud — never
+      // surface grass inside the Dark Castle or the Pantheon grounds.
+      if (!inShape(b, lx, ly)) {
+        try {
+          const dim = (window.World && window.World.getDim) ? window.World.getDim() : null;
+          if (dim === "hell") return T.ASH;
+          if (dim === "heaven") return T.CLOUD;
+        } catch (e) { }
+        return T.GRASS;
+      }
       if ((b.doors || []).some(d => d.x === gx && d.y === gy)) return T.DOOR;
       if ((b.windows || []).some(w => w.x === gx && w.y === gy)) return T.WINDOW;
+      // v39 castle partitions: interior wall tiles (local "lx,ly" keys).
+      try {
+        if (b.innerWallSet && b.innerWallSet[lx + "," + ly]) {
+          const wv = b.wall || "HOUSEWALL";
+          return T[wv] != null ? T[wv] : T.HOUSEWALL;
+        }
+      } catch (eIW) { }
       if (!isShapeEdge(b, gx, gy)) {
         const fl = b.floor || "TOWNSTONE";
         return T[fl] != null ? T[fl] : T.TOWNSTONE;
@@ -5714,9 +7265,9 @@ function lawnPaletteV5(sname){
       return T[wv] != null ? T[wv] : T.HOUSEWALL;
     } catch (e) { return null; }
   }
-  // ---------- stable (beast lodge) helpers ----------
+  // ---------- stable (boxes) helpers ----------
   // Every hearth has one Stable (see LAYOUTS): the pen nexus inside (or the
-  // doorway when the lodge is far) opens the store/retrieve UI.
+  // doorway when the stable is far) opens the store/retrieve UI.
   function findStableAt(gx, gy) {
     try {
       const b = buildingsAt(gx, gy) || buildingRectAt(gx, gy);
@@ -5734,7 +7285,7 @@ function lawnPaletteV5(sname){
       return { x: b.x0 + b.w / 2, y: b.y0 + b.h / 2 };
     } catch (e) { return null; }
   }
-  // Compass guidance to the nearest lodge: used by the party panel's
+  // Compass guidance to the nearest stable: used by the party panel's
   // "Find Stable" button and the place-discovery toast. Searches the local
   // hearth first, then an expanding ring (settlements are sparse, so a
   // coarse 16-tile sweep is plenty). Returns {x,y,d,dirName,title} or null.
@@ -5960,9 +7511,9 @@ function lawnPaletteV5(sname){
       };
     } catch (e) { return null; }
   }
-  // ---------- beast lodge (breeding lodge) helpers ----------
+  // ---------- hatchery helpers ----------
   // Same shape as the stable, but classKey "beast_lodge" (+ legacy
-  // "bestiary") with breednexus furniture. E on it opens the lodge modal
+  // "bestiary") with breednexus furniture. E on it opens the hatchery modal
   // on its Breed tab.
   function findBeastLodgeAt(gx, gy) {
     try {
@@ -6051,44 +7602,77 @@ function lawnPaletteV5(sname){
       return {
       x: best.x, y: best.y, d: bd,
         dirName: compassName(best.x - px, best.y - py),
-        title: (best.building && (best.building.title === "Bestiary" ? "Beast Lodge" : (best.building.title || "Beast Lodge"))) || "Beast Lodge",
+        title: (best.building && ((best.building.title === "Bestiary" || best.building.title === "Beast Lodge") ? "Hatchery" : (best.building.title || "Hatchery"))) || "Hatchery",
       };
     } catch (e) { return null; }
   }
   // Furniture KINDS per class key (usable pieces only, mirrors the furn-kit
   // branches in designBuilding above). Lets the Codex describe what each
   // building's interior actually does without duplicating layout data.
+  // Per-building altar rules (which altar tabs a class keeps). Castles are
+  // for charters, not churches: keeps / grand castle / palace / rite circle
+  // keep no altar tabs at all (their altar furniture is gone too, except
+  // palace which never had one). Barrow/blood keep blessing+workbench but
+  // no vestry; bone keeps blessing only.
+  const ALTAR_RULES = {
+    barrow_mound: { blessing: true, vestry: false, upgrade: true },
+    blood_pit: { blessing: true, vestry: false, upgrade: true },
+    bone_chapel: { blessing: true, vestry: false, upgrade: false },
+    castle_keep: { blessing: false, vestry: false, upgrade: false },
+    city_citadel: { blessing: false, vestry: false, upgrade: false },
+    gilt_keep: { blessing: false, vestry: false, upgrade: false },
+    harbor_keep: { blessing: false, vestry: false, upgrade: false },
+    sun_keep: { blessing: false, vestry: false, upgrade: false },
+    tide_keep: { blessing: false, vestry: false, upgrade: false },
+    sakura_castle: { blessing: false, vestry: false, upgrade: false },
+    town_keep: { blessing: false, vestry: false, upgrade: false },
+    grand_castle: { blessing: false, vestry: false, upgrade: false },
+    palace: { blessing: false, vestry: false, upgrade: false },
+    rite_circle: { blessing: false, vestry: false, upgrade: false },
+  };
+  function altarRulesFor(classKey) {
+    try {
+      if (classKey && ALTAR_RULES[classKey]) return ALTAR_RULES[classKey];
+    } catch (e) {}
+    // Default: every other altar keeps all three rites.
+    return { blessing: true, vestry: true, upgrade: true };
+  }
   function furnKinds(classKey) {
     try {
+      // The Grand Castle runs its own royal furnishing (throne room +
+      // banquet + library, no chapel), not the shared keep kit.
+      if (classKey === "grand_castle") return ["throne", "screen", "candle", "offering", "rug", "longtable", "chair", "hearth", "rack", "table", "kettle", "lantern_f", "shelf", "column", "chandelier", "statue", "banner", "planter"];
+      // Rite circles keep the runecircle (recharge) but no altar.
+      if (classKey === "rite_circle") return ["runecircle", "shelf"];
       const cls = CLASSES[classKey];
       if (!cls) return [];
       switch (cls.furn) {
-        case "home": case "sakura_home": return ["bed", "hearth", "shelf"];
+        case "home": case "sakura_home": return ["bed", "hearth", "shelf", "nightstand", "wardrobe", "planter"];
         case "farm": return ["bunk", "hearth", "shelf"];
-        case "holy": case "holy2": return ["altar", "shelf"];
-        case "forge": case "forge2": return ["anvil", "trough"];
-        case "inn": return ["counter", "fireplace", "bunk"];
-        case "shop": return ["counter", "shelf"];
+        case "holy": case "holy2": return ["altar", "shelf", "banner"];
+        case "forge": case "forge2": return ["anvil", "trough", "brazier"];
+        case "inn": return ["counter", "fireplace", "bunk", "bench", "nightstand", "planter"];
+        case "shop": return ["counter", "shelf", "planter", "banner", "desk"];
         case "barracks": return ["bunk"];
-        case "hall": return ["longtable", "hearth", "throne"];
-        case "manor": return ["bed", "fireplace", "shelf"];
+        case "hall": return ["longtable", "hearth", "throne", "banner", "bench", "brazier"];
+        case "manor": return ["bed", "fireplace", "shelf", "wardrobe", "nightstand", "desk", "mirror"];
         case "store": return [];
-        case "tide": return ["altar", "pool", "shelf"];
-        case "shrine": return ["altar", "offering", "shelf"];
-        case "tea": return ["lowtable", "kettle"];
-        case "bath": return ["pool"];
+        case "tide": return ["altar", "pool", "shelf", "statue", "fountain"];
+        case "shrine": return ["altar", "offering", "shelf", "statue", "banner", "bench"];
+        case "tea": return ["lowtable", "kettle", "bench", "planter"];
+        case "bath": return ["pool", "bench", "mirror", "fountain"];
         case "dojo": return ["drum"];
         case "rune": return ["altar", "runecircle", "shelf"];
         case "stable": return ["trough", "nexus"];
         case "beast_lodge": return ["trough", "breednexus"];
         case "souk": return ["counter", "offering"];
         case "yurt": return ["hearth", "lowtable", "bed", "kettle", "shelf"];
-        case "palace": return ["throne", "longtable", "hearth", "offering", "shelf"];
+        case "palace": return ["throne", "longtable", "hearth", "offering", "shelf", "chandelier", "banner", "column", "statue", "fountain"];
         case "harbor": return ["counter", "trough"];
-        case "keep": return ["throne", "hearth", "longtable", "altar", "shelf"];
+        case "keep": return ["throne", "hearth", "longtable", "shelf", "banner", "brazier", "chandelier", "column"];
         case "blackmarket": return ["counter", "offering"];
-        case "arcane": return ["runecircle", "altar"];
-        case "library": return ["shelf"];
+        case "arcane": return ["runecircle", "desk", "mirror"];
+        case "library": return ["shelf", "desk", "bench"];
         default: return [];
       }
     } catch (e) { return []; }
@@ -6097,7 +7681,7 @@ function lawnPaletteV5(sname){
   // plus guild halls by class key (they all share furn "hall", which otherwise
   // never pins). Homes, farms, plain halls, manors, keeps, warehouses,
   // barracks and harbors never pin (regular houses stay off the maps). The
-  // stable + horse pen share 🐴, the beast lodge 🧬; classKey "stable" and
+  // stable + horse pen share 🐴, the hatchery 🧬; classKey "stable" and
   // lodge keys are pinned by their own nexus code, so they return null here
   // (no doubles). Tavern halls keep their 🛏️ inn pin (they already show on
   // the maps) even though they also host guild work.
@@ -6119,10 +7703,10 @@ function lawnPaletteV5(sname){
     beast_lodge: "🧬",
   };
   // Mirrors window.Guild.GUILD_KEYS minus tavern_hall (which already pins as
-  // an inn). Kept as a local copy so the maps work even if guild.js loads late.
+  // an inn). Great/ice halls are castles (court thrones), not guild halls.
   const GUILD_PIN_KEYS = {
-    guildhall: 1, khan_hall: 1, terrace_hall: 1, ice_hall: 1,
-    mead_hall: 1, great_hall: 1, bull_hall: 1, moss_hall: 1,
+    guildhall: 1, khan_hall: 1, terrace_hall: 1,
+    mead_hall: 1, bull_hall: 1, moss_hall: 1,
     wight_throne: 1, kobold_nook: 1, alpha_mound: 1, matriarch_perch: 1,
     orc_hall: 1,
   };
@@ -6134,6 +7718,7 @@ function lawnPaletteV5(sname){
     grand_castle: 1, castle_keep: 1, palace: 1,
     town_keep: 1, city_citadel: 1, tide_keep: 1, sakura_castle: 1,
     sun_keep: 1, gilt_keep: 1, harbor_keep: 1, village_keep: 1,
+    great_hall: 1, ice_hall: 1, steppe_keep: 1, mesa_keep: 1,
   };
   const CIVIC_PIN_KEYS = { chancery: 1, courthouse: 1 };
   const GUARD_PIN_KEYS = { barracks: 1, city_watch: 1 };
@@ -6156,12 +7741,14 @@ function lawnPaletteV5(sname){
 
   return {
     WALL_HP, RINGWALL_HP, WINDOW_HP, LANTERN_HP, DUNGEON_HP,
-    STYLES, CLASSES, LAYOUTS, SHAPES, notchRectsFor, inShape, isShapeEdge,
+    STYLES, CLASSES, LAYOUTS, CAPITAL_LAYOUTS, SHAPES, notchRectsFor, inShape, isShapeEdge,
+    CAPITAL_CENTER_CASTLES, CAPITAL_CENTER_SET, CAPITAL_CULTURES, CULTURE_CASTLE, capitalCultureFor, capitalCenterKeyFor,
+    capitalCompoundFor, compoundLevelAt, castleGardenTile,
     settlementBuildings, originSettlement, originBuildings, buildingsFor, buildingsAt, buildingsInView,
     validateOverlaps, collapseBuildingToRubble,    isWallId, tileIsWindowOf, isRingWall, isEnemyBaseWall, ENEMY_WALL_HP, buildingCollapsed, playerBuilding, buildingRectAt,
     damageOverworldWall, damageDungeonWall, buildingTile,
     furnMaxHP, isFurnGone, furnitureAt, damageFurnitureAt, placeFurniture, placedFurnitureIn, drawPlacedFurniture, drawPlacedList,
-    furnKinds,
+    furnKinds, altarRulesFor,
     servicePinFor,
     drawRoofs, drawRoofFor, drawExteriorFor, drawInterior, drawCracks,
    findStableAt, stableNexusPos, nearestStable, stableGuidance, nearestFurn,
@@ -6170,7 +7757,10 @@ function lawnPaletteV5(sname){
    // legacy aliases (older-baked "bestiary" chunks + any outside callers)
    findBestiaryAt: findBeastLodgeAt, bestiaryNexusPos: beastLodgeNexusPos, nearestBestiary: nearestBeastLodge,
    bestiaryGuidance: beastLodgeGuidance, bestiaryWanted: beastLodgeWanted, ensureBestiaryPlaced: ensureBeastLodgePlaced,
-    doorFrontPos, candidateDoorsReachable,
+    doorFrontPos, candidateDoorsReachable, inExclusion, tileWonBy,
+    footprintWins, frontBlockedByBase, frontBlockedByBuildings,
+    neighboursKeepDoorsOpen,
     _buildingInProgress,
+    clearCache,
   };
 })();

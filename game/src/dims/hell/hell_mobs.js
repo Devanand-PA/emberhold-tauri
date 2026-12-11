@@ -195,6 +195,10 @@ window.HellMobs = (() => {
     civilized_infernal: "infernal", civilized_doom: "doom_lord",
     hell_merchant: "mirror_fiend", hell_guard: "shard_ravager",
     hell_priest: "obsidian_prophet", demon_warden: "demon_warden",
+    "mistress of pride": "succubus", "mistress of envy": "succubus",
+    "mistress of greed": "succubus", "mistress of gluttony": "succubus",
+    "mistress of lust": "succubus", "mistress of sloth": "succubus",
+    "mistress of wrath": "succubus",
   };
   // v19 resident looks: service roles that read human on the surface
   // (healer/scholar/guard) map to civilized demon kinds in hell holds; any
@@ -213,16 +217,16 @@ window.HellMobs = (() => {
     } catch (e) { return "succubus"; }
   }
   const POOLS = {
-    hell_ash: ["cinder_imp", "ash_wraith", "ember_crawler", "soot_bat", "crag_fiend", "slag_serpent", "ash_hound", "ember_swarm", "cinder_wisp", "soot_stalker", "hell_beast", "hell_hound"],
+    hell_ash: ["cinder_imp", "ash_wraith", "ember_crawler", "soot_bat", "crag_fiend", "slag_serpent", "ash_hound", "ember_swarm", "cinder_wisp", "soot_stalker", "hell_beast", "hell_hound", "black_dragon"],
     hell_blood: ["gore_hound", "sanguine_horror", "vein_lurker", "crimson_bat", "pulse_fiend", "artery_serpent", "blood_monk", "bleed_mother", "coagulus", "hemorrhage", "succubus", "hell_hound"],
-    hell_obsidian: ["obsidian_shard", "glass_maw", "blackglass_serpent", "shard_swarm", "mirror_fiend", "glasswing", "obsidian_prophet", "glass_spider", "razor_choir", "infernal", "doom_lord"],
-    hell_bone: ["marrow_eater", "ossuary_crawler", "skull_swarm", "gravewing", "calcium_horror", "marrow_mage", "ossuary_hound", "chalk_wraith", "reliquary", "hell_hound", "hell_beast"],
+    hell_obsidian: ["obsidian_shard", "glass_maw", "blackglass_serpent", "shard_swarm", "mirror_fiend", "glasswing", "obsidian_prophet", "glass_spider", "razor_choir", "infernal", "doom_lord", "black_dragon"],
+    hell_bone: ["marrow_eater", "ossuary_crawler", "skull_swarm", "gravewing", "calcium_horror", "marrow_mage", "ossuary_hound", "chalk_wraith", "reliquary", "hell_hound", "hell_beast", "bone_dragon"],
     hell_flesh: ["flesh_mound", "gut_lurker", "sinew_stalker", "maw_walker", "bile_spitter", "organ_swarm", "skin_thief", "flesh_oracle", "gullet_worm", "flayed_saint", "succubus", "doom_lord"],
     // v26 alien biomes: shared void-leaning / young-colony kinds. Their
     // heaviest hitters live in fortress garrisons only (see BASE_KINDS) —
     // the wild fungal/verdiant grounds hold weaker fiends by design.
     hell_fungal: ["gut_lurker", "bile_spitter", "organ_swarm", "gullet_worm", "sinew_stalker", "marrow_eater"],
-    hell_gloom: ["mirror_fiend", "razor_choir", "obsidian_prophet", "chalk_wraith", "pulse_fiend", "glass_spider"],
+    hell_gloom: ["mirror_fiend", "razor_choir", "obsidian_prophet", "chalk_wraith", "pulse_fiend", "glass_spider", "void_dragon"],
     hell_verdant: ["marrow_eater", "ossuary_hound", "ash_hound", "cinder_imp", "ember_crawler", "bile_spitter"],
   };
   function install() {
@@ -230,33 +234,35 @@ window.HellMobs = (() => {
       const C = window.CFG;
       if (!C || !C.MOB_TEMPLATES) return false;
       const T = C.MOB_TEMPLATES;
-      for (const r of W) {
-        const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, mech, _ex] = r;
-        const ex = _ex || {};
-        // stable-bred mount lines live in config (same kind, shop stats) —
-        // keep a mount other code registered so the wild template never
-        // un-teaches a sold/owned beast to be ridden.
-        const keepMount = T[key] && T[key].mount;
-        T[key] = { name, hp, mp, atk, def, spd, xp, abilities: abs.slice(), tint, body, hellMech: mech };
-        if (keepMount) T[key].mount = keepMount;
-        if (ex.summon) T[key].summonKind = ex.summon;
-        if (ex.tamable) T[key].tamable = true;
-        if (ex.mount) T[key].mount = ex.mount;
-        if (ex.docile) T[key].docile = true;
-        if (ex.lavaBorn) T[key].lavaBorn = true;
-        if (ex.undead) T[key].undead = true;
-        T[key].demon = true;
-        if (ex.burrower) { T[key].burrower = true; T[key].diver = true; }
-      }
-      // settlement warden: passive boss-tier guard (retaliates when struck)
-      T.demon_warden = { name: "Demon Warden", hp: 900, mp: 200, atk: 55, def: 30, spd: 2.8, xp: 800, abilities: ["shieldwall", "heal", "warcry"], tint: "#8a1a00", body: "construct", hellMech: "guard", guard: true, passive: true, docile: true, lavaBorn: true, demon: true };
-      // boss-fry gloom fiend: summoned by warlord "adds" tricks outside
-      // inferno/flesh themes (kept out of the wild W pool on purpose — it
-      // only ever arrives as a warlord's brood, never as a wild spawn).
-      T.gloom_fiend = { name: "Gloom Fiend", hp: 250, mp: 120, atk: 32, def: 10, spd: 4.2, xp: 340, abilities: ["dazzle", "thunder_hex", "shadowstep"], tint: "#3a2a5a", body: "ghost", hellMech: "blink", demon: true };
-      for (const r of B) {
-        const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, minEff, themes, tricks, say] = r;
-        T[key] = { name, hp, mp, atk, def, spd, xp, abilities: abs.slice(), tint, body, boss: true, bossMech: tricks.slice(), bossSay: say, demon: true };
+     for (const r of W) {
+       const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, mech, _ex] = r;
+       const ex = _ex || {};
+       // stable-bred mount lines live in config (same kind, shop stats) —
+       // keep a mount other code registered so the wild template never
+       // un-teaches a sold/owned beast to be ridden.
+       const keepMount = T[key] && T[key].mount;
+        // matk/sdef mirror atk/def like every surface row (matk powers their
+        // spells via abilityDmg, sdef guards vs them) — never 0.
+        T[key] = { name, hp, mp, atk, matk: atk, def, sdef: def, spd, xp, abilities: abs.slice(), tint, body, hellMech: mech };
+       if (keepMount) T[key].mount = keepMount;
+       if (ex.summon) T[key].summonKind = ex.summon;
+       if (ex.tamable) T[key].tamable = true;
+       if (ex.mount) T[key].mount = ex.mount;
+       if (ex.docile) T[key].docile = true;
+       if (ex.lavaBorn) T[key].lavaBorn = true;
+       if (ex.undead) T[key].undead = true;
+       T[key].demon = true;
+       if (ex.burrower) { T[key].burrower = true; T[key].diver = true; }
+     }
+     // settlement warden: passive boss-tier guard (retaliates when struck)
+      T.demon_warden = { name: "Demon Warden", hp: 900, mp: 200, atk: 55, matk: 55, def: 30, sdef: 30, spd: 2.8, xp: 800, abilities: ["shieldwall", "heal", "warcry"], tint: "#8a1a00", body: "construct", hellMech: "guard", guard: true, passive: true, docile: true, lavaBorn: true, demon: true };
+     // boss-fry gloom fiend: summoned by warlord "adds" tricks outside
+     // inferno/flesh themes (kept out of the wild W pool on purpose — it
+     // only ever arrives as a warlord's brood, never as a wild spawn).
+      T.gloom_fiend = { name: "Gloom Fiend", hp: 250, mp: 120, atk: 32, matk: 32, def: 10, sdef: 10, spd: 4.2, xp: 340, abilities: ["dazzle", "thunder_hex", "shadowstep"], tint: "#3a2a5a", body: "ghost", hellMech: "blink", demon: true };
+     for (const r of B) {
+       const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, minEff, themes, tricks, say] = r;
+        T[key] = { name, hp, mp, atk, matk: atk, def, sdef: def, spd, xp, abilities: abs.slice(), tint, body, boss: true, bossMech: tricks.slice(), bossSay: say, demon: true };
         if (!C.BOSS_KINDS) C.BOSS_KINDS = [];
         if (!C.HELL_BOSS_KINDS) C.HELL_BOSS_KINDS = [];
         C.BOSS_KINDS.push(key);

@@ -1,11 +1,13 @@
-/* src/sprites/sprite_ink_outline.js — SMOOTH THIN INK OUTLINES (outermost).
- * Wraps Sprites.actor (all mobs/bosses/NPCs/player+gear, 32x40 -> 64x80) and
- * Sprites.boat (32x32 -> 64x64). Every other consumer draws actor/boat art
+/* src/sprites/sprite_ink_outline.js — SMOOTH BOLD INK OUTLINES (outermost).
+ * Wraps Sprites.actor (all mobs/bosses/NPCs/player+gear: SS 64x80/64x96 ->
+ * 128x160/128x192 at T2, 32px -> 64px at T1, 64px -> 192x240/192x288 at T3 —
+ * see __sprTier in sprites.js) and Sprites.boat (32x32 -> 64x64, 96x96 at T3). Every other consumer draws actor/boat art
  * with explicit dw/dh or is fixed below, so the 2x output is safe:
  *   - pixels are exact 2x2 blocks (nearest upscale), so smoothing-OFF
  *     renderers show identical pixels, only finer;
- *   - the ink is a true vector stroke at 2x (thinner than 1 native px and
- *     smoother), so it stays crisp when zoomed in instead of going blocky.
+ *   - the ink is a true vector stroke (~1.3 native px core + soft halo),
+ *     so it stays crisp when zoomed in and stays visible when downsampled
+ *     to small gameplay draws.
  * Pipeline per unique sprite (cached; ~2ms cold, 0ms warm):
  *   solid-pixel mask (alpha>=128; faint auras/glows/ground shadows excluded)
  *   -> drop detached components <5px (sparkles/embers excluded)
@@ -14,14 +16,17 @@
  *   -> MARCHING SQUARES iso-contours (sub-pixel, saddles disambiguated)
  *   -> contour tracing, tiny-loop rejection, CHAIKIN smoothing x2
  *   -> round-join Path2D stroke centered on the true edge (like hand inking)
- * Interior detail pipeline (same smooth style, thinner ~0.45 native px):
+ * Interior detail pipeline (same smooth style, thinner ~0.8 native px):
  *   quantize opaque colors to coarse bins -> 2x DOWNSAMPLE by majority vote
  *   (thin 1px separators/highlights dissolve, major shapes touch) -> keep
  *   big lowres regions (>=4 cells) -> boundaries between different big
  *   regions -> fullres edge pixels (darker side, 1px silhouette gap) ->
- *   drop small components <6px -> walk ordered polylines (junction-split)
- *   -> CHAIKIN -> thin round-cap vector stroke. Safety: total kept >160px
- *   means too busy -> silhouette only.
+ *   drop small components <6px -> rank longest-first, fill the line budget
+ *   with whole components (biggest first, always keeping the single
+ *   longest) -> walk ordered polylines (junction-split)
+ *   -> CHAIKIN -> thin round-cap vector stroke. Safety: the budget caps the
+ *   total — busy HD art keeps its major feature lines instead of dropping
+ *   to silhouette-only.
  * Deliberately NOT inked: ground tiles (would grid the world), chests (their
  * canvas is grass-backed, so there is no chest silhouette to ring), emoji
  * item icons (font glyphs, not sprite art).
@@ -31,19 +36,28 @@
 (function(){
 "use strict";
 var FIELD_S = 4;              // field supersample for sub-pixel edge location
-var OUT = 2;                  // output upscale (thin + zoom-proof ink)
+var OUT_HI = 2;               // output upscale on standard (T2) screens
+// OUT follows the client tier (see __sprTier in sprites.js): T1 -> 1x, T2
+// -> 2x, T3 -> 3x. The drawn entity only ever spans ~40-260 device px, so
+// each tier lands at ~1.6-2x headroom over what's displayed — nothing more.
+// Boats pin a floor of 2 (their 16-entry cache is negligible either way).
+function OUTv(){ try{ var t=window.__sprTier||2; return t<1?1:(t>3?3:t); }catch(e){ return OUT_HI; } }
 var SOLID_TH = 128;           // mask keeps only solid pixels
 var MINPX = 5;                // drop detached components smaller than this
 var ISO = 128;                // contour centered on the true silhouette edge
-var LINE_W = 1.3;             // vector stroke width in OUTPUT px (~0.65 native: thin)
+var LINE_W = 2.6;              // vector stroke width in OUTPUT px (~1.3 native: bold, gameplay-visible)
 var INK = [5, 5, 10];         // near-black ink
+var HALO_A = 0.30;            // soft outer under-halo alpha (survives downscale to ~39px draws)
 var CACHE_CAP = 800;
+// T3 finals are 2.25x the pixels of T2 — trim the LRU cap there so the
+// theoretical ceiling stays sane (the live working set is dozens either way).
+function CACHE_CAPV(){ try{ return (window.__sprTier||2)>=3?500:CACHE_CAP; }catch(e){ return CACHE_CAP; } }
 var INT_BIN = 32;             // interior: color quantization bin size
 var INT_MINL = 4;             // interior: lowres cells a region needs to count as major
 var INT_MINPX = 6;            // interior: drop edge components smaller than this
 var INT_MAXTOT = 160;         // interior: too busy -> silhouette only
-var INT_W = 0.9;              // interior stroke width in OUTPUT px (~0.45 native: thinner)
-var INT_A = 0.85;             // interior stroke alpha (a touch softer than silhouette)
+var INT_W = 1.6;              // interior stroke width in OUTPUT px (~0.8 native: visible, still thinner)
+var INT_A = 0.95;             // interior stroke alpha (near-solid like silhouette)
 
 var maskC = null, blurC = null, bigC = null;
 function cv(w,h){ const c=document.createElement("canvas"); c.width=w; c.height=h; return c; }
@@ -55,6 +69,10 @@ function pools(w,h){
 
 // connected-component filter on binary mask: returns Uint8 mask of kept pixels
 function keepMask(bin, w, h){
+  // SS bases carry ~KS^2 px per legacy px: scale the drop threshold so a 1px
+  // sparkle still falls out like the legacy 1px one did.
+  const KS = Math.max(1, Math.round(w / 32)) || 1;
+  const minPx = MINPX * KS * KS;
   const n=w*h, seen=new Uint8Array(n), keep=new Uint8Array(n);
   const stack=[];
   for(let i=0;i<n;i++){
@@ -69,31 +87,51 @@ function keepMask(bin, w, h){
       if(y>0&&bin[p-w]&&!seen[p-w]){seen[p-w]=1;stack.push(p-w);}
       if(y<h-1&&bin[p+w]&&!seen[p+w]){seen[p+w]=1;stack.push(p+w);}
     }
-    if(comp.length>=MINPX){ for(let k=0;k<comp.length;k++) keep[comp[k]]=1; }
+    if(comp.length>=minPx){ for(let k=0;k<comp.length;k++) keep[comp[k]]=1; }
   }
   return keep;
 }
 
-/* ink any canvas: returns a 2x canvas, pixels nearest-upscaled (exact),
- * silhouette stroked with thin smooth vector ink on top. */
-function inkCanvas(base){
-  const W=base.width, H=base.height, S=FIELD_S, BW=W*S, BH=H*S;
+/* ink any canvas: returns an OUTx canvas, pixels nearest-upscaled (exact),
+ * silhouette stroked with thin smooth vector ink on top. skipTop (rows)
+ * drops interior detail lines above that row — used for posed humanoids,
+ * whose head-zone regions fragment under odd-pixel head-bob offsets and
+ * grow diagonal slashes across faces (rest portraits keep full detail).
+ * forceOut pins the upscale (boats use 2); otherwise the client tier picks. */
+function inkCanvas(base, skipTop, forceOut){
+  const OUT=(typeof forceOut==="number"&&forceOut>0)?forceOut:OUTv();
+  const W=base.width, H=base.height, S=FIELD_S;
   if(!W||!H) return base;
+  // EDGE PAD: art that touches the canvas border (crowns, tall hats, raised
+  // weapons) used to lose its rim — the blur erodes the edge, the centered
+  // stroke's outer half (and all of the halo) clips outside the canvas, and
+  // the sliver left collapses to nothing at gameplay downscale. So the mask
+  // field gets MP base-px of breathing room (true edge contour, not an
+  // eroded one) and the output gets PAD transparent output-px of margin (the
+  // full stroke + halo fit). PAD only clears the opaque core + 1px safety —
+  // the halo's faint fringe may still kiss the border, invisibly. PAD is 2-3
+  // output px (~1-2% of canvas), so feet stay planted and bars don't move.
+  const MP=2, PAD=Math.ceil(LINE_W*OUT/4)+1;
+  const W2=W+MP*2, H2=H+MP*2, BW=W2*S, BH=H2*S;
   let src;
   try{ src=base.getContext("2d").getImageData(0,0,W,H).data; }
   catch(e){ return base; }
   const m1=new Uint8Array(W*H);
   for(let i=0;i<W*H;i++) m1[i]=src[i*4+3]>=SOLID_TH?1:0;
   const keep=keepMask(m1,W,H);
-  pools(W,H);
+  pools(W2,H2);
   const mg=maskC.getContext("2d");
-  mg.clearRect(0,0,W,H);
-  const mid=mg.createImageData(W,H);
-  for(let i=0;i<W*H;i++){ mid.data[i*4]=255; mid.data[i*4+1]=255; mid.data[i*4+2]=255; mid.data[i*4+3]=keep[i]?255:0; }
+  mg.clearRect(0,0,W2,H2);
+  const mid=mg.createImageData(W2,H2);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const o=((y+MP)*W2+(x+MP))*4;
+    mid.data[o]=255; mid.data[o+1]=255; mid.data[o+2]=255;
+    mid.data[o+3]=keep[y*W+x]?255:0;
+  }
   mg.putImageData(mid,0,0);
   try{
     const bc=blurC.getContext("2d");
-    bc.clearRect(0,0,W,H);
+    bc.clearRect(0,0,W2,H2);
     try{ bc.filter="blur(0.7px)"; }catch(e){}
     bc.drawImage(maskC,0,0);
     try{ bc.filter="none"; }catch(e){}
@@ -108,16 +146,23 @@ function inkCanvas(base){
   const F=new Uint8Array(BW*BH);
   for(let i=0;i<BW*BH;i++) F[i]=field[i*4+3];
   const polys=traceContours(F,BW,BH,ISO);
-  // 2x output, exact 2x2 pixel blocks + thin vector ink
-  const out=cv(W*OUT,H*OUT), og=out.getContext("2d");
+  // OUTx output, exact pixel blocks + bold vector ink, stroked LAST (on top
+  // of the full-res art). Stroke widths scale with OUT so the rim keeps a
+  // constant weight relative to the art at every tier (~1.3 native px
+  // silhouette core + soft under-halo, ~0.8 interior) — the outline is never
+  // thinned or fattened by the tier upscale. Sized to stay visible when the
+  // finals downsample to ~39px gameplay draws. PAD transparent margin on all
+  // sides holds the full stroke + halo, so edge-touching art keeps its rim;
+  // feet float by ~1px at gameplay size — negligible against the shadow blob.
+  const out=cv(W*OUT+PAD*2,H*OUT+PAD*2), og=out.getContext("2d");
   og.imageSmoothingEnabled=false;
   og.clearRect(0,0,out.width,out.height);
-  og.drawImage(base,0,0,out.width,out.height);
+  og.drawImage(base,PAD,PAD,W*OUT,H*OUT);
   if(!polys.length) return out;
-  const k=OUT/S; // field px -> output px
+  const k=OUT/S, off=PAD-MP*OUT; // padded-field px -> padded-output px
   const minPer=(W+H)*0.35;
-  og.strokeStyle="rgba("+INK[0]+","+INK[1]+","+INK[2]+",0.95)";
-  og.lineWidth=LINE_W; og.lineJoin="round"; og.lineCap="round";
+  const coreW=LINE_W*OUT/2, haloW=coreW*2;
+  og.lineJoin="round"; og.lineCap="round";
   const path=new Path2D();
   for(const poly of polys){
     let per=0;
@@ -125,23 +170,30 @@ function inkCanvas(base){
     if(poly.closed && poly.pts.length>1){ const a=poly.pts[poly.pts.length-1], b=poly.pts[0]; per+=Math.hypot(b[0]-a[0], b[1]-a[1]); }
     if(per<minPer) continue;
     const sm=chaikin(poly.pts, poly.closed);
-    path.moveTo(sm[0][0]*k, sm[0][1]*k);
-    for(let i=1;i<sm.length;i++) path.lineTo(sm[i][0]*k, sm[i][1]*k);
+    path.moveTo(sm[0][0]*k+off, sm[0][1]*k+off);
+    for(let i=1;i<sm.length;i++) path.lineTo(sm[i][0]*k+off, sm[i][1]*k+off);
     if(poly.closed) path.closePath();
   }
+  // soft under-halo FIRST (survives the downsample to ~39px gameplay draws),
+  // then the opaque crisp core on top of it.
+  og.strokeStyle="rgba("+INK[0]+","+INK[1]+","+INK[2]+","+HALO_A+")";
+  og.lineWidth=haloW;
+  og.stroke(path);
+  og.strokeStyle="rgba("+INK[0]+","+INK[1]+","+INK[2]+",1)";
+  og.lineWidth=coreW;
   og.stroke(path);
   // ---- interior detail lines (same hand-inked style, thinner) ----
   try{
     if(!window.__noInterior){
-      const lines=interiorDetail(src,W,H);
+      const lines=interiorDetail(src,W,H,0,skipTop|0);
       if(lines&&lines.length){
         og.strokeStyle="rgba("+INK[0]+","+INK[1]+","+INK[2]+","+INT_A+")";
-        og.lineWidth=INT_W; og.lineJoin="round"; og.lineCap="round";
+        og.lineWidth=INT_W*OUT/2; og.lineJoin="round"; og.lineCap="round";
         const ipath=new Path2D();
         for(const ln of lines){
           const pts=(ln.length>=3)?chaikin(ln,false):ln;
-          ipath.moveTo(pts[0][0]*OUT, pts[0][1]*OUT);
-          for(let i=1;i<pts.length;i++) ipath.lineTo(pts[i][0]*OUT, pts[i][1]*OUT);
+          ipath.moveTo(pts[0][0]*OUT+PAD, pts[0][1]*OUT+PAD);
+          for(let i=1;i<pts.length;i++) ipath.lineTo(pts[i][0]*OUT+PAD, pts[i][1]*OUT+PAD);
         }
         og.stroke(ipath);
       }
@@ -153,9 +205,12 @@ function inkCanvas(base){
 /* interior detail: quantized lowres majority regions -> boundaries between
  * major regions -> ordered sub-pixel polylines in BASE coords. Returns array
  * of point arrays ([x,y] in base px, pixel centers = integers+0.5). */
-function interiorDetail(px,W,H,cap){
+function interiorDetail(px,W,H,cap,skipTop){
   const N=W*H;
-  const maxTot=(typeof cap==="number"&&cap>0)?cap:INT_MAXTOT;
+  // SS bases carry ~KSx the edge length: scale the busy-cap and the minimum
+  // component length so detail density matches the legacy 32px tuning.
+  const KS=Math.max(1,Math.round(W/32))||1;
+  const maxTot=(typeof cap==="number"&&cap>0)?cap:(INT_MAXTOT*KS);
   const op=new Uint8Array(N);
   for(let i=0;i<N;i++) op[i]=px[i*4+3]>=SOLID_TH?1:0;
   const B=INT_BIN;
@@ -251,7 +306,18 @@ function interiorDetail(px,W,H,cap){
       }
     }
   }
-  if(!ecount||ecount>maxTot) return null;
+  if(!ecount) return null;
+  // NOTE: no over-budget bail here — busy art keeps its longest components
+  // via the truncation below instead of dropping to silhouette-only.
+  // posed-humanoid head zone: drop every edge above skipTop (faces stay
+  // raw-art + silhouette only, so bob-shifted frames can't slash them)
+  if(skipTop>0){
+    for(let y=0;y<skipTop&&y<H;y++)for(let x=0;x<W;x++){
+      const i=y*W+x;
+      if(edge[i]){ edge[i]=0; ecount--; }
+    }
+  }
+  if(!ecount) return null;
   // 1px silhouette gap so interior never touches the outline
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
     const i=y*W+x;
@@ -260,7 +326,10 @@ function interiorDetail(px,W,H,cap){
     if(!l||!r||!u||!dn){ edge[i]=0; ecount--; }
   }
   if(!ecount) return null;
-  // fullres components, drop small ones
+  // fullres components, drop small ones; over budget, keep the LONGEST
+  // whole components first (major mass boundaries = the feature lines that
+  // matter) instead of bailing to silhouette-only, so busy HD art still
+  // gets its detail markings like every other sprite.
   const seen2=new Uint8Array(N), comp=new Int32Array(N).fill(-1);
   const csizes=[];
   let nc2=0;
@@ -283,11 +352,28 @@ function interiorDetail(px,W,H,cap){
     csizes.push(cells.length); nc2++;
   }
   const keep=new Uint8Array(N);
-  let kept=0;
-  for(let i=0;i<N;i++){
-    if(edge[i]&&csizes[comp[i]]>=INT_MINPX){ keep[i]=1; kept++; }
+  // longest-first truncation: fill the budget with whole components,
+  // biggest first (always keeping the single longest even if it alone
+  // exceeds the budget), so the major feature lines always draw.
+  var kept=0;
+  try{
+    const order=[];
+    for(let t=0;t<nc2;t++) order.push(t);
+    order.sort((a,b)=>csizes[b]-csizes[a]);
+    const allow=new Uint8Array(nc2);
+    for(let o=0;o<order.length;o++){
+      const t=order[o];
+      if(csizes[t]<(INT_MINPX*KS)) continue; // speckle: never kept (as before)
+      if(kept>0&&kept+csizes[t]>maxTot) continue; // over budget: try smaller ones
+      allow[t]=1; kept+=csizes[t];
+    }
+    for(let i=0;i<N;i++){ if(edge[i]&&allow[comp[i]]) keep[i]=1; }
+  }catch(e){
+    for(let i=0;i<N;i++){
+      if(edge[i]&&csizes[comp[i]]>=(INT_MINPX*KS)){ keep[i]=1; kept++; }
+    }
   }
-  if(!kept||kept>maxTot) return null;
+  if(!kept) return null;
   // walk ordered polylines (junction-split), positions from boundary points
   const deg=new Int8Array(N);
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
@@ -463,14 +549,30 @@ if(prevActor){
       else appK=String(JSON.stringify(app)).slice(0,160);
     }
   }catch(e){}
-  const ck="INK3|"+kind+"|"+(tint||"")+"|"+String(seed||"")+"|"+(gen||"")+"|"+gearK+"|"+appK+bk;
+  const ck="INK3-"+OUTv()+"|"+kind+"|"+(tint||"")+"|"+String(seed||"")+"|"+(gen||"")+"|"+gearK+"|"+appK+bk;
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
     let base=null;
     try{ base=prevActor.call(this,kind,tint,seed,gear,app,gen,ph); }catch(e){ return null; }
     let out=null;
-    try{ out=(base&&base.width===32&&base.height===40)?inkCanvas(base):base; }catch(e){ out=base; }
-    try{ cache.set(ck,out); if(cache.size>CACHE_CAP) cache.delete(cache.keys().next().value); }catch(e){}
+    // posed humanoids (any nonzero anim bucket: walking, idle-bob, hurt,
+    // attack) skip head-zone interior lines — odd-pixel head offsets flip
+    // the lowres region vote and draw slashes across faces. Rest portraits
+    // (empty bucket) keep full detail everywhere.
+    let noHead=0;
+    try{
+      const isH = kind==="player" || (window.Appearance && Array.isArray(window.Appearance.OUTFITS) && window.Appearance.OUTFITS.indexOf(kind)>=0);
+      // skipTop is counted in base rows: scale with the SS base (16 legacy
+      // rows = 32 rows on a 2x base) so posed-humanoid faces stay slash-free.
+      if(isH && bk){ try{ noHead=16*Math.max(1,Math.round((base?base.width:32)/32)); }catch(__ee2){ noHead=16; } }
+    }catch(e){}
+    // SS bases (64x80 / 64x96) ink like the legacy 32px ones; native-HD
+    // canvases (96x144 fearsome/HD15 bosses) ink too — they carry the most
+    // paint detail, so they get the same vector rim + 2x upscale (192x288).
+    var __bw=0,__bh=0; try{__bw=base.width|0;__bh=base.height|0;}catch(__ee){}
+    var __inkOk=(__bw===32&&(__bh===40||__bh===48))||(__bw===64&&(__bh===80||__bh===96))||(__bw===96&&__bh===144);
+    try{ out=__inkOk?inkCanvas(base,noHead):base; }catch(e){ out=base; }
+    try{ cache.set(ck,out); if(cache.size>CACHE_CAPV()) cache.delete(cache.keys().next().value); }catch(e){}
     return out;
   };
 }
@@ -479,13 +581,13 @@ if(prevBoat){
   try{ (window.__spriteCacheResets=window.__spriteCacheResets||[]).push(function(){ bcache.clear(); }); }catch(e){}
   window.Sprites.boat=function(kind){
     if(window.__noInk){ try{ return prevBoat.call(this,kind); }catch(e){} }
-    const ck="INKC|"+String(kind||"raft");
+    const ck="INKC3|"+String(kind||"raft");
     let hit=null; try{ hit=bcache.get(ck); }catch(e){}
     if(hit) return hit;
     let base=null;
     try{ base=prevBoat.call(this,kind); }catch(e){ return null; }
     let out=null;
-    try{ out=(base&&base.width>0&&base.height>0)?inkCanvas(base):base; }catch(e){ out=base; }
+    try{ out=(base&&base.width>0&&base.height>0)?inkCanvas(base,0,Math.max(2,OUTv())):base; }catch(e){ out=base; }
     try{ bcache.set(ck,out); if(bcache.size>16) bcache.delete(bcache.keys().next().value); }catch(e){}
     return out;
   };

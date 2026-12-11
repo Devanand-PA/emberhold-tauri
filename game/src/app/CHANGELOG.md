@@ -6,11 +6,800 @@
   The popup appears once per version for each player (tracked in their
   browser), plus a 📜 Changelog button in Help and the pause menu.
 -->
-<!-- changelog-version: 295 -->
+<!-- changelog-version: 451 -->
 
-## v295 -- Five new tree species
+## v451 -- The seven Mistresses rise as one
 
-- **🌳 More trees to chop**: birch (pale bark, lime canopy), maple (autumn fire), dead snags (bare bleached limbs), bamboo (jointed clumps) and oasis palms now grow across the wilds and settlements — mixed into forests, frost holds, sakura towns, deserts and coasts, with a few snags in the blighted highlands and hell's bone fields. Each has its own pixel-art sprite and leaf tint when you chip or fell it, and the interaction hint names the species. Every new tree is solid and choppable like an oak (3 hits, wood on every swing, +1 on the fall); the worker worldgen mirror was updated to match, so old worlds rebuild once on load to grow the new groves.
+- **😈 Apex of tier 11, all seven together**: the Mistresses of Sin now stand far above the rest of tier 11 (Gloom Sovereign, Dread Masticator) in every measure — roughly double their bulk and bite — while remaining far beneath Peter the Dejected. Sisters stay comparable with each other (HP 1900–2300, matched offenses, Greed still the stoutest guard with top DEF/SDEF). Courts, tithes and laws unchanged — only the bodies are heavier.
+
+## v450 -- Mistress of Greed rejoins her sisters
+
+- **🪙 Greed cut down to size**: the Mistress of Greed no longer stands head and shoulders over her sisters (v438 crowned her alone — the apex of tier 11 was always meant for all seven sisters together). She keeps a defensive identity — still the highest DEF/SDEF of the seven, near-top HP, slow feet — with mid-pack attack, mid mana and the same XP wage as any Mistress. Same court, same tithe, fairer fight.
+
+## v449 -- Treehouses shrink back behind fences
+
+- **🏠 Smaller treehouses, proper fenced plots**: every treehouse exterior now sits a touch smaller inside its own plot — tops and sides pull inward so a hedge-and-post fence (the same grammar as every other building: green hedge ring, wooden posts, taller corner + gate posts) reads all the way around, running flush with the walls down the edge-wall tiles with a 2-wide gate gap at the real door, the root-arch marker and gate path left open. X-ray stepping-inside is unchanged.
+
+## v448 -- Treehouses grown, not built
+
+- **🏠 Treehouse exteriors redesigned**: the peel-away masks read as grown, not built now — fork-timber lodges (twin trunks frame the lodge and fork overhead to carry the crown; plank courses with grain, layered shingle roof with mossy eaves, shuttered windows with flower boxes, door hollow with steps, lantern posts and a climbing vine), seedpod nests (smaller bark-plated pods with growth rings and tendril bands, hung from a limb above and propped on splayed root-legs — knothole door, bark-rimmed portholes, shelf fungus), sky-platforms (living stilt-trunks, interlaced withe rails, scalloped thatch fringe, knotted rope ladder, hanging lantern) and a grander colonnade hall (vine-wrapped living columns, mossy roof, glowing crown-sigil, flanking braziers). Root-arch door markers slimmed down with curved leaf-crowned beams.
+
+## v447 -- Spirit motes drift over the Hollow
+
+- **✨ Multicolored living air**: 96 tiny round spirit wisps (cyan, pink, gold, green, violet, blue, ember, mint) drift across the whole Hollow — bright circular cores with small round halos plus a trail of 5-8 sparkling particles each (white dots, colored plus-sparkles and diamonds, count random per wisp), twinkling as they wander. Each wisp punches a small roaming light-hole in the grove dark AND shines additively through it — so the village air itself shimmers in moving color. Stateless (dungeon seed + clock, identical for every co-delver), no save footprint.
+
+## v446 -- The Hollow grows a real forest
+
+- **🌲 A cleared settlement in a forest ring**: the Hollow's trees grow in clusters on the outskirts now — ~14 groves ringing the green plus ~22 wild stands beyond (1000+ trees), thickening toward the canopy band while the village heart, hut door-fronts and ways stay open. Outskirt crowns close into true groves (up to 2 crown neighbours, never a sealing 2x2 block); every hut door, wanderer spot and bridge stays reachable.
+
+## v445 -- Spirit village settlers return, Hollow goes green
+
+- **🧚 Villagers survive reloads now**: the wose + kinnatma settlers (and the three elders) used to settle only on entry — loading a save inside Root Hollow left the village empty. Both load paths now settle them too (idempotent: existing folk stay, the missing are remade, the displaced re-seat to the regrown Hollow).
+- **🌳 Living canopy boundary**: the Hollow is ringed by a 6-deep world-tree foliage band (12 canopy families — broadleaf, vines, blossoms, thorns, spore glow…) instead of a thin stone line, and the void beyond renders as canopy too. Solid, unbreakable, untargetable.
+- **🌿 Dark-green grove floor**: the brown dirt blocks are gone — root ground is deep green throughout, with mixed flower beds (5 bloom shapes × 10 colors) rotating with bare mossy patches.
+
+## v444 -- Sand goes full grain
+
+- **🏜️ Sand reworked to fine desert grain**: all 12 sand textures repainted to match worn sandstone — dense low-contrast speckle over soft blotchy washes, faint meandering veins, one broad stain per tile and the odd grey varnish smudge. No more ripple stripes or confetti dots; dunes read as one continuous field.
+- **🌪️ Desert air, not motes**: the barely-visible sand grains are gone — replaced by a nerfed ground-dragon sandstorm that hangs over real sand (dunes + mirage floors): a faint warm veil with grain-swarm gusts — many fine light-yellow and orange grains in varied shapes and headings, each born on a sand tile and streaming 3–6 tiles downwind, glued to the world so the camera slides past them. Zero particles, zero sim cost — it's all screen-space drawing that fades in/out as you enter/leave sand.
+
+## v443 -- Sandstone palace, living dunes
+
+- **🏰 Mirage walls are sandstone now**: the castle's walls bake as a new banded rainbow-sandstone block (cream ground, flowing rose/tan/mauve strata, grain speckle — 6 variants), still bedrock like every delve wall. Old castles keep their plaster until they rebake.
+- **🏜️ Sand has 12 faces**: walkable sand ships 12 wind-worked noise textures now (fine grain, pebbles, ripple strials, dune slopes, blotches, shell bits, gravel…) instead of 6.
+- **🌬️ Sand drifts**: grains lift off nearby sand tiles and skitter away in random directions (~7/second over deserts and mirage floors, cosmetic only, held back during heavy fights).
+
+## v442 -- Bosses are 1.2x bigger, hitboxes to match
+
+- **💪 Every boss body is 20% larger**: all warlords, arch-demons, true monsters and apex horrors render at 1.2x their previous size (new `CFG.BOSS_SIZE_MULT`, single knob — humanoid warlords 1.0→1.2 up to leviathans 3.4→4.08). Mounts and ordinary mobs are untouched.
+- **🎯 Hitboxes match the sprite**: projectile/hazard/orb/trap collision already reads the same scale as the renderer, so edge hits on the bigger bodies land; melee reach (hero swings, mob claws, lunge/AI gates) is now edge-to-edge too — big bodies meet steel at their edges, not their centers.
+
+## v441 -- Ignored Mirage Dancer no longer ends the saga
+
+- **💃 Ignoring her is safe again**: a Mirage Dancer killed before you ever engage her (no E dialogue, no gift, no hostility — e.g. party/tame splash or mob infighting one-shot her while calm) no longer ends the whole saga. That death spends only the current castle; later mirage castles still hold a Dancer.
+- **💃 Only an engaged death ends it**: slaying her after refusing, accepting, being kept, or turning her hostile still ends the saga as before (hunt over, castle spent).
+- **🛡️ Calm Dancer holds no aggro**: party members, tames and infighting mobs no longer auto-attack the calm Dancer. Your own strike still turns her hostile on the spot — then everybody joins the fight.
+
+## v440 -- Yuki-onna becomes an ice-moth spirit
+
+- **❄️ Yuki-onna redrawn**: no longer a black-haired ghost woman — she is a reed-tall floating ice-moth spirit now (white hood-head with a ringed ice horn, messenger-style face with gold slit-pupil eyes, slender pale arms with small warm hands, rust-red obi, tapering periwinkle skirt with a snowflake sigil, drifting on a bank of mist). Attack flings a snow burst wide from her sleeves.
+
+## v439 -- Mirage castles pay mythril, not shards
+
+- **🎁 No shard in the shimmer**: a mirage castle's bottom portal no longer pays a 🩸 Hell Fragment — it folds the castle's shimmer into steel instead (one random mythril-grade equipment piece per castle, one payout per castle lifetime). The portal label, button and inventory text name the mythril prize, so label and payment agree as before.
+- **📜 Old payouts stand**: castles that already paid a Hell Fragment stay paid (one payout per delve lifetime, whichever it was).
+
+## v438 -- The Mistress rules her floor alone, and Greed hits hardest
+
+- **😈 No lord beside the throne**: a hell delve's last floor belongs to its Mistress — no delve lord wakes there anymore, no threshold extras, and her portal never lies (old delves heal on load). Her trio is the floor's final fight.
+- **🪙 Greed is the apex of tier 11**: the Mistress of Greed now tops every tier-11 warlord stat — the highest HP, ATK, MATK, DEF and SDEF of her tier (sisters and hell warlords alike). Her price went up accordingly (XP).
+- **🌀 The bottom portal names its price**: in a hell delve the final portal now says "claim the 😈 Sin Fragment" (surface delves still say 🩸 Hell Fragment) — the label matches what the portal actually pays.
+
+## v437 -- Endless-Mistress multiplication fixed
+
+- **😈 One victor, not hundreds**: slaying a Mistress court respawned her victory self on *every* dungeon tick (the defeated check only saw challenge-trio members, never the returned victor) — throne rooms filled with hundreds of Mistresses within minutes. The defeated court now keeps exactly one.
+- **🧹 Existing swarms**: throne rooms that already multiplied collapse back to a single Mistress the moment you approach (extras fade, no loot, no XP).
+
+## v436 -- Courts of Sin move to hell delve bottoms
+
+- **😈 Mistresses hold the last floor**: the seven Castles of Sin are gone from the hell overworld — each Mistress now holds court on the LAST floor of a hell delve (one sin per delve, deterministic per delve, sharing the boss room beside the delve lord, never replacing him). E to parley as before: refuse = peace, accept (or strike her) = all three hostile; slay all three and she returns alone — take a sin fragment or take HER (party, or a new inn room on the house when full).
+- **🌍 Old saves rebuild once**: terrain regenerates (SAVE v43) to wipe the overworld courts; heroes, builds and memories carry over.
+
+## v435 -- Mistress party rules: no dawnstone, Arts tab, boss casting
+
+- **🌟 No dawnstone for Mistresses**: a Mistress of Sin is a demon and sacred steel sears her flesh — she can never equip dawnstone-tier gear (refused with a 🌟 warning), will not even accept it as a gift, and old saves strip any worn piece back to her pack (minting her a real blade if she has nothing wearable left). Her Gear tab says so.
+- **⚔️ Weapon Arts tab**: a joined Mistress gets her own Arts section in the party menu (P) — deep + shallow arts with the same green ON/OFF contract as Spells (which now lists true spells only). Toggles ride `disabledAbilities`, so her battle brain honors every switch.
+- **👑 Boss casting in the party**: Mistresses cast any weapon art with no matching weapon equipped (the boss cast-gate exemption now covers `sinMistress`/`sinMistressJoin`) and open with an enabled art ~45% of the time when it fits the range. Passives never needed steel.
+
+## v434 -- Seven Castles of Sin, seven Mistresses
+
+- **😈 Seven Castles of Sin**: hell holds seven more holdings — one per sin (Gilt Throne of Pride, Green Throne of Envy, Miser's Throne of Greed, Banquet Throne of Gluttony, Velvet Throne of Lust, Drowsing Throne of Sloth, Burning Throne of Wrath), each a walled r18 castle with a lava moat and its own throne hall. Each castle holds its **Mistress** (tier-11 warlord) + 2 infernal_overlord bodyguards — never in delve rosters, calm until provoked.
+- **👑 Parley or steel**: a calm Mistress grants an audience (E) — refuse and she stays peaceful, accept (or strike her) and all three go hostile. Slay all three and she returns alone, calm, to hear your answer: take a **sin fragment** (distinct `sin_<sin>` mark, she is gone) or take **her** — she joins your party (or a new inn room, on the house, when the party is full) keeping her full warlord body, kit and sin-law.
+- **⚖️ Seven sin-laws**: Pride (no heals/status but her own), Envy (1 blow in 10 rides YOUR atk/matk), Greed (below 90% HP tithes her guards to mend), Gluttony (1 in 10 trades whole affliction bundles), Lust (every 5s, 10% to bind herself + one foe 5s), Sloth (1 in 10 yawns the victim to sleep 5s, untouchable), Wrath (1 in 10 when hit, both pools meet halfway).
+- **🖤 Seven bespoke bodies** (`src/sprites/sprite_mistress.js`, outermost paint pass): Pride — wingless moonlit goth queen (halo, tall horns, black gown, teal beads); Envy — winged six-armed demoness with tail coils; Greed — modern woman, only small horns (black cocktail dress, bare arms, tattoo, heels); Gluttony — tentacled maw-beast in a kimono (vertical fanged gape, obi, feeler ring); Lust — pink-skinned pinup in a dark bikini with tattoos; Sloth — hunched gaunt crawler (horns raking forward + back, knuckle-dragging, ribs showing); Wrath — burning bone-demoness (bat wings, fire hair, rib tattoos, skulls at her feet). Each shimmers her own **aura color** live (`Sin.auraShimmer` rains tinted motes over every standing Mistress, calm or hostile — teal/purple/green/dark-blue/bright-pink/pale-grey/red). Joined Mistresses keep the body everywhere (world, HUD, portraits, map). v3 detail pass: 3-tone shading + rim light on every surface, speculars, texture (damask, veins, wart, knotwork, cracks, dither), jewelry (circlets, chokers, chains, beads, rings), defined faces (lashes, blush, gloss, catchlights), hair strands + shine bands, per-sin ground effects (candle-glow, wisps, marble sheen, slime, petals, fog, embers).
+
+## v433 -- Sacred dawnstone will not suffer sin
+
+- **🌟 Dawnstone takes no sin, ever**: dawnstone-tier gear cannot gain sin levels at any workbench (a Hell bench shows a disabled "🌟 sacred — no sin" seal on it instead). Lore: dawnstone is sacred and cannot be tainted — so a fully bench- AND sin-worked oblivion edge (21x) now out-hits its dawnstone twin.
+- **🌟 Tainted bearers can't touch it**: while ANY worn gear carries even one sin level, dawnstone equipment refuses to be equipped AND refuses hotbar binds. Equip a sinful piece (or let a worn blade gain sin) while dawnstone is worn and the dawnstone strips itself off on the spot. Every refusal and every recoil fires an unmissable 🌟 warning overlay (plus a log entry) — shedding all sin (or the sinful gear) makes you worthy again. Replacing a tainted weapon with dawnstone still counts as purification and is allowed; NPC loadouts are exempt.
+
+## v432 -- Burn sin into your steel (hell workbenches)
+
+- **😈 Sin levels for gear**: any gear workbench (smithy, arcane circle, dojo kasaya counter, holy altar) burns sin while you stand in hell — each level costs one 😈 Sin Fragment + one distinct sin mark (oldest first, so cleared delves pay again) and multiplies that copy's flat stats x2/x3/x4/x5/x6, stacking WITH bench work (a fully honed blade at max sin hits 21x base). Five levels, per copy, shown as 😈 pips everywhere names and bench-work show. Trinkets sit this one out, as always.
+- Sin rides the copy: splits, worn blades, hotbar binds, gifts, trades and enchanted edges all keep their sin.
+
+## v431 -- Arts hit like arts, fists hit double
+
+- **⚔️ Weapon arts rescaled**: Avalanche 6x→30x, Cinder Edge 10x→30x, Dragon Coil 7x→28x (Mastery 8.5x→34x), Feint Attack 5x→7x per dash, Hammerfell 7x→35x (Mastery 8x→40x), Holy Sword 12x→36x (Mastery 15x→45x), Skullsplitter 8x→24x, Spiral Pike 5x→25x (Mastery 6x→30x), Thundering Crack 4x→25x (Mastery 5x→31x), Viper Flurry 1.6x→5x per strike, Whirlwind Slinger 1.5x→4x per touch, Thorn Reign 6x→4x per arrow. Stalwart Reflector guards 5s (Mastery 7s).
+- **🦗 Locust Swarm states its hunger**: (6 + 0.8/level) nature damage per foe every 0.5s for 12s (16s mastered), feeding it to you + allies (15% max HP each per pulse).
+- **👊 Physical base doubled**: strikes ride 2.5x ATK (was 1.25x); wild mobs + bosses ride 5x (was 2.5x). Weapon mults, trees and blessings layer on top unchanged.
+
+## v430 -- Starters hit back, hooks bite, honest drains
+
+- **🔥 Starters rescaled**: Fireball 2→10, Frostbite 1.8→18, Venom Sting 1.7→17, Water Jet 1.9→20, Dazzle 1.2→12, Whirlwind 1.8→19 — the opening kit finally draws blood.
+- **🪝 Hook Snare bites**: the yank now lands heavy spell damage (power 40) on arrival, then the bonus swing as before.
+- **🌊 Whirlpool states its churn**: the jet hits for full spell damage, then the pool strikes every 0.5s for 4s (8 strikes) at 60% spell damage each, slowing + dragging all the while.
+- **🧛 Life Drain states its hunger**: bolt deals full spell damage (power 6.6) and heals you for every point it deals.
+- **🌊 Primordial Sea 4→10**.
+
+## v429 -- Blessings sharpened, war-magic rescaled, beam that rakes
+
+- **😇 Blessed Weapon +40% (was +25%), 🔥 Ember Weapon +25%**: both blessings now sharpen strikes — Ember still ignites and both still count as their element for 15s.
+- **🌪️ War-spell rescale**: Tornado 7.8→60, Wind Cutter 7.2→60, Toxic Stab 6→67, Tamisra 9→50, Tideburst 6.6→40, Line of Fire 7.2→40, Smite 6.6→36, Thunder Hex 6.6→36, Glacier 6→30, Immolate 6.6→35, Icicle Line 6.6→35, Whiteout 140→250, Hurricane 140→200.
+- **🌠 Energy Beam rakes now**: base 140→100, but it strikes 3 times over 1s at 1.0x/1.25x/1.5x down the line (paralyzed victims still take double) — then it's done.
+- **📕 Honest codex numbers**: Burning Light (8 pulses over 4s, full damage each + burn + 3s blind), Primordial Sea (3 whirlpools × 12 strikes over 6s + slow, 1.5x vs slowed), Raging Volcano (10 pulses over 8s + burn, 1.5x vs burning), Storm of Blades (5–7 homing blades, each hit a third of spell damage) now state their real damage-over-time in their descriptions.
+
+## v428 -- Cataclysms reined in, back sooner
+
+- **🌠 Weaker cataclysms, shorter waits**: all 13 cataclysm spells deal ~30% less damage (direct nukes 200→140 power, fields/DoTs scaled to match) and recharge ~30% faster (60s→42s, 55s→38s, 50s→35s, 45s→32s) — less one-shot, more often.
+
+## v427 -- Sharper claws to match sharper steel
+
+- **👑 Bosses hit harder**: warlord ATK/MATK bulk is up ~1.5x on every tier (surface ATK x1.49→x2.01, hell top to x4.05) — spells and blades alike scale up to answer buffed gear.
+- **🐺 Wild strikes bite deep**: every mob and boss basic strike now rides a 2.5x ATK base (was 1.25x) — heroes, NPCs and your tames are unchanged. Boss strikes land roughly 3x harder than before once both changes stack.
+
+## v426 -- Castle gardens in bloom
+
+- **🏰 Grander castle grounds**: the center castles sit a little slimmer in their plots now, so their lawns show — with symmetric flower parterres flanking the gate walk, knot beds, topiary and petal scatter painted right into the castle portrait.
+- **🌷 Formal lawns around every castle**: the garden ring circling each capital and fortress castle is planted as a real parterre — flower borders edging the walls, the castle foot and the walks, dense corner beds, and a diagonal/checker pattern across the middle lawn with mixed blooms and tufts.
+- **🖌️ Less cartoon, more castle**: the center-castle portraits got a realism pass — sunlit ashlar with per-block tones, mortar relief, rain streaks, moss and cracks; glazed windows with carved surrounds; arched gate rings with keystones; shingled spires, ribbed domes and tiled pagoda roofs; grained timber, rippling pennants and folding banners.
+
+## v425 -- Every culture holds capitals, every castle sits at home
+
+- **🏰 Capitals ARE their culture now**: a capital embodies one hearth culture, and its streets wear that culture's buildings at metro scale — a village-culture capital is a large village of thatch cottages around its Village Keep, a sakura one a large sakura town of machiya around its Sakura Castle, and so on for town, city, watergate, fortress, desert, frost, trade and port. Crown capitals keep the imperial look with their four seats (Castle Keep / Grand Castle / Palace / Courthouse). The center castle always matches the town around it now — no more Village Keep lost among white townhouses.
+- **🏕️ Steppe and mesa capitals exist at last**: the two cultures with no castle and no capital get both — the felt-domed Steppe Keep and the stepped-terrace Mesa Keep rise dead-center in large ger / pueblo capitals, with khans' and terrace guild halls in the streets.
+- **🌍 Old saves rebuild once**: loading a pre-v41 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so the culture-true capitals bake in cleanly.
+
+## v424 -- One castle per capital, matched to its culture
+
+- **🏰 Capitals hold a single culture-matched castle**: every capital now rises around exactly ONE center castle dead-center — the castle of its own culture (Sakura Castle in sakura capitals, Tide Keep in watergate capitals, Sun Keep in desert capitals, Gilt Keep in trade capitals, Harbor Keep in port capitals, City Citadel / Town Keep / Village Keep in city / town / village capitals, Great Hall in fortress capitals, Ice Hall in frost capitals, and Castle Keep / Grand Castle / Palace / Courthouse in the crown capitals). No more scattered castle quarters with many keeps in one capital, and center castles never appear outside their own capitals.
+
+- **🌍 Old saves rebuild once**: loading a pre-v38 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so the single-center capitals bake in cleanly.
+
+## v423 -- Felled trees keep the ground they stood on
+
+- **🌳 Chopping no longer reshuffles the ground**: every tree (and street lamp) now remembers the exact ground tile it stands on the first time it is seen, and keeps it — cutting nearby trees used to visibly shift the soil under the trees left standing, and the next felling could stamp down a different tile than the one already shown. The felled tile still reveals the same underlay the canopy always composited over (dirt stays dirt, sand stays sand); it just can't drift any more, in the wilds or in delves. Smashed lamps keep the same treatment.
+
+## v422 -- Hills have a say in your pace
+
+- **⛰️ Uphill toil, downhill lilt**: walking speed now follows the relief you can see on the map — climbing a grade costs pace (gentle on rolling plains, steep on mountain cones), descending it pays a little back. Towns, water, delves and flight all read flat, so only honest uphill/downhill ground changes anything. Mobs, followers and tames climb and coast by the same rule, so kiting uphill stays fair.
+
+## v421 -- Far hearths stay on the Known world
+
+- **🗺️ Teleport reaches far-away hearths again**: the map used to list only hearths sitting in the live chunk window (~600 chunks), so on big worlds distant visited hearths silently vanished from search, pins and click-to-teleport. The world now keeps a slim per-hearth index (name + coords, fed by every streamed, saved and bulk-loaded chunk), and the map merges it under the live ground — far hearths, far delves and far holdings all pin and teleport exactly like nearby ones, with zero extra storage reads.
+
+## v420 -- Followers hold still, casters hold range
+
+- **🚶 No more NPC pacing/shiver**: followers, beasts and hostile casters all had back-and-forth jitter in their movement AI. Party followers + tames re-anchored their formation slot on every aim twitch, so they paced forever around a standing hero — slots now only re-anchor when the hero actually moves, and followers stop at 0.4 / resume at 0.9 (beasts 0.5/1.0) instead of chasing every shuffle. Gathering casters (anyone channeling a chained spell) used to march straight onto their target and vibrate around the tile — their closing step now clamps at hold range (1.7) and they hold still inside it until release.
+
+## v419 -- Tower keepers hold their ground
+
+- **🏹 Artillery keepers, no more shiver**: tower mages never foot-chase and never kite — they hold their ground and let the next cast answer at any range, point-blank included. That ends the old back-and-forth shiver (lunge in, get shoved out by their own wind-cutter, chase back). The toll hunt only OPENS on tower grounds (within ~10 tiles of home) and only ends on proof, death, or absurd displacement (dragged 20+ tiles out by knockbacks or lures — she then walks straight home once instead of flickering at the edge). Displaced keepers past their grounds hold position and keep casting rather than chasing out and snapping back.
+
+## v418 -- The tower mages suffer no proof-less visitors
+
+- **🌌 Toll keepers of the hell towers**: approach a tower mage without a 🩸 Hell Fragment or 🔮 Hell Sphere in your pack and she bars the way — warned once, then blasted until you produce proof (mid-hunt forgiveness) or leave her grounds. She fights with spells alone now: strongest bolt at any range, never steel, never fists — at blade range she yields ground and lets the next cast answer.
+
+## v417 -- Tower mages dress oblivion-tier
+
+- **🌌 Oblivion robes and staves**: every tower shin mage now wears a void mantle robe and wields an oblivion staff or wand (one focus, deterministic per mage) — and never touches steel: no minted blades, no wielded or packed physical weapons, and the steel weapon-arts are struck from their kits. Old saves migrate on the next refresh.
+
+## v416 -- Shin mages stand the hell towers
+
+- **🧙 Tower mages, both worlds**: a shin mage keeps every hell tower now — one lv50-70 mage beside each of the 8 surface towers and each of their 8 hell twins. Far hotter bodies than normal NPCs of their level (~2x everything, ~4x MATK — re-applied on every level-up), role mage + shin race, and they otherwise live like any townsfolk: schedules, chat, haggling, recruitment, and fighting back all run the standard paths.
+- **📕 Cataclysms for sale (from them only)**: every tower mage shelves three signature cataclysm tomes (15000g each, their own deterministic picks), sold openly where every other shelf in the world refuses sealed lore. Sold copies trickle back at most every 10 minutes.
+
+## v415 -- Hell towers stand clear
+
+- **🗼 No more buildings inside hell towers**: settlements could roll over a tower site, baking walls, furniture, chests and hearth portals through the tower stone — the same sliced mess could greet you after diving or resurfacing. Towers now stand clear in both worlds: no building, door carve, chest or portal lands on tower ground (fortress halls and capital castles sidestep when the center itself is the tower), heaven grows no towers at all, and old tower-touching chunks re-bake themselves once on visit — opened chests, delve progress and names carry over.
+- **🚪 Ejects land on real ground**: Peter's cast-out and the goddess's send-home used to pick the landing and stream the new dimension in the wrong order (vetting walkable against the old world's ground, never clearing the stream), so you could wake inside a wall. Both now clear the old ground first and re-vet the landing after the new ground arrives.
+
+## v414 -- Terrain loads faster as your world grows
+
+- **⚡ Big worlds stream fast again**: every newly discovered chunk used to re-read and unpack the *entire* saved world from storage three times over (once per enrichment step) — about 140ms per chunk on a 700-chunk world, growing worse the further you explored. The world is now bulk-loaded once per visit instead, so a fresh chunk lands in ~15ms no matter how big the world gets.
+- **⚡ Settled ground stops re-checking itself**: the hearth/chest backfill used to re-scan every loaded chunk on every stream tick (~10ms several times a second while sprinting) for work that almost always finds nothing. Each chunk now gets one full pass on arrival, with a full sweep at most every 20s — arrival behavior is unchanged.
+
+## v413 -- All dragons hatch at 75
+
+- **🐉 Every true dragon is lv 75 now**: highland apex ancients (Peak Dragon, Frostwyrm, Mire Hydra, Tempest Roc, Prism Colossus, Umbral Wyrm, plus the rare black/bone/void/cloud/ground roamers), dim-roaming dragons (hell bone/gloom, heaven cloud/mist) and the dawn-boss Divine Dragon all hatch at exactly lv 75 — no more 70s, no more curve-rolled hatchlings. Lair auras, boss bodies and maxed-tree-only taming all follow the new level (older saves' lv-70 ancients keep their auras).
+- **🐉 Contract dragons too**: guild culls, top-up marks and player-commission scuffles mint apex kinds at lv 75 as well — a Peak Dragon mark is never a low-level scuffle prop.
+
+## v412 -- Dragons stay legendary
+
+- **🐉 No more lv-4 void dragons**: the gloom, fungal, verdant, bloom, mist and pasture wilds never had their own level curves, so they fell through to the starter-plains table — a void dragon in the gloom rolled ~lv 4 like a vale slime. All six now run true endgame curves (hell 41–69, gloom 44–69 hottest; heavens 40–68, mist hottest), matching what the Codex always promised.
+- **🐉 Dim-roaming dragons are rumors again**: true dragons picked from endgame-dim pools re-roll to common stock 9-in-10 twice over (down to a fraction of a percent of spawns), and a hard lv-40 floor stands behind every roll — a dragon below 40 simply can't hatch. Apex ancients still roost at lv 70 as before.
+
+## v411 -- Fast heroes stop outrunning the ground
+
+- **🏃 Terrain keeps up with speed**: streaming now steers by your heading and speed — the ground ahead bakes up to 3 chunks out at a sprint (about 2 seconds of travel), critical ground installs before the rest of the ring, and the stream tick drops to ~8Hz while moving fast (chunk changes and near-edge gaps stream immediately instead of waiting out the old half-second cruise cadence). The worker prefetch ring stretches the same way and fires every run — no more idle callbacks, frame-time gates or fixed delays deciding when ground arrives.
+- **🚧 No more waking up in the lake**: unloaded ground used to read as grass, so a fast hero could stroll onto not-yet-baked water and get stranded when the real tiles landed. Feet now treat unbaked ground as unknown and stop at its edge until it arrives — and if fresh ground still lands impassable underfoot, the hero steps to nearby open ground instead of standing stuck. Rendering is unchanged: only the visible window ever draws.
+
+## v410 -- Contours on the world map, thinner lines, synced MP elevation
+
+- **🗺️ The Known World reads topo too**: the big map draws the same thin elevation contours as the minimap (dark steps, gold every 5th) — and both maps went on a diet, from chunky pixel bands to crisp 1px vector strokes.
+- **🌫️ No peeking**: contours only draw over loaded or explored ground, so unexplored lands stay blank instead of leaking their topography.
+- **🤝 Same hills for everyone**: elevation is pure seed-math with no stored state, and every elevation cache (ground relief, canopy shade, both contour layers) is keyed to the canonical channel seed — joining a channel forces the host seed into every client, and a rehost re-derives everything instead of showing stale slopes.
+
+## v409 -- Round minimap with elevation contours
+
+- **🗺️ The corner map went round**: the minimap is a proper disc now with a thicker ring boundary, and the resize grip rides the ring. Clicks in the dead corners no longer open the world map.
+- **⛰️ It reads like a topo map**: tile-granular elevation contours draw over the terrain (cached, so no per-frame cost) — dark step lines with a gold index contour every 5 levels, so hills, dunes and basins read at a glance. Delves stay contour-free.
+
+## v408 -- Relief gradients + shaded trees
+
+- **⛰️ Slopes read at a glance now**: the elevation shade is a proper gradient — darkest right at the riser, fading out across the low tile, wider and darker for bigger drops — so uphill is always the dark side. Corners shade too, so terrace elbows no longer notch light. No more flat step-edges.
+- **🌲 Trees stand IN the slope**: tree canopies take the same gradient as the ground under them (clipped to leaves and trunk, cached per slope — no per-frame cost), and lanterns and bridge planks shade too. Whole building plots (walls, floors, lawn) stay flat — no relief ramp ever crosses a house. Only standing water stays flat otherwise.
+
+## v407 -- Terrain shows elevation now
+
+- **⛰️ Hills and dunes read at a glance**: every overworld tile now carries a seed-stable elevation level (no save wipe — it is derived, never stored), and the ground bake draws a dark shadow on the low side of each step. Mountains climb in visible terraces to their peaks, deserts ripple into dunes and bogs sink. Unlimited by design: high ranges just stack more shadows. Seas, lakes and oceans stay flat — only mountain water terraces.
+- **🏘️ Towns stay buildable**: building walls, bridges, trees and lantern posts never take relief shading themselves, and settlements ignore lake/sea dips, so hearths keep flat paved ground while the wild terraces around them.
+
+## v406 -- Hollow fixes: exteriors, villagers, chopping & breaking
+
+- **🏠 All treehouse exteriors draw, always**: fixed a swapped view-bounds bug that culled nearly every hut exterior whenever you moved — exteriors blinked off as you walked, which read as phantom X-ray lifts on huts you weren't inside. Every in-view hut now keeps its exterior; only the hut you're standing in lifts.
+- **🧚 Villagers are visible again**: dungeon NPCs were skipped by the renderer even though you could still talk to them — the draw filter now matches the interact filter, so the Hollow's spirit folk (and any delve's session NPCs) render.
+- **🪓 The Hollow can be worked**: chop trees (attack facing one, 3 HP, falls to Root floor + wood — spells fell them too), smash hut walls (450 HP like surface timber, breaking to walkable rubble; rock ribs stay bedrock), gather meadow flowers/herbs (E, per-spot cooldowns), and use the hall's altar + feast table (E). Beds still won't put you to sleep down there. Delve trees everywhere else chop too; crypt walls stay bedrock.
+
+## v405 -- Real treehouse buildings
+
+- **🏠 Treehouses work like other buildings now**: every hut is a real building — from outside a custom canvas exterior (timber hut with a shingle gable nestled in a crowned bole, round root-pod on a living tripod, open stilt platform with rope ladder, colonnade longhouse hall — each on its own hedge plot with a gate at the door), and stepping inside lifts it X-ray-style to reveal the walled room + furniture. No more tile shells.
+
+## v404 -- A teeming Hollow
+
+- **🌳 A living forest village**: the Hollow's green holds ~260 interior trees plus ~260 wild ones (oak/pine/willow/sakura/birch/redwood) with airy crowns that never seal the paths — the spirit village sits inside a real grove now, not a clearing.
+- **🧚 Thirty villagers, three elders**: fifteen wose + fifteen kinnatma settle the Hollow — one per treehouse plus sixteen green wanderers — and a council of three wose elders (Elder Rootwhisper before the altar, Thornchant and Mossveil beside her) keeps the memory. Every elder trades Hell Fragment fire for Dawn Embers. Old Hollows regrow on your next visit.
+
+## v403 -- Treehouse exteriors
+
+- **🏠 The treehouses look like treehouses now**: every hut grew a real exterior shell — shingle roof masses rising behind the timber huts and the elder hall, living-wood corner trees gripping the round root-pods, stilt posts under the open platform corners, and plank verandas at every door. Old Hollows regrow on your next visit.
+
+## v402 -- A real spirit village
+
+- **🌳 Fourteen treehouses, three exteriors**: the Hollow holds a proper village now — open-front timber huts, round root-pods with root-arch doors, and stilt platforms with rope ladders under broad grandfather crowns, plus the great elder hall. Root-arches mark every hut door.
+- **🌱 New Root ground**: dirt-or-grass laced with the world-tree's pale surface roots replaces the old fungal floor, with meadow patches, winding dirt ways, four stream bridges, a north brook and side ponds. Many more trees, tall grass and blooms; fewer glow-crystals.
+- **🧚 The village is full**: sixteen wose + kinnatma villagers plus Elder Rootwhisper (always a wose, always before the hall altar) settle the Hollow — one per treehouse plus green wanderers. Old villagers re-seat if a new wall landed on them.
+- **🕊️ No dungeon mechanics under the roots**: walls never appear or vanish in the Hollow — no seals, surges, strikes, gusts or currents. The Hollow holds still ground while ordinary delves keep shifting.
+
+## v401 -- Peaceful Root Hollow
+
+- **🌳 Root Hollow is no dungeon**: the world-tree hollow is a large open underground grove now — mossy ground, rock ribs, ponds, a north brook, winding dirt ways and wild trees/flowers/crystals around the wose + kinnatma treehouse village. No dungeon rooms, corridors, chests or torches.
+- **🕊️ Nothing hunts in the Hollow**: no mobs spawn under the roots — not even tricksters. No wandering delvers, no grave hunger, no mimics or lying gates. The village lives in peace; old cavern bakes regrow into grove on your next visit.
+
+## v400 -- Root Hollow spirit groves
+
+- **🌳 Great world-trees**: rare (~2% of forest chunks) 3-tile world-trees with glowing hollow doors rise in living forests. Step into the roots (E, always open) and descend into Root Hollow — a single-floor underground abode of trees, vines, streams, bridges and glow-crystals, home to a spirit village of treehouse huts and a great elder hall.
+- **🧚 A village of wose + kinnatma only**: six spirit villagers plus the wose elder settle the Hollow, with normal talk, trade and recruitment. No boss, no way down, no portal — and no mobs at all (v401).
+- **🌅 The elder trades fire for dawn**: she takes Hell Fragments (1 🩸 → 2 🌅 Dawn Embers, as often as you like). The traded shard's delve burns again — re-clear it to earn the shard back.
+- **🌳 The world-tree is vast now**: the surface great-tree stands mirage-scale (~5.5 tiles wide and tall) — gnarled limbs with bare twig-tips past broad layered canopy, a tapered diamond-carved trunk, surface roots spreading ~3 tiles each way, cairn stones and altar embers ringing the glowing hollow door. It keeps a pool of light around itself at night, and new trees keep their distance from neighboring POIs.
+- **🌳 The world-tree, after the old carving**: taller ropey diamond-marked trunk rising from a piled mass of interwoven sunlit roots, branch forks under a broad domed canopy, rock-ringed mere and ember flames at the foot of the tall hollow door. Same tree, same roots down — only the face changed.
+- **🌲 Trees throw real shade now**: every wild tree, shrub, spire and lantern wears a soft directional ground-shadow (pale spill, penumbra, dark core) instead of the old flat strip.
+- **🌬️ Canopies sway in the breeze**: every wild tree crown now drifts on its own phase instead of sitting frozen in the ground bake. Same sprites, same shade, same layering — they just breathe.
+- **🌳 The world-tree's branches, joined properly**: limbs are now smooth tapered strokes arching into leaf tufts (with side forks and trunk knuckles) instead of stepped blocks.
+- **🌲 Trunks stand still, crowns breathe**: the breeze sway is now a base-anchored shear — roots, stems and shadows stay planted while only the canopy drifts.
+- **🌳 The canopy covers the trunk now**: the world-tree's crown-top rises into the leaves and its limbs arch out from under the skirt — wood never paints over foliage anymore.
+- **🌬️ One wind per neighborhood**: the breeze is gentler (~60% less lean) and whole areas lean the same way, drifting only across the map, with gusts breathing globally. Still purely cosmetic — every client renders its own wind.
+- **🌳 The world-tree speaks one art style now**: trunk, limbs, canopy, roots, mere and door are all stacked axis-aligned pixel blocks (round masses are stepped scanline bands, limbs are chunky L-joint blocks, the door arch steps up) — the same rect language as the small-tree painters. Same tree, same silhouette and colors — no more smooth vector curves mixed into block work.
+- **🌬️ The whole canopy slides, trunks stay planted**: the breeze leans a touch stronger again — each crown slides sideways as one mass over its planted rest pose, sides and tip drifting together with a whisper of extra tip flex, while trunk and shadow never move a pixel. Still purely cosmetic — every client renders its own wind.
+- **🌬️ Small trees sway for real now**: the breeze runs at more than double its old lean (roughly ±3px at full gust) — crowns visibly slide as one mass, sides and tip together, while trunks and shadows never move. Still purely cosmetic — every client renders its own wind.
+- **🌳 Branches that fork and snarl**: the world-tree's limbs wander, fork (with knuckles at every split) and taper into twig tips with leaf tufts instead of running straight — same pixel blocks, a proper gnarl now.
+- **🌳 A crown, not an umbrella**: the canopy is a ragged mass of lobed leaf-puffs now — sunlit from above, an emergent top breaking the dome line, and a ragged hem the sky shows through in places.
+- **🌲 Trunks never move now**: the breeze touches only foliage — each species slides its own canopy zone (rows above its trunk-top, so pines flex deep and palms only shiver their crowns; spires never move) in two out-of-phase bands, so crowns flex instead of swinging like a pendulum — while trunks, stems and shadows stay pixel-fixed. The world-tree's trunk is planted too; its limbs stay pinned at the bole and sway only toward the tips.
+- **🌳 The world-tree matches the small trees now**: flat opaque cel bands everywhere (dark outline outside, flat base, dark side, light top ridge) — no more translucent green veil or sunset breathing behind the crown. Trunk, limbs (pinned at the bole), leaf-puffs and tufts, root runners, mere, cairn stones and the hollow door all carry baked-style dark rims like the small-tree sprites; stone tops catch the same pale highlight. Same tree, same silhouette and colors — only the shading changed.
+- **🌳 One light over the whole tree**: trunk, limbs, canopy, tufts and roots are all lit from the upper-left — and the roots' sunlit ridges use the trunk's own light bands, so no root spot outshines the bole.
+- **🌳 You walk behind the great tree now**: roots, trunk foot and the hollow door render underfoot while the parted trunk rows, limbs, canopy, flames and fireflies render over walkers — step behind the mass and the leaves swallow you, but you stand visible on the doorstep, and the arch reads over the bole behind it. The way in still bites with E.
+- **🌳 Roots you can't walk through**: the root mound, runners and doorway are solid ground (the trunk already was) — you press E from the doorstep instead of standing inside the mass. Saves parked inside get shoved out to the doorstep on load.
+- **🌳 Cairn stones cleared off the roots**: the pale stones ringing the mere read as visual noise scattered across the mound, so they're gone — just roots, mere pools, ember flames and the door now.
+- **🌳 Mere drained**: the blue pools flanking the door are gone too — clean roots all the way across, just runners, ember flames and the door.
+- **🌬️ Canopies sway harder**: wild-tree crowns swing roughly ±7px at full gust (was ±3px) with a higher gust floor and a wider phase split between the two slide bands, so the flex reads clearly — trunks still never move.
+- **🌿 Grass with real texture**: the meadow patch-types grew proper motifs instead of scattered blade-strokes — fanning tufts with lit tips, daisies, true ferns over moss cushions, grain stalks, buttercups, broad-leaf rosettes, cattail reeds, dense trefoils with white clover puffs, and cracked dry earth with straw tussocks. Tall grass is now lush colonies, thistles, wild wheat, dew meadows and reed beds.
+- **🌿 No two grass tiles alike**: every grass, tall-grass and flower tile now rolls its own random count AND placement of tufts, blooms and extras (24 meadow / 25 tall / 25 flower variants) — the old fixed-grid layouts that tiled visibly are gone.
+- **🌿 Every patch type equally likely**: the lawn no longer leans meadow-heavy (the old bias put white-daisy meadow on ~63% of grass) — all 24 grass variants now deal out evenly (~4.2% each, ~17% per patch type), so daisies, ferns, buttercups, rosettes, clover and dry earth share the field.
+- **🌲 Sway without smeared outlines**: tree crowns used to paint twice per frame (rest pose + shifted gust pose), doubling the baked outline into a ghost while swaying — now the trunk rows stay fixed and only the shifted canopy bands draw, so each outline renders exactly once.
+- **🌲 Breezes on a regional schedule**: trees no longer sway around the clock — each 24×24-tile region has its own fixed times of day when the wind comes through (two windows per region, set when the terrain generates) and stands dead still otherwise, with every tree in the region swaying in sync.
+
+## v399 -- More ground + tree variety
+
+- **🌿 The wilds look wilder**: grass grows in visible patch-types now — meadow, shaded grove, sunlit, damp lush, clover fields and dry olive summer — each forming coherent fields instead of a checkerboard. Tall grass, flowers (new violet + ember trios), sand, dirt roads (wheel ruts, cobble bits), town stone, dungeon floors and all the specialty grounds (rubble, ice, ash, moss, bone, wax, flesh) each gained extra variants, so fields and roads stop repeating.
+- **🌳 New trees in every biome**: oaks (twin-trunk, hanging vine), pines (windswept, stout), sakura (slim youth, petal-carpeted elder), willows, birches (twin-stem, autumn gold), redwoods (hollow, twin-crown), palms and frostpines each grew two new looks; the hell and heaven groves each gained a fifth shape. Same tiles, same collision — forests just read richer. Applies live everywhere, no wipe.
+
+## v398 -- Twelve new furniture variants
+
+- **🪑 New furniture everywhere**: wardrobes + nightstands in bedrooms, desks (with papers and inkpots) in libraries/shops/arcane studies, benches in halls and shrines, fluted columns + statues + hanging banners in keeps/palaces/temples, planters in homes and inns, standing mirrors in manors and baths, braziers in forges and halls, and fountains in baths and palaces. Chandeliers hang in palace and castle halls — and they genuinely light the room at night, like street lamps.
+- **🏰 Grand Castle gallery**: the capital's heart gains column rows, twin chandeliers, statues, banners and planters (~56 pieces total). Applies live to existing capitals.
+
+## v397 -- Furniture reads at a glance, and the Grand Castle looks royal
+
+- **🪑 Every furniture piece pops now**: solid pieces cast a soft shadow and wear a dark outline + top highlight, with details that tell them apart at a glance — beds have a headboard, pillow and gold foot trim (never mistakable for a rug again), chairs and pews have backrests, barrels wear hoops and staves, crates are framed and studded, the throne is a tall golden high-back on a dais step. Floor dressings stay flat but got their own reads: rugs have fringe and a medallion, tatami has binding and weave, mats have ticked weave.
+- **🏰 The Grand Castle is furnished like a palace**: the capital's heart now holds a throne dais with screens, candles and offering bowls, a red-carpet runner, twin banquet rows with chairs, warming hearths, guard weapon racks, sideboard tables, lanterns, a chapel corner and a library corner — ~44 pieces instead of ~10. Old capitals gain the furnishing on your next visit, no wipe. The King still sits the same throne.
+
+## v396 -- Parried crits punch through
+
+- **🛡️ Crits punch through guards**: a parried critical hit now deals at least **30% of the crit's would-be damage** — weapon (1/10), fists (1/5), shield (1/20 x tier) and Perfect Guard fractions still apply, but never below the 30% floor. Stalwart Reflector mirrors and One-Armed Guard catches leak the same 30% on a crit (the mirror still hurls back, the catch still banks the full blow for the riposte).
+
+## v395 -- Four new Shallow Arts
+
+- **🦵 Drive Kick**: drive forward in a blazing straight kick, dragging everyone in your path and setting them ablaze (fire damage + burn). Earn it with bare-handed fire damage.
+- **👊 Diving Punch**: dive to a foe, stun them, then pummel them where they stand in a rooted flurry. Earn it bare-handed.
+- **🪝 Gut Rake**: rake the foe's gut open and leave it bleeding — a foe under 15% HP is finished on the spot. Earn it with dagger damage.
+- **🌀 Shuriken Flux**: shape shurikens from water and hurl them at your foe for 2s, slowing everything they touch (water damage, no pack needed). Earn it with water + thrown damage.
+- All four are Shallow Arts: light MP + stamina costs, no weapon required, any build casts any of them — like the rest of the shallow pool.
+
+## v394 -- Shallow Arts need no weapon at all
+
+- **🌊 Any build casts any Shallow Art**: Flowing Strikes, Faux Chop, One-Armed Guard, Glancing Arc, Splinter Hewn, Wasp Sting, Knockback Tap, Short Lunge, Twin Nock, Wrist Snap, Palm Star and Brace Bash no longer demand a matching weapon, bare fists or a worn shield — wield anything (or nothing) and they all fire. Each art still inherits its own weapon tree's ranks (Faux Chop gains axe + sword + dagger all at once) and strikes ride the wielded weapon; Palm Star still spends a shuriken from your pack. Deep Arts are unchanged and still demand their weapon.
+
+## v393 -- Grenouille bite softens healthy prey, sub-ability names removed
+
+- **🐸 Bog Hunter bites remaining HP now**: spells on slowed foes deal +2% of the foe's *remaining* HP (+5% frozen, +7% both) instead of max HP — frogs hit healthy targets hardest to soften them up, the mirror of the werewolf execute that finishes the wounded. Nothing else about the race changed.
+- **✨ Shin + werewolf abilities read as one list**: the old named sub-entries ("Clear sight", "Keen night eyes", "Blood Scent") are gone — those traits now appear as plain bullet points under Blood Fury and Arcane of the Hated. No mechanics changed.
+
+## v392 -- Werewolves see through blindness and execute the wounded
+
+- **🐺 Blood Scent execution**: werewolf hits deal +10% of the foe's missing HP as bonus damage on every direct hit — nothing at full HP, +5% of max at half HP, +9% of max when the foe is nearly down. Status ticks don't trigger it.
+- **🌙 Keen night eyes**: blinded werewolves never suffer the blind accuracy miss (sight still narrows), like the shin's clear sight.
+
+## v391 -- Arts cost mana AND stamina, mid spells and shallow arts hit 3x harder
+
+- **⚔️ Deep Arts cost MP + stamina now**: every Deep Art lists its own mana and stamina price (e.g. Cinder Edge 100 MP + 150 stamina, Holy Sword 200 + 300) and pays both on each cast — no more stamina-only 1.5x conversion. Stamina-less allies pay both halves as MP so their arts keep working. Costs also quintupled across the board on the way there. Hotbar badges, inventory, skill trees and the codex all spell out both numbers (`100mp+150st`) instead of a bare pair.
+- **🔥 Mid-tier spells hit ~3x harder**: Glacier, Immolate, Thunder Hex, Tideburst, Tornado, Wind Cutter, Whirlpool, Line of Fire, Icicle Line, Smite, Toxic Stab, Tamisra and Life Drain all tripled base power (their mana costs tripled earlier — cast less often, hit much harder).
+- **🌊 Shallow Arts hit ~3x harder too**: every damaging shallow art tripled (Flowing Strikes 4×4.5x, Faux Chop 10.5x, Splinter Hewn 10.5x/12x mastered, Twin Nock 2×7.5x, Palm Star 2×7.5x, and the rest), so light arts stay in the same ballpark as the buffed mid spells. One-Armed Guard answers with whatever it catches, as before.
+- **🐉 Deep Arts brought up to cataclysm level**: the seven lagging arts were raised to ~cataclysm per-cast damage (Viper Flurry, Iron Palm, Feint Attack, Thorn Reign, Comet Shot, Exploding Shuriken, Slime Shuriken) while Holy Sword stays the strongest.
+
+## v390 -- Circle-enchanted blades survive reloads
+
+- **🐲 Enchanted gear no longer vanishes**: arcane-circle products (`base__bite_m/g` defs) lived only in memory, so every reload turned them into invisible ghost stacks and unwielded them from your hand. Their defs now rebuild deterministically from the id on load (bit-for-bit, over the current base stats), and enchanting a worn blade also carries plain hotbar binds along to the new edge instead of leaving them pointing at an id you no longer own. Old ghost blades reappear in your pack on next load — just re-equip once.
+
+## v389 -- Boss defense eased too, offense kept
+
+- **🐉 Warlords defend less, still hit hard**: the DEF band follows the v388 HP cut on T3–T7 (3.0→2.2 on T3, 2.6→1.9 on T4–T7). ATK/MATK stay at the light v388 trim — offense barely touched. Boss HP pools are unchanged from v388; T1–T2 and hell tiers 8+ untouched. (Per-row SDEF is baked into each warlord and stays as-is.)
+
+## v388 -- Boss tiers eased a touch more
+
+- **🐉 Mid-tier warlords ease off again**: per-tier HP bulk cut ~27% across T3–T7 (T3 650→475, T4 2200→1600, T5 6500→4750, T6 16000→11500, T7 40000→29000 — now T3 ~2.2M@100 / ~1.0M@62, T4 ~38M@92, T5 ~43M@100, T6 ~100M@100) plus a small ATK/MATK trim on the same tiers. T1–T2 and the hell tiers (8+) are untouched.
+
+## v387 -- Boss tiers step up gentler
+
+- **🐉 Mid-tier warlords ease off**: the per-tier HP bulk flattened past tier 3 (T3 940→650; the old raid ladder's 52–128x jumps at T4–T7 put half a billion-plus HP on lv90–100 surface warlords — now T4 ~52M, T5 ~60M, T6 ~140M at realistic fight levels, stepping ~3–5x per tier like the early tiers do), boss ATK/MATK trimmed a notch on T3–T7, and the T4–T7 DEF band eased 3.0→2.6. T1–T2 and the hell tiers (8+) are untouched.
+
+## v386 -- Old saves migrate to the new stat system
+
+- **📦 Old saves use the new system too**: every saved beast, villager, party member and shop beast backfills its own `matk`/`sdef` on load (`matk` = ATK, `sdef` = DEF — exactly the old fallback values, so nothing hits harder or softer), NPCs gain a `baseSdef` alongside `baseMatk` (level-ups and race layers preserve it), and hell-toughening + heaven/hell births bulk SDEF with DEF. All runtime `atk`-or-`def` fallbacks are gone — combat, breeding, taming and every display read the stats directly.
+
+## v385 -- SDEF stands on its own everywhere
+
+- **🛡️ No stat inherits another**: every mob template and warlord row now carries its own `sdef` (wild kinds = DEF value, warlords = DEF x tier-band x frail baked in), and the DEF-derived bulwark is gone — spawns, the codex mirror and NPC stat blocks all read `sdef`/`matk` directly. NPC roles carry `sdef` too (equal to their DEF body for now — tune per role freely). Remaining `??`-style guards cover only live entities from old saves, never templates.
+
+## v384 -- Boss DEF/SDEF cut 20% per row
+
+- **🛡️ Warlords defend 20% less**: every `bosses.yaml` row's `def` template ×0.8 (no multiplier — baked in). SDEF follows automatically since no warlord sets an explicit `sdef` (the bulwark derives it off DEF).
+
+## v383 -- Boss tuning baked into bosses.yaml
+
+- **💀 Per-boss stats instead of a global multiplier**: the v381 −20% HP / +25% ATK/MATK now lives in each of the 75 `bosses.yaml` rows (template HP ×0.8, ATK/MATK ×1.25, rounded) instead of a spawn-time multiplier — same fight, tunable per warlord from here on.
+
+## v382 -- Every mob and boss carries its own MATK
+
+- **🔮 MATK is a real stat everywhere**: all 160+ `MOB_TEMPLATES` rows now carry an explicit `matk` (all 75 warlords already had tuned rows in `bosses.yaml`), and the `atk` fallbacks in the spawner are gone — mob spell power always reads its own base. Values preserve the old behavior exactly (`matk` = `atk` for wild kinds), so nothing hits harder or softer today; casters and bruisers can now tune independently.
+
+## v381 -- Bosses hit harder, bleed faster
+
+- **💀 -20% boss HP, +25% boss ATK/MATK**: every warlord's pool shrinks by a fifth while physical and spell offense both grow by a quarter — shorter fights, sharper teeth. Applies on top of tier bulk at spawn; existing summoned bosses keep their old bodies.
+
+## v380 -- Luck gives +0.25% crit rate per point
+
+- **🍀 LUK crit rate quartered**: each LUK point over 5 now buys +0.25% crit rate instead of +1% (5% base, still capped at 33% — which now takes 112 LUK over base to reach). Crit damage (+1%/pt) and dodge (+0.1%/pt) unchanged.
+
+## v379 -- Critical-hit rate capped at 33%
+
+- **🎯 Crit rate caps at 33%**: LUK now buys at most 33% passive crit (5% base + 1%/LUK, same ceiling as dodge) instead of climbing to always-crit. Situational spikes still break the ceiling — Backstab Opening and weapon crit bonuses apply after the cap, so setups can still guarantee the big hit.
+
+## v378 -- Critical hits pierce racial hardening too
+
+- **🗡️ Crits halve shell, bark, hatred and wards**: critical hits now also soften racial hardening — quan shell stacks, wose bark-guard stacks and shin hated stacks count half (a 10-stack reads as 5), and doomward, human guard, bark/stillness damage cuts and beasthide + guard cover bonuses halve. Stacks with the v377 gear piercing.
+
+## v377 -- Critical hits pierce half your armor
+
+- **🗡️ Crits ignore 50% of gear DEF/SDEF**: a critical hit now halves the DEF/SDEF boost from worn gear (armor, kasaya, habitus, robes, garb, shield ranks) before mitigating. Body stats, racial hardening, shieldwall and charm still count fully — glass-cannon crit builds bite bulk again.
+
+## v376 -- Title slots can't double up
+
+- **🧹 Fixed doubled save slots**: the title screen sometimes listed slots 1–5 twice. The slot renders are async and fire from many overlapping places, so two in-flight renders could both clear, both load, both append. Now only the latest render paints.
+
+## v375 -- One-shot spell kills feed focus trees
+
+- **🔮 Killing blows count as landed hits**: one-shot kills used to skip the robe/focus/kasaya earn entirely (only non-lethal hits counted), so Channeling/Overcharge (and Ascetic) barely moved for strong blows. Now every lethal spell hit feeds Evocation + the equipped focus's tree, and every lethal physical hit feeds Ascetic in kasaya — exactly once per kill, never status ticks.
+
+## v374 -- Overhead warning text draws above roofs
+
+- **🔝 Swing-block warning stays on top**: the big gold "Can't swing … when … is equipped!" line is now painted after building roofs instead of under them, so it never disappears behind a rooftop. (Yes — it was drawing underneath before.)
+
+## v373 -- Foci live under Weapons only
+
+- **🗡️ Wands/staves are Weapons-tab only**: foci no longer appear in the Armor tab of 🎒/trade — they read under Weapons only (📖 Codex already listed them with the other weapons).
+
+## v372 -- Foci listed under Weapons; silent-warning bug fixed
+
+- **🗡️ Wands/staves also live under Weapons**: foci used to hide in the Armor tab of 🎒/trade — they now read under Weapons too (Armor kept them until v373, which made them Weapons-only), and the 📖 Codex lists them with the other weapons.
+- **🔇 Fixed the swallowed focus warning**: the swing-block's anti-spam stamp could be saved and reload as a *future* timestamp, muting the banner + overhead text with no feedback at all (looked like the warning never rendered). Stamps are now stripped on save and future stamps are never honored.
+
+## v371 -- Focus bars steel: unequip to swing or shoot
+
+- **🔮 Wand/staff equipped = hands full**: while a focus sits in the FOCUS slot, melee swings and bowshots are barred — trying flashes the reason in big bold letters over the hero ("Can't swing Iron Sword when Ruby Wand is equipped!", plus the banner toast) for as long as you keep trying. Only the focus renders in hand, never the weapon-slot blade.
+
+## v370 -- Wands and staves move to a dedicated FOCUS slot
+
+- **🔮 One focus slot, no ordering games**: wands and staves are equipped to a dedicated FOCUS slot (paper doll + sidebar Equip) instead of the default weapon slot — pressing a focus hotkey equips it without touching your attack setup. One focus at a time, and old saves migrate their wielded focus over automatically.
+- **🪄 Focus trees earn on spell hits**: Channeling (wand) and Overcharge (staff) now advance when your spells land while the focus is equipped (15 hits = 1 point) — no more melee swings with a wand, no more cast-time credit. Discounts, power, Quicken, Wide Burst and Echo all key off the equipped focus.
+
+## v369 -- Arcane circle: one bite per edge, storied steel stacks
+
+- **✨ One circle bite per weapon — never undone, never re-bitten**: every edge at the Arcane Circle takes exactly one enchantment. Already-bitten edges (marked `__` in their id) leave the ✨ list entirely — no replacing, no stacking a second circle bite.
+- **◆ Storied steel stacks its own bite + one circle bite**: hybrids, legendaries and elemental edges (Dawnbreaker, Cinderbrand, Frostfang, ruby staves…) carry their innate bite as part of their class — it never counts as the circle bite. They may take one circle bite on top (never the same bite twice — Dawnbreaker + Dawn and Tidebrand + Venom are refused), keeping their own element, procs and smite while the new bite joins the edge.
+- **🪢 Whip sting is not an enchant**: plain whips (stun only) always count as unenchanted, take one circle bite like any plain edge, and keep their sting alongside it.
+
+## v368 -- Stats rework + guard shells split three ways
+
+- **📊 Attributes reworked — every point over 5 now pays**: STR +10 ATK, +1% melee damage, +0.1% stamina regen · END +10 DEF, +10 stamina, +10 HP · AGI +0.05 move speed, +0.05% weapon speed, −0.05% spell channel time · INT +10 MATK, +1% spell damage, +0.1% MP regen · FOR +10 SDEF, +10 MP, +0.1% HP regen · CHA +1 ATK/MATK/DEF/SDEF and +1 HP/s for your party and tames, +4% loyalty · LUK +1% crit chance, +1% crit damage, +0.1% dodge (caps at 33%). Check the Character sheet — old builds may want a re-spend.
+- **💥 Robes go on offense, habitus holds the line**: robes now feed **Evocation** (was Devotion) — an offensive caster tree earned by dealing spell damage in robes, with MATK and spell-damage ranks. Habitus tunics feed **Wardweave** — a defensive tree earned by taking hits, with SDEF, magic resist, MP and MP-regen ranks. Habitus items no longer carry MATK (check your worn tunic), and old ranks followed their craft to the right tree automatically.
+- **🌬️ Light garb gets its own tree**: leather and garb no longer feed Stoneskin — they feed **Zephyr**, a balanced middle shell (+DEF *and* +SDEF, both resists, HP, move speed), earned by taking hits in light armor. Stoneskin is heavy plate only now. Existing Stoneskin ranks stay put and only apply in heavy plate, so light wearers start fresh — 12 hits per point, same as ever.
+
+## v367 -- Feint Attack: only the first dash crits
+
+- **💨 Feint follow-ups carve clean**: only the first dash of each Feint Attack chain can crit — dashes 2+ (3+/4 with Mastery) still carve for 2x but never crit. The opener keeps its bite, the spare dashes stop stacking 62%-crit one-shots.
+
+## v366 -- Quansalbar Shell-Guard parry + shield
+
+- **🦐 Quan parries now — and it especially parries the opener**: quansalbar bearers (hero included, stacking with Parrying-tree instinct) answer blows on their own — **50% auto-parry while the shell is soft** (zero Stone Shell stacks, i.e. the opening exchange before the first landed blow hardens it), 12% once hardened. Costs breath like any instinct answer.
+- **🛡️ Quan gets a shield, punches unaffected**: unarmed quan party/allied bearers with a bare back are fitted with tier steel on their first guard; a worn shield guards at its tier cut (mythril 0.3, dragonbone 0.2) and never slows the fists — wielded stays unarmed, so Shellblitz speed, Iron Palm, and the fighting mend all keep firing. Quan heroes: wear any shield and empty-hand parries upgrade to the shield cut automatically.
+
+## v365 -- Quansalbar Stone Shell + shadowstep/eject kit
+
+- **🦐 Stone Shell (new quansalbar racial)**: every landed physical blow taken hardens the shell — +50% DEF for 5s per stack, 4 stacks max (3x DEF), each stack its own 5s timer (a flurry holds it, a pause drops it). Spells never harden shell — the answer to steel, not to sorcery. Shows as a HUD chip like the shin hatred stacks.
+- **🌙🦐 Quan teleport kit**: quansalbar coliseum builds (dragon + dawn) now carry Shadowstep and Eject — gap-close blind plus emergency escape, neither needing MATK. (Live heroes could already learn both; now the arena kits prove it.)
+
+## v364 -- Blood Fury nerfed at every tier
+
+- **🐺 Blood Fury no longer goes godlike**: damage mults cut roughly in half at every tier (1.2→**1.1**, 1.5→**1.25**, 2.0→**1.5**, 2.75→**1.75**, 3.5→**2.0**, 5.0→**2.5**), with lifesteal and bonus stamina scaled down to match (top tier now 60% leech, +75%/s stamina). HP thresholds unchanged — it still kicks in at the same wounds, it just pays out less.
+
+## v363 -- Feint Attack normalized to hammerfell-level
+
+- **💨 Feint Attack now carves 2x per dash (was 8x)**: 3 dashes total 6x (Mastery: 4 dashes, 8x) — right beside Hammerfell Impact's 7x (Mastery 8x). The lunges, chain window, held-attack follow-through and 18s cooldown are untouched: it stays the mobility art, no longer the damage art.
+
+## v362 -- Fortitude goes 5x, shells get much tougher
+
+- **❤️‍🩹 Fortitude now gives +50 max HP and +5 HP/s regen per point** (was +10 HP and +0.25 HP/s) — spell defence unchanged. Tanky builds and the races that stack Fortitude (wose, kinnatma) feel it most.
+- **🛡️ Armor, shields and shell HP buffed 5x**: every armor and shield's flat HP quintupled (e.g. dawnstone plate 1650→8250 HP), Vigor gives +125 max HP per rank (was +25) and Second Wind +1.0 HP/s per rank (was +0.2). No new multipliers — just bigger raw numbers.
+
+## v361 -- Shell arts: Ambush Ward + Mirror Temper
+
+- **🌙 Ambush Ward (new in every armor/robe/kasaya/habitus tree, 5 ranks)**: the opening blow of a fight lands soft while the shell is worn — ÷2/÷5/÷10/÷23/÷50 by rank (rank 5 divides it by fifty). Only procs from outside combat: any hit you deal or take starts a 10s cooldown, and every further hit pushes it +10s, so it never fires mid-brawl.
+- **🪞 Mirror Temper (new in every shell tree, 3 ranks)**: reflected damage hurts less — −17% per rank while the shell is worn, halved at rank 3. Stalwart mirrors, shield rebounds and wose splinters all count.
+
+## v360 -- Fistwraps Ring: 2x unarmed damage
+
+- **🥊 Bare fists hit twice as hard**: new Fistwraps Ring (6,500, loot alongside the Ring of Strength) doubles unarmed damage while worn — Quansalbar's coliseum builds now wear it in place of Strength. (Worn Strength still applies its 1.5x to everything else.)
+
+## v359 -- Dawnstone blades + endgame foci get their colors
+
+- **🌅 No more gray endgame steel**: dawnstone swords/axes/etc. now render pale-gold blades instead of the gray fallback, and dawnstone/oblivion wands and staves get gold/violet gems and orbs instead of default blue — main hand and off-hand both.
+
+## v358 -- Missing endgame armor sprites drawn
+
+- **🛡️ Oblivion/dawnstone plate, void mantle and dawnshroud robe now render**: these four had no sprite art and fell through to a near-invisible fallback strip, so high-tier heavies looked unarmored. Each gets bespoke pixel art in its tier style, and the fallback now works on the real resist scale so future armors can't go invisible.
+
+## v357 -- Armor weak sides floored to light, light buffed but still mid
+
+- **🛡️ Every armor's weak side raised to its tier's light armor**: heavy SDEF, robe DEF, kasaya both stats, habitus DEF and hybrid both stats now start at the light armor's pre-buff values for their tier (e.g. steel plate SDEF 14→31, ironthread kasaya 12/12→30/31, canon habit DEF 12→30, dawnstone plate SDEF 132→300). Robes keep their plate-parity SDEF, heavies keep the DEF crown.
+- **🥷 Light armor buffed, still between the shells**: leather 15/15→18/20, wayfarer 20/26→24/32, ranger 30/31→38/40, shadowweave 52/56→65/70, dragonscale 105/113→130/140, eclipse 173/173→220/220, dawnweave 300/300→320/320. Each light piece stays under its tier's heavy DEF and habitus SDEF — same split pools, resists and +SPD identity, now actually fair to wear.
+
+## v356 -- Luck crits tamed, Shin stacks go per-stack, Fury goes godlike
+
+- **🍀 Luck crit damage 10x nerf**: critical hits now deal +1% damage per Luck over 5 (was +10%) — same +2% crit chance per point, same 1.8x base. Late-game 8x crit monsters are gone.
+- **😈 Arcane of the Hated runs per-stack 5s timers**: each hostile magic hit adds one stack with its own 5s expiry (was one shared 3s window refreshed per hit). Two hits 2s apart give 2 stacks, then fall back to 1 when the first expires — holding 15 stacks takes a continuous flurry now, not one lucky hit.
+- **🐺 Blood Fury moves up and goes godlike**: six tiers now — ≤85% +20% ATK/speed + 5%/s stamina + 5% leech, ≤65% +50%/15%/15%, ≤40% +100%/30%/30%, ≤20% +175%/50%/50%, ≤8% +250%/80%/80%, ≤3% +400%/100%/100% (was 75/50/25% only). Nearly dead is nearly godlike.
+
+## v355 -- Spirit Mend ticks twice as often
+
+- **🦅 Kinnatma mend twice as fast**: Spirit Mend now checks every 1.5s (was 3s) — same 75% rolls per pool, same 15% pools.
+
+## v354 -- Usaghito Warren Blessing shares every healing spell
+
+- **🐰 The warren shares the meal**: whenever a usaghito casts a healing spell (Heal, Cleanse, Panacea, Angel of Life), the caster and every nearby ally (party, tames, allied players/NPCs) each mend an extra 20% of their own max HP on top of the spell itself. Living only — the blessing never wakes the fallen. Works for heroes, party members and tames alike.
+
+## v353 -- Heal spells mend half as much
+
+- **💚 Heal, Cleanse, Panacea + Angel of Life halved**: Heal restores 12.5% max HP (was 25%), Cleanse 16.5% (was 33%), Panacea 25% (was 50%), Angel of Life 37.5% (was 75%). No other changes — same costs, cooldowns, cures, channels, and revive behavior.
+
+## v352 -- Six racials answer back harder
+
+- **🧑 Humans punish the afflicted**: Collective Immunity still cleanses on the same 10s/50% rhythm — and now your blows deal +20% damage to afflicted foes (any status, slow included).
+- **🐺 Blood Fury drinks**: at ≤75%/50%/25% HP the fury now leeches 5%/15%/40% of physical damage dealt back as HP — on top of any other lifesteal, and the stamina bonus is untouched.
+- **🐸 Bog Hunter doubles down**: +50% damage to slowed targets (was 25%) and +50% move speed after spelling one (was 30%).
+- **🦅 Kinnatma lean on luck**: racial bonus is now +4 Luck/+3 Fortitude (was +4 Str), and Spirit Mend rolls 75% per pool (was 50%) — same 3s rhythm, same 15% pools.
+- **🦐 Shellblitz mends as it hammers**: quansalbar bonus is now +4 Str/+3 End (was +4 For), and every landed unarmed hit rolls 50% to restore 5% of max HP, mana and stamina each.
+- **🌳 Old Bark is a wall now**: a parried blow still hardens DEF/SDEF 1.5x for 3s — plus all damage taken −30% while the guard holds, +10% max HP mended at once; holding still cuts all damage −20% on top of the +20%/3s root drink, and parried + still together halve everything (−50%).
+
+## v351 -- Arcane of the Hated answers only hostile magic
+
+- **😈 Steel no longer kindles**: the shin's Arcane stacks (+0.2x spell damage, −0.1x spell damage taken, to 15) now build only when hostile magic lands — blades, arrows, and fists never feed it. Steel finds them like anyone else, in both directions now.
+
+## v350 -- Bulk is a real build: defense now blunts by percentage too
+
+- **🛡️ Defense counts more than attack**: DEF/SDEF still subtract flat (0.4 per point in the final gate), but now also cut damage by a percentage that scales with the incoming blow — `damage × amount/(amount + DEF×1.5)`. Glass cannons barely notice; stacked walls shave a third or more off what would one-shot them, so maxed ATK/MATK no longer deletes DEF/SDEF builds twenty levels up, and stray arrows stop deleting heroes. Bosses and gods (DEF in the millions) still fall at nearly the old pace, and ultimates still nuke — basics and chip are what bulk answers.
+
+## v349 -- Blood Fury stamina stacks on top of normal regen
+
+- **🐺 Fury feeds the wind, not replaces it**: Blood Fury's stamina (5%/15%/40% of max per second by tier) is now a bonus added on top of the normal stamina regen instead of overwriting it — wounded werewolves recover faster than ever, but their base endurance still matters.
+
+## v348 -- Arcane of the Hated turns spells back on the caster
+
+- **😈 Fifteen stacks, and then your fire heals them**: Arcane of the Hated now stacks to 15 (+0.2x spell damage per hit, max 3x; −0.1x spell damage taken per hit). At 10 stacks hostile spells stop hurting entirely — and past that they mend instead (down to −0.5x at 15: half the spell's force closes their wounds, with a green 💚 flash). Long magic duels with a shin are now suicide, which is exactly why the vale hates and fears them — the lorebooks say so too. Steel, as ever, works fine.
+
+## v347 -- Spitefire becomes Arcane of the Hated
+
+- **📜 A name with weight**: the shin racial is now the **Arcane of the Hated** — the old hedge-witch "hex" wording never fit a people the whole vale watches sideways. Same fangs as v343 (up to 2x spell damage, 0.5x spell damage taken over 10 hits, no physical frailty); every internal name, description, book and card renamed to match.
+
+## v346 -- Blood Fury runs in three tiers
+
+- **🐺 Werewolves fight harder the bloodier they get**: Blood Fury is now tiered — ≤75% HP: +20% move speed and ATK with stamina at 5% of max/s; ≤50%: +50% and 15%/s; ≤25%: +100% and 40%/s. The fury sets its own stamina rate instead of boosting the normal one. The HUD chip shows the tier (Ⅰ/Ⅱ/Ⅲ).
+
+## v345 -- Spirit Mend deepens to 15%
+
+- **🦅 Kinnatma mend more**: Spirit Mend now restores 15% of max HP, stamina and mana per proc (was 10%) — same 3s rhythm, same separate 50% rolls.
+
+## v344 -- Glass Hex becomes Spitefire
+
+- **🔥 A name fit for the demonkin**: the shin racial is now **Spitefire** — struck shin answer with fire, and the books, cards and code agree. Same new fangs as v343 (up to 2x spell damage, 0.5x spell damage taken over 10 hits, no physical frailty); every internal name and description was renamed too, so no stale Glass Hex lingers anywhere.
+
+## v343 -- Glass Hex reforged: no more frailty
+
+- **😈 Shin's Glass Hex rebuilt**: getting struck now stacks spell power instead of spelling your doom — +0.1x spell damage dealt and −0.05x spell damage taken per hit, 3s window, up to 10 stacks (2x spell damage, 0.5x spell damage taken; each hit refreshes). The physical weakness is gone entirely — steel hits shin like anyone else.
+
+## v342 -- Pass the host's torch: multiplayer world handoff
+
+- **📤📥 Hand a world to its next host**: every multiplayer world row now has an export button, and a new 📥 Import world button sits beside ➕ New world. The host exports the whole world to one file — land, builds, villagers, delves, every hero record, remembered travelers, plus the world's seed and name — sends it to a friend, and the friend imports it and presses Host: same town, same ground, same travelers, new host. Everyone still brings their own hero. Imports land while offline and never touch your other worlds (a colliding world code asks: replace it or keep both).
+
+## v341 -- Roomier mob quotas per player
+
+- **👹 More room per player**: each viewer's bubble now holds up to 150 live bodies (was 50), and the risen get 40 of their own inside it (was 24) — still below the shared caps, so skeleton armies stop eating the living pool.
+
+## v340 -- One world, two doors: P2P and relay stay in sync
+
+- **🔗 Same world on both links**: a host can now open a P2P link and a Perchance-server link onto the SAME live world (new button in the host share box) — or switch between them — without forking it. Both transports serve one shared session: same seed, same ground, same visitors; closing one link never kills the other.
+- **🛰️ Host syncs the world with the server at start**: starting a relay room publishes the world's canonical manifest — seed, spawn, party cap, terrain/save versions, session id — and every guest compares it with the live world on join. Seed drift re-bakes local ground, and a terrain-version gap tells you to hard-refresh instead of wandering a ghost copy.
+
+## v339 -- Forced terrain rebuild heals old ground
+
+- **🌍 Old saves rebuild once**: loading a pre-v37 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so mixed-seed patchwork (sliced buildings, hollow cities) rebakes uniformly. Same-seed multiplayer rehosts are untouched.
+
+## v338 -- Fallback-sim kills stick, legacy worlds rebake uniformly
+
+- **⚔️ Client kills now record on the host**: when the host isn't simulating an area (delving, suspended, quiet), the elected guest sim's kills, wounds and loot were living only on the guest — the host's next snapshot resurrected everything (the instant die/revive loop) and recorded nothing. The host now absorbs fallback outcomes wounds-only into its world (HP only drops, dead stay dead, loot stays raided, plus the sim's death clock so revives converge), then publishes the merged truth.
+- **🏘️ Explored cities heal**: worlds from before seed persistence baked every session under a throwaway salt, leaving explored ground a patchwork (sliced buildings, half-grass halls) while fresh ground bakes fine. Hosting a seedless world now mints its kept seed AND wipes the patchwork once, so everything rebakes uniformly; heroes, party and inn guests are untouched. Same-seed rehosts never wipe.
+
+## v337 -- Grave hunger nerfed, undead get their own smaller cap
+
+- **💀 Grave hunger halved**: a struck undead now rises again 5% of the time per hit (was 10%), so slow kills stop becoming skeleton armies.
+- **⚖️ The risen stop eating the living pool**: undead have their own cap below the mob cap — 80 world-wide (+40 per extra player) and 24 per player bubble (vs 200/50 overall). Ambient musters, grave-hunger splits and dungeon spawns all hold while the risen are at their share, so beasts keep room even at night. Crypts additionally hold the risen at half the instance cast.
+
+## v336 -- Per-player mob quotas, tighter despawn, no more NPC farming
+
+- **👹 Mobs around every player**: each viewer's bubble now owns its own quota (50 live bodies within 60 blocks) on top of the shared cap — a skeleton army piling up on one player's screen no longer starves spawns around everyone else. Delves widen their cast with every extra occupant, so parties still meet teeth.
+- **🧹 Far bodies despawn sooner**: overworld mobs and corpses past 60 blocks from every viewer (was 100) go at once instead of lingering and eating the cap. Dungeons keep the old 100 — one big instance, one shared cast.
+- **🪦 Towns stop being farms**: a villager slain by the player side wakes slower every repeat kill inside 30 minutes (45s, 90s, … up to 10 min), repeat kills pay shrinking XP and no kill-count. Mob collateral still wakes in 45s as before.
+
+## v335 -- Multiplayer worlds finally share one seed
+
+- **🌱 Guests bake the host's world**: hosted worlds now keep their seed in the registry (it used to be dropped on save, so every rehost quietly rolled a fresh world). The seed rides the invite handshake to every guest, so fellow travelers — and dungeon parties — walk the same ground instead of drifting through each other's walls. Rehosting a world keeps its ground; only brand-new worlds roll fresh.
+
+## v334 -- Lighter multiplayer: bodies sync once, then render from memory
+
+- **📡 Full look sends once**: your hero's body (face, outfit, race, build, torso) now ships in full on change, when someone joins, and on a 3s repair — every other tick carries only a tiny version number, and fellow travelers render the remembered body from memory. Movement, gear, HP and everything else still ride every tick, and reincarnation ships the new body on the very next tick. Same visuals, far less JSON per second; old clients keep working (they just get the full look a little more often).
+
+## v333 -- Attached limbs + sealed joints at every width
+
+- **🔗 Shoulders stay connected**: a shoulder bridge spans the torso edge to each arm, so slim builds no longer open background cracks at the armpits — arms read attached from slimmest to sturdiest on all eight races, both sexes and every outfit.
+- **🩹 No more midriff cracks**: short torsos now fill the 1px row above the leg tops with skin (spanning the leg tops on slim hips), so the belly meets the legs instead of showing the ground through.
+- **👗 Slim waists stop holing**: the female waist pinch only carves when the torso has room (12px+); slim heroines keep their narrow shape without see-through notches.
+
+## v332 -- Slimmer, longer torsos + body measurements
+
+- **🧍 Torsos slimmed and lengthened**: every hero, villager and party member now paints a narrower, two-rows-longer torso by default — the old blocky midriff is gone on all eight races, both sexes and every outfit (including the maid uniform). Longer torsos overlap the leg tops; nothing else moved — feet, hitboxes and gameplay are untouched.
+- **📏 Exact measurements in the creator**: the hero creator has two new sliders — **Build (slim ↔ sturdy)** and **Torso length (short ↔ long)** — with numeric readouts and a live preview. They ride the save, reincarnation and multiplayer (old saves and old clients simply get the new slim-long default), and villagers roll varied bodies around the same baseline so crowds no longer read as clones.
+
+## v331 -- World seeds: same seed, same world
+
+- **🌱 Every world has a seed**: the hero creator now shows a World seed box (blank = fresh random world, dice = re-roll). Enter the same seed and you bake the same world on any device — same terrain, same spawn hearth, same delves. Seeds ride on the save (slot rows show them) and survive rebuilds; reincarnation keeps the same seed so the world never changes under you.
+- **🌍 Old saves rebuild once**: seed-salting touches every hash, so loading a pre-v36 save regenerates terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive).
+
+## v330 -- Rarer shimmers, dusk-to-dawn, and no leaving her
+
+- **🏰 Mirage castles go rare**: the shimmer now rolls on ~12% of desert chunks (was ~35%) — a real find again, not scenery. The veil also opens wider: castles are enterable **6 PM – 6 AM** (was night-only), shimmer render, E prompt and entry all share the window.
+- **💃 Staying means staying**: accepting her invitation no longer walks you out at dawn — you wake on cool marble, still inside, and every way out (stairs, portal, travel, hearth) is solid shimmer until you ask HER to let you out. Asking ends it: she turns hostile on the spot and stalks you into the overworld. Dying to escape counts as escaping — the hunt begins on the far side of death too.
+- **🌍 Old saves rebuild once**: the rarity change moves castle placement, so loading a pre-v35 save regenerates terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive).
+
+## v329 -- Regen actually takes: no more mixed old/new towns
+
+- **🏘️ Old ground can no longer leak back in**: after a terrain rebuild, pre-regen chunks could survive (capped store listings, bulk cache merges with no version check, and a cache path that re-saved them) and bake right alongside fresh ground — half-buildings, floating doors, pavement patches. Now every read path (cache, store, bulk merge) drops pre-regen chunks and re-bakes them fresh, wipes repeat until listings come back empty, and nothing re-persists stale ground. Already-mixed towns heal themselves as you walk them — no new wipe, your delves and everything else stay exactly as they are.
+- **🧑‍🌾 Townsfolk find their new workplaces**: villagers kept pointing at their old buildings after a regen (crowds piled where shops used to be). Settlements now rebalance their beds and workplaces whenever you visit, even with a full roster — stale claims are re-dealt from the current buildings, so everyone walks to where they actually belong.
+
+## v328 -- Town ground rebuild
+
+- **🏘️ Towns bake true again**: loading a pre-v34 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so older saves port cleanly to the fixed town generation.
+- **🌍 Old saves rebuild once**: no overworld rule changes beyond the town fix — the rebuild just re-bakes the same worldgen cleanly.
+
+## v327 -- Dungeons grow wild paths, not ruled lines
+
+- **🌀 Natural dungeon pathways**: corridors now run as S-curves with pinches, bends and rest nooks instead of straight L-shaped halls, and rooms link as a branching tree (short local links that fork into wings) rather than one long snake across the rock. Where corridors stay masonry they jog every few tiles instead of running ruled lines, and any surviving straight 1-wide stretch gets widened with side bays — the longest straight run anywhere is ~4 tiles. Big box halls grow attached annexes so they read as grown spaces, and wandering dead-end rock-veins thread the solid between rooms — each ending in a pocket cave, a few hiding a bonus chest. Same guarantees as before: everything stays reachable, portals/chests/boss always land on real floor, and bakes are still deterministic per delve.
+- **🌍 New delves only**: saved delves keep their maps (names, opened chests, mimics untouched) — you will see the wilder layouts in delves you have not entered yet. No overworld change, no terrain rebuild.
+
+## v326 -- A palace with furniture, and the Dancer's return
+
+- **🏰 The castle is furnished**: the Mirage Castle now reads as a large palace inside — entry court with tea table, dining halls with feast tables + chairs + pantry counters, bedrooms with beds + rugs + screens, a kitchen (hearth, counters, crates, barrels, kettle), a bath (pool, towels), a library (shelves, tea tables), lounges, and a throne room (throne, feast flanks, offering bowl, lanterns). Feast tables, thrones, tea, hearths, baths and offering bowls all work with E down here. Old castles gain furniture on your next visit — no wipe, no terrain change.
+- **💃 How her return works**: while she is calm she waits in her halls and receives you whenever you walk within ~20 tiles of the throne (press E). Refuse her gift, strike her, or walk out with her gift untendered and she turns hostile — hunting you into the overworld and folding to your side until one of you falls. If she dies or you stay the night, that castle is spent (she never comes back). Your practice hero's saga has been set back to its first meeting — walk up to her in the throne room and press E.
+
+## v325 -- The veil drops at night, every delve its own stone
+
+- **🏰 The castle stands at night**: the shimmer no longer winks out when you walk up to it after dark — stand on the gate itself and it stays solid (plus its E prompt). By day the veil still lifts up close, as a mirage should.
+- **💃 The Dancer always receives you**: fixed the empty throne room — she used to take the floor the moment you entered (100+ tiles from the stairs) and the 45-tile cleanup then deleted her before you ever walked over, with the "boss placed" flag stuck so she never came back. Now she only wakes when someone closes to ~20 tiles, the stuck flag heals itself, and while calm she waits in her halls instead of being cleaned up. Walk down and she is there.
+- **🏰 A sand palace, and no two delves alike**: the Mirage Castle is now a luxurious bright palace — sand floors, warm plaster walls, pale-stone courts, lamp pillars, blazing with torches. And every delve wears its own stone: glacier halls are ice + dark rock, tombs sand + sandstone, libraries plank floors between stone shelf-stacks, hives amber wax comb, mirror halls crystal walls that glint, flesh warrens that bleed, storm spires slab stone under lightning pillars — plus dim shadow crypts, bright libraries, near-black abyss. Old delves rebake in place on your next visit (names, opened chests and mimic reveals kept; the palace is always "Mirage Castle") — no world wipe, no terrain change.
+- **🌍 No rebuild**: overworld generation is untouched — no terrain regen bump, your surface is exactly where you left it.
+
+## v324 -- Starting-town ground heal
+
+- **🏠 Spawns bake true**: very old saves could keep worker-baked default "town" dirt under a non-town starting settlement (mesa halls on town grass, etc.) — the worker mirror can't know your spawn type, and those pre-stamp chunks never self-healed. The starting town now bakes its own ground again. Also fixed: switching saves mid-session could bake one save's spawn ground with the previous save's town type (same wake coords every time) — spawn identity is now noted per slot, so cross-slot bakes can't mix.
+- **🌍 Old saves rebuild once**: loading a pre-v33 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so older saves port cleanly to the new generation.
+
+## v323 -- Mirage castles you can actually see
+
+- **🏰 A real castle on the horizon**: the shimmer is now a 5-tile-wide great castle — curtain wall and crenels, four towers with onion domes, a central keep with a great dome and finial, a dark arched gate, lit windows and war banners — shivering like hot air and glowing through the night dark. The veil now lifts at ~5 tiles (was ~10): the camera only spans ~7 tiles each way, so the old distance kept the castle permanently off-screen — now the whole mass fills the screen on approach before it winks out. Still nothing when you walk up to it (the veil sees to that).
+- **🌍 No rebuild**: purely visual — terrain, saves and generation versions untouched.
+
+## v322 -- Rares stop being rumors
+
+- **👑 Capitals you actually cross**: metros go up (cities 6%, trade cities 4%, ports 3%, capitals 5% of settlements — was 1.5%) and metros no longer downgrade to towns just for standing near a neighbour, so long walks cross huge walled metros with Grand Castles instead of endless towns.
+- **🏰 Mirage castles everywhere**: ~35% of desert chunks shimmer (was ~18%) — cross a dune sea and you'll see golden castles on the horizon.
+- **🐉 Peak dragons show themselves**: highland apex encounters 0.4% → 1.2% per wild spawn (heaven dawn bosses 0.6% → 1.2%), and water delves pay out more — dungeon mouths 4.5% → 7% of chunks plus double leviathan weight in mid/deep delves.
+- **🌍 Old saves rebuild once**: loading a pre-v32 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so older saves port cleanly to the new generation.
+
+## v321 -- Deserts go truly vast
+
+- **🏜️ Multi-screen dune seas**: the desert mask runs ~2x lower frequency with a fatter threshold, so deserts bake as vast regions instead of screen-sized blobs dotted with forest-chunk holes. Same dunes, palms and mirage castles — far bigger countries.
+- **🌍 Old saves rebuild once**: loading a pre-v31 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so older saves port cleanly to the new generation.
+
+## v320 -- Mirage castles + bigger biomes everywhere
+
+- **🏰 The Mirage Dancer**: ~18% of desert-surface chunks shimmer with a golden castle (visible from afar, gone when you walk up to it). Step inside at night (E) and she receives you in her single-floor great-halls delve: full heal + cure, then one gift — mythril blade or plate, or a sealed spell tome up to cataclysm — and a plea to stay forever. Stay the night (dawn outside, gift kept, peaceful) or refuse, strike her, or walk out with her gift: then she hunts you into the overworld, folding through the air to your side until one of you falls. Tier-4 warlord inside her walls; weakened but relentless outside them.
+- **🗺️ Vast biomes on every dimension**: all surface selection noise runs ~3x lower frequency (deserts you can get lost in, mountain ranges that take minutes to cross — worker-baked wilds kept in sync via the same mirror), and hell/heaven wilds re-baked as smooth low-frequency blobs with rarity-preserving thresholds. Same biomes, same danger — far bigger countries.
+- **🌍 Old saves rebuild once**: loading a pre-v30 save regenerates its terrain under your hero (chunks + delves wiped, hero kept — stats, gear, spells, tames, quests, gold, party, inn rooms and known places all survive) so older saves port cleanly to the new generation.
+
+## v319 -- The goddess waits while you read
+
+- **🕊️ Mock-battle courtesy**: open any modal mid-duel (chat, inventory, party, map…) and the goddess holds fire AND feet — no strikes, spells, arts, heals or closing — until you close it. Your party and tames keep fighting beside you. No other boss waits; it's a mock battle after all.
+
+## v318 -- Yield the goddess duel
+
+- **🕊️ Ask her to stop**: E on the pantheon heart mid-duel now offers yielding (with a confirm step, so no accidental taps). She drops the seal at once, restores you fully, and it counts as a loss — the watchers saw it — so heaven quests unlock like any first duel.
+
+## v317 -- Early bosses tuned for maxed steel (T1-T3 playable)
+
+- **🗡️ T1-T3 cut ~50-70x, tuned where they're actually fought**: v316 tuned every tier at the 125 cap with 300-stat heroes, which made shallow delves impossible (0.02-0.12% per maxed-steel crit — 800-6000 swings; bosses out-heal you). Real early heroes run forge-bought steel+5 while gold is still abundant (STR 20-80), so HP is set at realistic fight levels instead: T1 skeleton@13 ~95k (steel crit 4.1%/25 swings, iron+5 2%/50) / T2 troll@34 ~457k (steel 2.6%/39 swings) / T3 medusa@62 ~2.57M (steel 1%/96 swings, party helps). Upper ends stay on-spec (T1@21 5.8%/18, T2@49 3%/34, T3@79 1.3%/78). T4+ untouched (deep/high-level raid ladder stands). Tradeoff, stated plainly: deep-mouth hedge lords (T1-T3 @125) become veteran speedbumps (T1@125 ~792k — one iron crit; T3@125 ~7.9M — ~7 steel crits). They're hedge lords; the delve's deep floors hold the real raid.
+- Files: `src/data/bosses.yaml` tier_bulk HP 1: 300, 2: 320, 3: 940 (+ comment); `src/core/config.js` fallback to match.
+
+## v316 -- Raid ladder: bosses survive maxed hits on pure stats
+
+- **🗡️ No ward, honest raid HP**: every warlord's HP re-set from live max-damage measurements (bare maxed crits: physical 0.9M iron → 11.2M dawnstone; spells 1.4M fireball/quartz → 92.3M void-hole/dawnstone, INT/LUK 300, upgraded, max perks, matching ring). HP is set by the tier's spell max so nothing one-shots: T1 ~34.7M (iron phys 2.6%, spells 4%) / T2 ~127M (spells 3%) / T3 ~589M (spells 0.8%) / T4 ~766M (spells 2.2%) / T5 ~2.06B (spells 0.8%) / T6 ~2.68B (spells 1.2%) / T7 ~3.89B (spells 0.8%) / T8 ~5.06B (spells 1.1%) / T9 ~6.99B (spells 0.8%) / T10 ~10.1B (spells 0.8%) / T11 ~23.1B (spells 0.4% — needs boosted cataclysms + deep arts + tames + party) / T12 ~92.3B (spells 0.1% — multiple maxed parties with armies). T4/T6/T8 bumped to 1.3x prev for monotonic ladder. Early delves will feel raid-hard for on-level heroes (maxed-based tuning) — tune trims down if you want faster early kills.
+
+## v315 -- No ward: gods survive on honest stats
+
+- **🗡️ Ward removed, stats only**: the 10%-per-hit warlord ward in `dealDamage` is gone — every landed blow deals full damage again. Peter the Dejected + the Goddess of Dawn instead carry honest god bodies (template HP 11100 → 60000, ~8M → ~43M spawned HP, trims locked at 1.00). A maxed dawnstone crit (~3.7M) now takes ~12 swings, not one — still nowhere near 100B, still killable, no mechanics.
+- Hell ramp from v314 unchanged (T8 ~1M / T9 ~2M / T10 ~3.5M / T11 ~5.4M, ATK x1.5 top-half).
+
+## v314 -- Endgame bosses stop falling over: warlord ward + hell ramp
+
+- **🛡️ Warlord ward (anti-one-shot)**: a maxed dawnstone crit can spike millions in one swing while Peter sat at ~1M HP — no wonder gods fell to a single sword swing. No single landed blow can now take more than 10% of a warlord's max HP (status ticks burn underneath, so damage-over-time builds keep working). Your build still hits the ward every swing — the fight just lasts a real fight.
+- **🔥 Hell climbs again**: the top of the ladder sat flat (~0.5–1M across six tiers). Tier 8 now averages ~1M HP, tier 9 ~2M, tier 10 ~3.5M, tier 11 ~5.4M, and Peter + the goddess carry honest god bodies at ~8M HP with tripled offense (~2.2k ATK / ~3.3k MATK). Still nowhere near 100B — but no more one-shot gods.
+
+## v313 -- Fenrir Alpha reimagined: the stormfire wolf
+
+- **🐺 Stormfire repaint**: the Alpha was a plain grey wolf — now it's the stormfire wolf of the reference: near-black night fur with blue rim light, an ember mane flickering along its hackles (flaring gold on the attack), one glowing cyan eye with an amber glint, an ember-lit snarling maw, and storm mist curling off its back. Same skeleton and animation frames, so hitboxes and portraits line up exactly.
+
+## v312 -- Full lore sort: every warlord re-seated weakest-to-strongest
+
+- **📜 Thirteen warlords change seats**: mortals sink, demons rise. Bandit drops to tier 1, Drowned Captain to tier 2; the dread tier 4 is now scorpion, rusalka, cultist, draugr, minotaur and dullahan (the death-omen tops the brute — neither can be killed by heroes, but only one of them is death itself); the demon court ascends to tier 5 (fenrir, oni, tengu, naga, rakshasa, nine-tail fox); Baba Yaga joins the tier-6 world powers beside wyvern, hydra, jotunn, void and leviathan. Every mover refit to its new tier's body (trims 1.00) and verified live within a few percent of tier means; six warlords per tier and two floors per tier unchanged, and `bosses.yaml` is re-sorted in tier order with weakest-to-strongest seating inside each tier.
+
+## v311 -- Warlords re-seated by lore: ant down, minotaur up
+
+- **🐜 Lore-ordered surface court**: the Siege Ant Queen was ruling tier-6 kaiju ground above the Minotaur Warlord — a colony insect outranking the labyrinth brute. The seating is fixed: the ant drops to tier 3 alongside the Tarantula Broodmother (beneath the Scorpion Emperor in tier 4, as broods should rank), Fenrir Alpha rises to tier 5 with the dread lords, and the Minotaur Warlord takes the tier-6 kaiju seat beside wyvern, jotunn, hydra, void and leviathan. All three refit to their new tier's body (ant ~39k/121/170/178 at T3, wolf ~85k/241/387/2472 at T5, minotaur ~122k/288/417/3018 at T6) with trims at 1.00; kits, themes, tricks and cries untouched, six warlords per tier unchanged.
+
+## v310 -- Six warlords per surface tier, two floors each
+
+- **⚖️ Surface tiers go six-wide**: every surface tier (1-6) now fields exactly six warlords. Bandit Warlord rises to tier 2; Hierophant, Minotaur Warlord, Draugr King and Rusalka Queen descend to tier 5; Siege Ant Queen delves to tier 6 — each refit to its new tier's body (~22k/70/40 at T2, ~85k/240/400/2480 at T5, ~120k/285/405/3000 at T6, MP matched to tier peer pools, trims reset to 1.00).
+- **🗺️ Two floors per tier**: the floor lock is now 1-2 tier 1, 3-4 tier 2, 5-6 tier 3, 7-8 tier 4, 9-10 tier 5, 11+ tier 6 — every tier rules the same span on every delve (12-15 floors, so the deep always ends in tier-6 ground). Leviathan's drowned deep starts at floor 11+.
+
+## v309 -- The empty tiers wake: tier-9 deep court + tier-11 threshold guard
+
+- **🕳️ Tier 9 deep-hell court**: Slag Colossus, Eventide Horror and Blood Evangel rise to tier 9 (inferno / abyss / flesh+abyss) on refit bodies (~720k HP, ~600 ATK, ~755 MATK, ~4220 DEF at the 125 cap). God-delve level 2 and eff-9+ hell floors muster them now.
+- **🌑 Tier 11 threshold guard**: Gloom Sovereign and Dread Masticator stand watch before the fallen god (~910k HP, ~680 ATK, ~925 MATK, ~4720 DEF). God-delve level 4 and eff-11+ hell floors. Tier-11 HP bulk restored to the lean x5.44 (the 1.92 was a placeholder that forced 4x-Peter bodies for par performance); the five moved warlords keep kits/themes/tricks and their HP trims reset to 1.00 for the new pools.
+
+## v308 -- Dark Castle buildings stand again (old saves rebuild)
+
+- **🏰 Castle walls bake again**: the castle ground pre-pass paved the whole disc before buildings did, so every Dark Castle building came out as flat courts — no walls, no doors, ghost halls you stroll straight through that can never collapse. Courts now bake *under* the buildings instead of over them: walls, doors and windows bake as stone again, smash and collapse like anywhere else.
+- **🌍 Old saves rebuild once on load**: terrain-only refresh (chunks + delves re-bake, hero/party/progress untouched) so existing worlds pick up the standing castle.
+
+## v307 -- Fifteen new trees + hell-castle glitches fixed (old saves rebuild)
+
+- **🌳 Five new trees per dimension**: surface grows willow, birch, redwood, palm (deserts/coasts) and frostpine (snow country); hell grows cinderbark (ember-veined), bloodthorn, bonecage, gloomcap and verdfan across the ash, blood, bone, gloom, fungal and verdant wilds; heaven grows dawnoak, choirbloom, harpcypress, cloudblossom and mistwillow across the groves, meadows, blooms, mists and pastures. All fifteen chop like any tree (stamina, wood, shared-world felling), carry four art variants, minimap colors and map colors.
+- **🏰 No more surface grass in the Dark Castle**: lawn cutouts inside hell plots cut to ash (cloud in heaven), the castle/pantheon-adjacent "town" courts bake as ash/cloud courts instead of falling through to surface grass/flowers/trees, and demon-hold + pantheon estate gardens get their own lawn palettes (cinder, gore, obsidian, flesh, marrow, gloom, abyssal, fallen, dawn) instead of default green.
+- **🌍 Old saves rebuild once on load**: terrain-only refresh (chunks + delves re-bake, hero/party/progress untouched) so every existing world picks up the new forests and the castle fix.
+
+## v306 -- Tier-10/12 warlords hit like the end of the world
+
+- **👹 Peter + goddess finally top the ladder**: the tier-12 templates were still wearing mid-tier bodies (41k HP, 4 DEF) under a 1.35x bulk — Peter spawned with the HP of a tier-4 fox. Both now carry honest god bodies (960M HP, 5–6M MP, 430 ATK, 9000 DEF) with tier-12 bulk raised to x5: ~692B HP / ~79k ATK / 3.7M DEF at 125, clearly above the tier-8 court (~195B max). Fallback templates (offline boot, practice lab, pantheon planter) match.
+- **🦴 Marrow Sovereign takes its tier-10 throne**: the ossuary king was the only warlord still on a 6680-HP small template (tier-4-grade at spawn). Added to `bosses.yaml` with its exact old identity (kit, themes, bulwark, tricks, say) on a 210M-HP body: ~373B HP / ~70k ATK / 2.9M DEF — above tier 8, below the gods.
+
+## v305 -- Light armor becomes the middle ground
+
+- **⚖️ Light rescaled to the in-between**: wayfarer (20 DEF/26 SDEF, +45 HP), ranger (30/31, +90 HP), shadowweave (52/56, +165 HP) and dragonscale (105/113, +360 HP, +0.2 SPD) now sit clearly under same-tier plate DEF and same-tier habitus SDEF, with about half the plate's HP — instead of matching plate point for point while dodging like cloth. Stamina pools, both resists and +SPD stay as light's identity; leather, eclipse and dawnweave already sat mid and are untouched.
+
+## v304 -- Light armor gets every tier
+
+- **🧭 New: Ranger Garb (steel band)**: the light track had no steel-tier answer — mobs and shop tiers jumped from wayfarer straight to shadowweave. Rangers fill the gap (+44 DEF/SDEF, +0.15 SPD): world loot tier 2, NPC + vendor shop tiers, mob/NPC armor tracks, smithy forge and shelves.
+- **🐲 Dragonscale Vest takes its dragon tier**: high-band light mobs and NPCs now wear dragonscale at the top of their track instead of doubling shadowweave, and the vest joins dragon-band boss loot (it was already forgeable and floor-11-gated — now the drop tables agree).
+- **🌄 New: Dawnweave Garb (heaven prize)**: every other shell had a dawnstone piece except light. Heaven overworld bosses can now drop it (or forge it from shards), with the same 30% unholy ward as its plate/shroud/kasaya/habit kin.
+- **🎨 Portraits for the whole track**: ranger, dawnweave and eclipse garb all get proper game sprites and in-world overlays (eclipse was rendering as a plain belt until now).
+
+## v303 -- Every slave a folk, every friend labeled
+
+- **⛓️ Slave pens deal in all folk**: each restock rolls three *distinct* races, so a batch never comes up all-human again and every race cycles through the pens over time. Old all-human listings get dealt distinct races too, the bought slave keeps the race the shop showed, and bred children take after a parent.
+- **🏷️ Races shown everywhere**: party tabs, friend rows, member panes, inn rosters, chat headers, slave shop rows and breeding lists all print the race chip (🐺 Werewolf, 🐰 Usaghito, …) next to the role — humans included, so there is never any guessing.
+- **📖 Stats, settled**: yes — party members, NPCs and slaves *do* have Strength/Luck/Charm/etc. (5s plus their racial bonus), which is exactly what the usaghito Lucky Chorus and Charm voice read. Level-ups grow only the raw role body (HP/ATK/DEF/…), never the attributes — the race bonus is forever, not per-level. The codex race page now says this outright.
+
+## v302 -- Racial bonuses for everyone + demon/angel heritage
+
+- **🧬 Your race now travels with your party**: appearance-race bonuses (werewolf claws, grenouille guile, kinnatma vigor, quansalbar shell, usaghito luck, human grit) bake into party members, NPCs and slaves — same points, same formulas, never stacked, old saves backfill once. Their triggers fight too: grenouille packmates bite slowed foes harder, human companions cleanse the group, kinnatma mend on their own clocks, werewolf and quansalbar bodies work for anyone wearing them.
+- **😈 Civilized demons earn their own heritage**: every hell role carries a signature — succubus allure (slippery), infernal furnace blood (burn-immune, hotter fire), hellbeast hide (blunts steel), doomward (digs in when dying), priestly rites (+healing), merchant contacts (better prices for your whole party), guard vigil (shields nearby allies).
+- **🌅 Angels answer in kind**: dawnbreak (holier light), choir eternal (+healing, and their Heal cleanses), seraph aegis (stronger guard-ward), forbidden marginalia (+spell damage), vigilant feathers, tithe-takers (better prices), last-light benediction (mighty heals for the dying) — and even ordinary heavendwellers knit themselves whole with meadow calm.
+
+## v301 -- Party medics revive the fallen
+
+- **🕊️ Revive triage**: a party member who knows Revive now stands a fallen companion back up on their own (same level gate as a cast Revive, allies only — never a nearby enemy corpse). Before, triage skipped the dead entirely and the combat cast only fired in melee range, so a medic would watch a fallen friend lie there through the whole post-fight calm. Living-first rules are unchanged: self-care, then the fallen, then the hurt.
+- **Why your party sometimes can't heal**: only members who *know* Heal/Cleanse/Panacea mend others (below 60% HP, within 6 tiles, with MP and off cooldown). Martial kits — guard, warrior, knight, samurai, marshal, rogue, ninja, thief and the angel/demon guards — carry no heal-family spell and never learn one on level-up, so an all-martial party has no medic by design. The hero's own Heal is self-only; Cleanse/Panacea/Angel wash allies in range.
+
+## v300 -- NPCs show their gear, on every screen
+
+- **🗡️ Worn gear renders on NPCs**: townsfolk, guards and companions now draw what they actually wear — the same hero weapon/armor/shield painters run over the role outfit, so a gifted iron sword replaces empty hands instead of staying invisible in the pack. Portraits match the overworld exactly (same canonical sprite), and role props stay underneath as a fallback for empty hands.
+- **🌍 Visible in multiplayer too**: worn weapon/armor/shield ids ride the host snapshots (snap/snapP/ents), the companion party channel and the host relay's validation whitelist, with `-` clearing a stale blade on unequip — fellow travelers see your companions' gifted steel, and shared villagers mirror the host's look (visual only, the host still owns the numbers).
+- **🔍 Scope notes**: demon/hell-resident and angel-resident looks are monster bodies, not humanoid outfits, so they keep their faces and show no gear; a guest's gift to a *shared* (host-owned) villager stays local-only stat-wise like before — the host's snapshot remains the truth every screen converges on.
+
+## v299 -- Power-law NPCs, floor courts, quadratic Threshold
+
+- **📈 NPCs ride power laws**: normal folk scale as level^1.3, civilized demons and angels as level^1.5. A lv100 guard now lands on the tier-2 warlord average (701 ATK / 900 MATK / 366 DEF) and a lv100 dawn-angel on tier-4 (1667 / 2408 / 3357) — casters even exceed it — while HP stays mortal by design (100x/400x at 100, so low-level townsfolk, kill contracts and revealed doppelgangers still die). Level 1 bodies are unchanged, so early towns feel exactly like before; high-level friends finally fight as equals beside you.
+- **👑 Floor courts**: the 15% extra-boss roll now wakes up to 3 extras — any warlord of a lower tier than the floor's lord, plus the Threshold Devourer (tier-less teeth, may show on any floor). Same-floor bosses never target or splash each other (shared team stamp + backstop), and extras never suppress the lord or start its respawn cooldown.
+- **🌀 Quadratic Threshold**: past lv70 the Devourer's HP/MP bulk quadratically (116M-grade sponge at the 125 cap with 3k claws) — deep portal traps are genuinely scary, early lying gates gate like before. **Tier 6-8 warlords compound 1.7x harder**, so the deep horrors (570M-1.1B at the cap, hell court far beyond) still stand a league above it.
+
+## v298 -- Thrown arms for mobs and warlords
+
+- **💣 Bombers**: goblins, kobolds, bandits, outlaws, orc grunts, doppelgangers (and the Goblin King, Kobold King, Bandit Warlord, Oni Daimyō, Orc Warchief) lob powder bombs at range — melee-scale blasts that harry without breaching walls.
+- **✴️ Hurlers**: murderers, crow tengu, kitsune tricksters, stymphalian birds, doppelgangers (and the Tengu Stormlord, Nine-Tailed Kitsune, Joker) hurl shurikens in a level-fit tier.
+- **💨 Smokers**: murderers, crow tengu, kitsune tricksters, doppelgangers (and the Bandit Warlord, Tengu Stormlord, Kitsune, Voidstalker) blind foes with smoke bombs.
+- **🏹 More archers**: renegade valkyries loose javelin-volleys, the Skeleton Warlord and Oni Daimyō draw bows. All thrown kits run the endless-bandolier economy (MP + probability, no stock) and bend the mob's per-move damage memory like any other move.
+
+## v297 -- Flow: gather power faster
+
+- **⏳ New spell-tree capstone Flow**: every channeling spell (higher-tier projectiles, supports and cataclysms) gains a Flow node beside Surge (needs Mastery, 3 ranks, −15% channel time per rank). A fully-flowed Whiteout releases in ~1.1s instead of 2s. Instant spells (Fireball, Eject, buffs, techniques) never offer it — no dead ranks.
+- **🔗 Flow inherits down the chain**: like Potency and Surge, a child spell reads its parents' Flow ranks, so work on Frostbite shortens Glacier too.
+
+## v296 -- Luck sharpens spells, Agility quickens them
+
+- **🍀 +1% spell damage per Luck point**: the spell-damage bonus moved off Intellect (which already gave +10 MATK, +10 max MP and +0.25 MP regen per point) onto Luck, so casters choose between raw mana/intellect and lucky spellcraft.
+- **🤸 Agility shortens spell cooldowns 0.5% per point**: the same curve as weapon & flurry speed now runs through every spell/art cooldown, so physical builds keep their swing speed and magical builds get faster recasts from the same stat.
+
+## v295 -- Habitus guard the mind like plate guards the body
+
+- **🕯️ Habitus SDEF matches heavy DEF per tier**: habitus tunics now ward spells exactly as hard as the same-tier heavy plate wards blades (novice 27 = iron, canon 48 = steel, vesper 83 = mythril, seraph 173 = dragonbone, void 300 = oblivion, dawnchoir 353 = dawnstone). Casters no longer have to choose between their MP/regen weave and surviving enemy hexes — the bench-upgraded habitus you already own picks the new SDEF up with nothing to migrate.
+- **🦺 Light leathers split evenly**: wayfarer garb (30/30) and shadowweave garb (60/60) now guard DEF and SDEF equally, like starter leather (15/15) and eclipse garb (173/173) already did.
 
 ## v294 -- ATK/MATK and DEF/SDEF are independent stats
 
@@ -391,11 +1180,11 @@
 ## v208 -- Peter fights at your scale
 - 😈 **Smaller final boss, same menace**: Peter now renders at hero scale (1x) instead of the 2.3x boss scale — a smaller target on screen with his new void-tyrant look reading razor-sharp. Other warlords still loom large.
 
-## v207 -- Peter the Fallen, void tyrant + true portraits
+## v207 -- Peter the Dejected, void tyrant + true portraits
 - 😈 **Peter looks the part now**: the Fallen is rebuilt as a void tyrant — black demon mask with a blazing violet eye, long swept bone horns, a floating broken halo, torn violet-rimmed wings, a chest maw with a hot heart, and a glowing voidglass shard-blade.
 - 🖼️ **Portraits finally match**: dialogue, bestiary and HUD portraits now render each kind's bespoke painter (they silently used the generic fallback before) — Peter's new face shows everywhere, along with every other boss's true look.
 
-## v206 -- Taming vs Peter the Fallen
+## v206 -- Taming vs Peter the Dejected
 - 💛 **Your beasts fight Peter**: tames target and damage Peter exactly like any other foe — the one-team rule covers only Peter and the beasts he musters.
 - 💛 **Tame his summons**: Peter's non-boss summons submit under the normal beast rules (right training, level and 5% apex roll — bosses never kneel), and a tamed ex-summon leaves his team and turns on him. Wild beasts of the same kinds are never on his side.
 
@@ -441,9 +1230,9 @@
 ## v196 -- Hell towers teleport like hearths
 - 🗼 **Charted towers stay on the map**: a touched tower keeps its pin even after its chunk streams out of RAM (same static coords as the bake), so clicking a glowing tower dot teleports you onto its heart exactly like a visited hearth — search "✨ go" works too. Uncharted towers show but only center the map until E charts them.
 
-## v195 -- Supreme Overlord's Castle: elite garrison, god-delve, Peter the Fallen
+## v195 -- Supreme Overlord's Castle: elite garrison, god-delve, Peter the Dejected
 - 👑 **One castle, hell's heart**: a single Supreme Overlord's Castle stands at the hell-dimension center (lava moat + double ring, bone/blood/crystal courts) with an elite garrison — high-level hell fiends plus hell warlords, mustered only near the heart. Its portal-room heart opens the one **Supreme Overlord's Dungeon** (always 60x60, inferno/abyss/flesh rotating per floor, fixed depth 8, never a lying gate).
-- 😈 **Peter the Fallen waits at the end**: level 5 (eff 12) wakes Peter the Fallen, Supreme Overlord of Hell — highest stats in the game, EVERY spell + technique in one pool, periodic summon waves (each add a 5% boss roll) and every mob/boss quirk (blink, leech, thorns, warcry, charm, fire aura, frenzy, split, burrow dive, voidstalker stalk). Earlier floors muster other hell warlords; the delve ends at level 5.
+- 😈 **Peter the Dejected waits at the end**: level 5 (eff 12) wakes Peter the Dejected, Supreme Overlord of Hell — highest stats in the game, EVERY spell + technique in one pool, periodic summon waves (each add a 5% boss roll) and every mob/boss quirk (blink, leech, thorns, warcry, charm, fire aura, frenzy, split, burrow dive, voidstalker stalk). Earlier floors muster other hell warlords; the delve ends at level 5.
 - 💬 **No input, no trade**: approaching Peter opens the NPC dialogue modal with input bar and trade hidden — he asks why you are there, and any answer begins the fight (striking him first does the same). Slaying him brings the **Goddess of Dawn**, who congratulates you and carries you home to your initial overworld spawn.
 
 
@@ -470,12 +1259,12 @@
 - 🗺️ Old saves redraw the world (v17) so tower-heart portals and new delves bake in; hero progression kept.
 
 
-## v191 -- Hell continent: fragments, sphere, towers, demon holds, Peter the Fallen
+## v191 -- Hell continent: fragments, sphere, towers, demon holds, Peter the Dejected
 - 🩸 **12 Hell Fragments**: every surface delve lord pays one DISTINCT shard (repeats of the same delve pay once). Track them in 🎒 Inventory + Hell.
 - 🔮 **Hell Sphere**: join 12/12 in 🎒 Inventory — the sealed far towers (1000 out: E/W/S/N) wake at your touch. E on a surface tower → hell (first entry lands 2200–2800 from the dark castle); E on a hell tower (2500 ring) → back.
 - 🔥 **Far continent**: ash/blood/obsidian/bone/flesh wilds with hell beasts (frenzy), succubi (charm drain + night sleep ambush), doom lords (hound call), infernals (fire aura, lava walk), hell hounds — levels 60–110.
 - 😈 **Demon holds**: villages/towns/cities with civilized demons (trade/chat/recruit) in alien obsidian/bone/flesh builds; hell delves run inferno/abyss/flesh only with warlord bosses.
-- 👑 **Center castle (16000,0)**: lava moat + double ring, portal room → **Peter the Fallen** (meteor + beam + tide + court adds). Old saves redraw the world (towers, holds, castle bake in; hero progression kept).
+- 👑 **Center castle (16000,0)**: lava moat + double ring, portal room → **Peter the Dejected** (meteor + beam + tide + court adds). Old saves redraw the world (towers, holds, castle bake in; hero progression kept).
 
 
 ## v190 -- Reliable effect tooltips, teeth rot away, party tabs split

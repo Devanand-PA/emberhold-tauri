@@ -12,7 +12,7 @@ function shade(hex,amt){
   r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
   return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
 }
-function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
 function auraShadow(g,hb,c1,c2){
   g.fillStyle=c1; g.beginPath(); g.ellipse(16,22+hb,13,14,0,0,7); g.fill();
   g.fillStyle=c2; g.beginPath(); g.ellipse(16,24+hb,8,10,0,0,7); g.fill();
@@ -25,95 +25,6 @@ function Hb_of(P){ try{ return window.Anim.hbob(P); }catch(e){ return 0; } }
 function Sg(P,i,a){ try{ return window.Anim.seg(P,i,a||1); }catch(e){ return 0; } }
 const D = {};
 
-/* ============ 1. HARPY MATRIARCH v6 — storm-crone queen (goddess bar) ============ */
-D.harpy_matriarch = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const feather=tint&&tint!=="#ffffff"?tint:"#9a6ac9";
-  const dk=shade(feather,-45), deep=shade(feather,-75), lite=shade(feather,30), pale=shade(feather,58);
-  const skin="#f2c9a0", skinD="#c98a5a", skinL="#fff2e0";
-  const gold="#ffd93d", goldL="#fff2b0", goldD="#8a6410";
-  const hair="#3a2a1a";
-  auraShadow(g,hb,"rgba(170,120,230,0.22)","rgba(201,167,255,0.12)");
-  spark(g,[3,18,lite],[28,14,"#fff"],[25,33,lite]);
-  // GREAT WINGS: layered sails with pale rims + feather separations
-  const W=P.atk?-4:(P.moving?[0,-3,0,2][P.f&3]:0);
-  const WA=(window.Anim&&window.Anim.flap?window.Anim.flap(P):0);
-  for(const s of [-1,1]){
-    g.save(); g.translate(s<0?12:20,22+W); g.rotate(s<0?WA:-WA); g.translate(s<0?-12:-20,-22-W);
-    g.fillStyle=s<0?"#7a3aaa":"#7a3aaa";
-    g.beginPath(); if(s<0){ g.moveTo(12,23+W); g.lineTo(0,3+W); g.lineTo(2,13+W); g.lineTo(5,10+W); g.lineTo(9,20+W); } else { g.moveTo(20,23+W); g.lineTo(32,3+W); g.lineTo(30,13+W); g.lineTo(27,10+W); g.lineTo(23,20+W); } g.fill();
-    g.fillStyle="#b48ae0";
-    g.beginPath(); if(s<0){ g.moveTo(11,22+W); g.lineTo(2,6+W); g.lineTo(4,13+W); g.lineTo(7,12+W); g.lineTo(9,20+W); } else { g.moveTo(21,22+W); g.lineTo(30,6+W); g.lineTo(28,13+W); g.lineTo(25,12+W); g.lineTo(23,20+W); } g.fill();
-    g.restore();
-  }
-  px(g,0,3+W,3,10,"#e0ccff"); px(g,29,3+W,3,10,"#e0ccff");
-  px(g,1,5+W,2,7,"#fff"); px(g,29,5+W,2,7,"#fff");
-  px(g,2,11+W,3,6,"#c9a7ff"); px(g,27,11+W,3,6,"#c9a7ff");
-  px(g,3,16+W,3,4,lite); px(g,26,16+W,3,4,lite);
-  px(g,0,7+W,2,4,"#fff"); px(g,30,7+W,2,4,"#fff");
-  px(g,4,11+W,1,8,dk); px(g,27,11+W,1,8,dk);
-  px(g,1,4+W,3,2,"#fff"); px(g,28,4+W,3,2,"#fff");
-  // talon legs: scaled shins + splayed talons
-  px(g,11+A.lx,28+A.ld,3,6,skin); px(g,18+A.rx,28+A.rd,3,6,skin);
-  px(g,11+A.lx,28+A.ld,1,6,skinD); px(g,20+A.rx,28+A.rd,1,6,skinD);
-  px(g,11+A.lx,30+A.ld,1,4,"#e8b890"); px(g,19+A.rx,30+A.rd,1,4,"#e8b890");
-  px(g,10+A.lx,34+A.ld,5,2,"#3a2a1a"); px(g,17+A.rx,34+A.rd,5,2,"#3a2a1a");
-  px(g,9+A.lx,34+A.ld,2,2,"#1a1410"); px(g,13+A.lx,34+A.ld,2,2,"#1a1410"); px(g,18+A.rx,34+A.rd,2,2,"#1a1410"); px(g,21+A.rx,34+A.rd,2,2,"#1a1410");
-  px(g,10+A.lx,34+A.ld,1,1,"#8a6a4a"); px(g,18+A.rx,34+A.rd,1,1,"#8a6a4a");
-  // feather skirt: layered + gold sash + jewel
-  px(g,10,23,12,6,feather); px(g,10,23,12,1,lite); px(g,10,27,12,2,dk);
-  px(g,10,23,1,6,deep); px(g,21,23,1,6,deep);
-  for(let i=0;i<4;i++){ px(g,10+i*3,26,2,3,dk); px(g,10+i*3,26,1,1,lite); px(g,11+i*3,27,1,1,pale); }
-  px(g,12,25,8,2,gold); px(g,12,25,8,1,goldL); px(g,12,26,8,1,goldD);
-  px(g,15,25,2,2,"#c93b3b"); px(g,16,25,1,1,"#fff");
-  // torso: skin + feather bodice with weave + trim
-  px(g,11,15,10,9,skin); px(g,11,15,1,9,skinD); px(g,20,15,1,9,skinD);
-  px(g,11,15,10,1,skinL); px(g,11,22,10,2,skinD);
-  px(g,11,18,10,4,feather); px(g,11,18,10,1,lite); px(g,11,21,10,1,dk);
-  px(g,12,19,8,2,"#b48ae0"); px(g,12,19,1,1,pale); px(g,19,19,1,1,pale);
-  px(g,13,16,2,2,skinD); px(g,17,16,2,2,skinD);
-  // arms: feathered + skin hands + talon nails
-  px(g,6+A.lax,17+A.la,4,8,feather); px(g,6+A.lax,17+A.la,1,8,lite); px(g,9+A.lax,17+A.la,1,8,dk);
-  px(g,6+A.lax,24+A.la,4,2,skin); px(g,6+A.lax,25+A.la,1,1,"#fff");
-  px(g,7+A.lax,26+A.la,2,2,"#e8e0d0"); px(g,7+A.lax,26+A.la,1,1,"#fff");
-  px(g,22+A.rax,17+A.ra,4,8,feather); px(g,24+A.rax,17+A.ra,1,8,lite); px(g,22+A.rax,17+A.ra,1,8,deep);
-  px(g,22+A.rax,24+A.ra,4,2,skin); px(g,25+A.rax,24+A.ra,1,1,"#fff");
-  // birdcage staff (rises on atk): wood + gold cage + light
-  const st=P.atk?-4:0;
-  px(g,25+A.rax,12+A.ra+st,2,14,"#5a3a22"); px(g,25+A.rax,12+A.ra+st,1,14,"#a97648");
-  px(g,25+A.rax,16+A.ra+st,2,1,goldD); px(g,25+A.rax,20+A.ra+st,2,1,goldD);
-  px(g,23+A.rax,8+A.ra+st,6,7,"#8a5a33"); px(g,23+A.rax,8+A.ra+st,6,1,"#c9a06a");
-  px(g,24+A.rax,9+A.ra+st,4,5,gold); px(g,24+A.rax,9+A.ra+st,4,1,goldL);
-  px(g,25+A.rax,10+A.ra+st,2,3,"#fff2b0"); px(g,25+A.rax,10+A.ra+st,1,1,"#fff");
-  px(g,23+A.rax,8+A.ra+st,1,7,goldL); px(g,28+A.rax,8+A.ra+st,1,7,goldD);
-  // head: aged beauty, gold eyes + red liner, beak-nose, song mouth
-  px(g,11+A.hx,7+hb,10,9,skin); px(g,11+A.hx,7+hb,10,1,skinL); px(g,11+A.hx,14+hb,10,2,skinD);
-  px(g,11+A.hx,7+hb,1,9,skinD); px(g,20+A.hx,7+hb,1,9,skinD);
-  px(g,11+A.hx,9+hb,10,1,"#f7d9b0");
-  px(g,12+A.hx,10+hb,3,1,"#3a2018"); px(g,17+A.hx,10+hb,3,1,"#3a2018");
-  px(g,12+A.hx,11+hb,3,2,"#f6d34e"); px(g,17+A.hx,11+hb,3,2,"#f6d34e");
-  px(g,12+A.hx,11+hb,3,1,"#d8a018"); px(g,17+A.hx,11+hb,3,1,"#d8a018");
-  px(g,13+A.hx,11+hb,1,2,"#5a3208"); px(g,18+A.hx,11+hb,1,2,"#5a3208");
-  px(g,12+A.hx,12+hb,1,1,"#fff"); px(g,17+A.hx,12+hb,1,1,"#fff");
-  px(g,12+A.hx,13+hb,3,1,"#c93b3b"); px(g,17+A.hx,13+hb,3,1,"#c93b3b");
-  px(g,11+A.hx,9+hb,1,3,"#5a3a2a"); px(g,20+A.hx,9+hb,1,3,"#5a3a2a");
-  px(g,12+A.hx,13+hb,2,1,"#f0a090"); px(g,18+A.hx,13+hb,2,1,"#f0a090");
-  px(g,14+A.hx,13+hb,3,2,"#d9a06b"); px(g,15+A.hx,14+hb,1,1,"#8a5a33");
-  px(g,14+A.hx,15+hb+(P.atk?1:0),4,2,"#8a1a2a"); px(g,15+A.hx,15+hb+(P.atk?1:0),2,1,"#ff6a7a");
-  px(g,14+A.hx,15+hb,1,1,"#fff"); px(g,17+A.hx,15+hb,1,1,"#fff");
-  // hair curtains + gray streaks
-  px(g,8+A.hx,5+hb,3,12,hair); px(g,21+A.hx,5+hb,3,12,hair);
-  px(g,8+A.hx,5+hb,1,12,"#5a3a22"); px(g,23+A.hx,5+hb,1,12,"#5a3a22");
-  px(g,9+A.hx,7+hb,1,6,"#8a8078"); px(g,22+A.hx,7+hb,1,6,"#8a8078");
-  px(g,9+A.hx,4+hb,14,4,hair); px(g,10+A.hx,4+hb,12,1,"#5a3a22");
-  // NEST CROWN: twigs + 3 eggs + feather + gold
-  px(g,9+A.hx,1+hb,14,4,"#5a3a22"); px(g,9+A.hx,1+hb,14,1,"#8a5a33"); px(g,9+A.hx,4+hb,14,1,"#3a2412");
-  px(g,10+A.hx,0+hb,3,3,"#e8e0d0"); px(g,10+A.hx,0+hb,1,1,"#fff"); px(g,11+A.hx,1+hb,1,1,"#9a968a");
-  px(g,14+A.hx,0+hb,3,3,"#7fd4ff"); px(g,14+A.hx,0+hb,1,1,"#fff"); px(g,15+A.hx,1+hb,1,1,"#2a7a9a");
-  px(g,18+A.hx,0+hb,3,3,"#e8c9a0"); px(g,18+A.hx,0+hb,1,1,"#fff");
-  px(g,22+A.hx,2+hb,3,3,lite); px(g,22+A.hx,2+hb,1,1,"#fff");
-  px(g,9+A.hx,2+hb,1,2,gold); px(g,22+A.hx,0+hb,1,1,goldL);
-};
 
 /* ============ 2. KAPPA KING v6 — SLIM river lord (too-fat fixed) ============ */
 D.kappa_king = (g,tint,ph)=>{
@@ -726,50 +637,7 @@ function paintBat(g,tint,ph){
   px(g,15,27,2,2,deep);
 }
 D.bat = (g,t,ph)=>paintBat(g,t,ph);
-D.cave_bat = (g,t,ph)=>paintBat(g,t||"#2e2138",ph);
 
-/* ============ 15. CENTAUR FOAL v6 ============ */
-D.centaur_foal = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  let Q={d1:0,d2:0,x1:0,x2:0}; try{ Q=window.Anim.quad(P); }catch(e){}
-  const coat=tint&&tint!=="#ffffff"?tint:"#8a5a33";
-  const dk=shade(coat,-36), deep=shade(coat,-68), lite=shade(coat,30);
-  const skin="#f2c9a0", skinD="#c98a5a", skinL="#fff2e0";
-  auraShadow(g,hb,"rgba(200,160,100,0.18)","rgba(200,160,100,0.07)");
-  spark(g,[3,22,lite],[28,16,"#fff"],[26,33,lite]);
-  // horse barrel + back + belly + coat shine
-  px(g,4,24,14,7,coat); px(g,4,24,14,2,lite); px(g,4,29,14,2,dk);
-  px(g,4,24,3,7,deep);
-  for(let x=6;x<16;x+=3){ px(g,x,26,2,2,dk); px(g,x,26,1,1,lite); }
-  px(g,5,25,5,1,"rgba(255,255,255,0.20)");
-  // 4 foal legs (slender + white socks + hooves)
-  px(g,4+Q.x1,30+Q.d1,3,4,coat); px(g,8+Q.x2,30+Q.d2,3,4,coat); px(g,12+Q.x1,30+Q.d1,3,4,coat); px(g,15+Q.x2,30+Q.d2,3,4,coat);
-  px(g,4+Q.x1,33+Q.d1,3,2,"#f2ede2"); px(g,8+Q.x2,33+Q.d2,3,2,"#f2ede2"); px(g,12+Q.x1,33+Q.d1,3,2,"#f2ede2"); px(g,15+Q.x2,33+Q.d2,3,2,"#f2ede2");
-  px(g,4+Q.x1,34+Q.d1,3,2,"#2a2018"); px(g,8+Q.x2,34+Q.d2,3,2,"#2a2018"); px(g,12+Q.x1,34+Q.d1,3,2,"#2a2018"); px(g,15+Q.x2,34+Q.d2,3,2,"#2a2018");
-  // mane + tail (flaxen + braid)
-  px(g,3+Sg(P,0,1),20,3,6,"#e8d9a0"); px(g,3+Sg(P,0,1),20,3,1,"#fff");
-  px(g,17,18,3,8,"#e8d9a0"); px(g,17,18,1,8,"#b8a888"); px(g,18,24,2,2,"#c93b3b"); px(g,18,24,1,1,"#fff");
-  // child torso: tunic + belt + quiver
-  px(g,15,15,9,10,skin); px(g,15,15,9,1,skinL); px(g,15,23,9,2,skinD);
-  px(g,15,15,2,10,skinD); px(g,22,15,2,10,skinD);
-  px(g,15,18,9,5,"#3a6a3a"); px(g,15,18,9,1,"#5a8a4a"); px(g,15,21,9,1,"#2a4a2a");
-  px(g,15,22,9,2,"#c9a227"); px(g,15,22,9,1,"#fff2b0");
-  // arms: one holds bow, one draws (atk draws)
-  px(g,12+A.lax,17+A.la,3,6,skin); px(g,12+A.lax,17+A.la,1,6,skinL);
-  px(g,24+A.rax,17+A.ra-(P.atk?2:0),3,6,skin);
-  // small shortbow
-  px(g,25+A.rax,12+A.ra,2,12,"#5a3a22"); px(g,25+A.rax,12+A.ra,1,12,"#8a5a33");
-  px(g,24+A.rax,11+A.ra,4,2,"#5a3a22"); px(g,24+A.rax,22+A.ra,4,2,"#5a3a22");
-  px(g,25+A.rax,12+A.ra,1,12,"#e8e0d0");
-  // foal head: big gold eyes, forelock, blunt muzzle
-  px(g,16+A.hx,7+hb,9,9,skin); px(g,16+A.hx,7+hb,9,1,skinL); px(g,16+A.hx,14+hb,9,2,skinD);
-  px(g,16+A.hx,4+hb,9,4,"#e8d9a0"); px(g,16+A.hx,4+hb,9,1,"#fff"); px(g,18+A.hx,5+hb,5,1,"#b8a888");
-  px(g,14+A.hx,8+hb,3,5,"#e8d9a0"); px(g,14+A.hx,8+hb,1,5,"#b8a888");
-  g.fillStyle="#ffe14d"; g.fillRect(18+A.hx,10+hb,2,2); g.fillStyle="#111"; g.fillRect(18+A.hx,10+hb,1,2); g.fillStyle="#fff"; g.fillRect(18+A.hx,10+hb,1,1);
-  px(g,19+A.hx,13+hb,3,2,"#d9a06b"); px(g,20+A.hx,14+hb,1,1,"#8a5a33");
-  px(g,18+A.hx,15+hb,4,1,"#7a3a2a");
-  px(g,16+A.hx,9+hb,1,3,skinD);
-};
 
 /* ============ 16. CINDER MAW v6 ============ */
 D.cinder_maw = (g,tint,ph)=>{
@@ -804,37 +672,6 @@ D.cinder_maw = (g,tint,ph)=>{
   px(g,24,20,5,1,"#ff9d2e");
 };
 
-/* ============ 17. CINDER STEED v6 ============ */
-D.cinder_steed = (g,tint,ph)=>{
-  const P=P_of(ph); let Q={d1:0,d2:0,x1:0,x2:0}; try{ Q=window.Anim.quad(P); }catch(e){}
-  const coat=tint&&tint!=="#ffffff"?tint:"#c9401e";
-  const dk=shade(coat,-40), deep=shade(coat,-72), lite=shade(coat,32);
-  auraShadow(g,Hb_of(P),"rgba(255,120,40,0.20)","rgba(255,120,40,0.08)");
-  spark(g,[4,22,"#ff9d2e"],[28,16,"#fff"],[26,32,"#ffd93d"]);
-  const sw=Sg(P,0,1);
-  // tail: flame tongues
-  px(g,1+sw,20,3,6,"#ff7b2e"); px(g,0+sw,22,5,4,"#ff9d2e"); px(g,1+sw,22,3,2,"#ffd93d"); px(g,2+sw,22,1,1,"#fff");
-  px(g,0+sw,25,2,2,"#7a1f0e");
-  // body: sleek + flame dapples + belly + back glow
-  px(g,5,23,18,7,coat); px(g,5,23,18,2,lite); px(g,5,28,18,2,dk);
-  px(g,5,23,2,7,deep);
-  px(g,8,25,3,2,"#ff7b2e"); px(g,13,26,3,2,"#ffd93d"); px(g,17,25,2,2,"#ff9d2e");
-  px(g,9,25,1,1,"#fff"); px(g,14,26,1,1,"#fff");
-  for(let x=6;x<20;x+=4){ px(g,x,24,1,2,dk); }
-  // legs: long + socks + ember hooves
-  px(g,6+Q.x1,29+Q.d1,3,5,coat); px(g,11+Q.x2,29+Q.d2,3,5,coat); px(g,16+Q.x1,29+Q.d1,3,5,coat); px(g,20+Q.x2,29+Q.d2,3,5,coat);
-  px(g,6+Q.x1,29+Q.d1,1,5,lite);
-  px(g,6+Q.x1,33+Q.d1,3,2,"#1a0e08"); px(g,11+Q.x2,33+Q.d2,3,2,"#1a0e08"); px(g,16+Q.x1,33+Q.d1,3,2,"#1a0e08"); px(g,20+Q.x2,33+Q.d2,3,2,"#1a0e08");
-  px(g,6+Q.x1,33+Q.d1,3,1,"#ff7b2e"); px(g,11+Q.x2,33+Q.d2,3,1,"#ff7b2e");
-  // neck + head + flame mane
-  px(g,20,16,7,10,coat); px(g,20,16,7,2,lite); px(g,20,24,7,2,dk);
-  px(g,19,14,3,8,"#ff7b2e"); px(g,19,14,3,1,"#ffd93d"); px(g,20,16,2,6,"#ff9d2e"); px(g,20,16,1,2,"#fff");
-  px(g,18,12,4,5,"#ff7b2e"); px(g,18,12,4,1,"#fff"); px(g,19,13,2,2,"#ffd93d");
-  px(g,24,19,4,4,"#2a0e06"); px(g,25,20,2,2,"#111"); px(g,25,20,1,1,"#555");
-  g.fillStyle="#ffe14d"; g.fillRect(22,18,2,2); g.fillStyle="#111"; g.fillRect(22,18,1,2); g.fillStyle="#fff"; g.fillRect(22,18,1,1);
-  px(g,21,17,3,1,deep);
-  px(g,25,23,3,1,"#5a1a0a");
-};
 
 /* ============ 18. CRIMSON BAT v6 ============ */
 D.crimson_bat = (g,tint,ph)=>{
@@ -885,7 +722,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
     const c=cv(); const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;
-    g2.clearRect(0,0,32,40);
+    try{g2.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g2.clearRect(0,0,32,40);
     try{ D[kind](g2,tint||"#fff",P); }catch(e){}
     let out=c; try{ out=window.Sprites.genderFX(c,gen); }catch(e){}
     try{ cache.set(ck,out); if(cache.size>700) cache.delete(cache.keys().next().value); }catch(e){}

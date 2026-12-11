@@ -11,7 +11,7 @@ function shade(hex,amt){
   r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
   return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
 }
-function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
 const D = {};
 
 // CINDER IMP — small horned imp, biped: big head, curved horns, ember belly, forked tail, tiny trident
@@ -171,20 +171,6 @@ D.slag_serpent = (g,tint,ph)=>{
   px(g,21+hd,21,2,3,"#ffb35a");
 };
 
-// ASH HOUND v2 — bulked: deeper chest, brighter mane, heavier jaw
-D.ash_hound = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), Q=window.Anim.quad(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#5a4a42", dk=shade(skin,-40), lite=shade(skin,35);
-  const sw=window.Anim.seg(P,0,1);
-  px(g,1+sw,21,5,4,dk); px(g,0+sw,19,3,3,dk); px(g,0+sw,19,2,1,"#ffd93d");
-  px(g,5,23,20,8,skin); px(g,5,23,20,2,lite); px(g,5,29,20,2,dk);
-  for(let i=0;i<5;i++){ px(g,7+i*4,21,2,3,"#ff7a2a"); px(g,7+i*4,21,2,1,"#ffd93d"); }
-  px(g,7+Q.x1,30+Q.d1,3,5,dk); px(g,12+Q.x2,30+Q.d2,3,5,dk); px(g,17+Q.x1,30+Q.d1,3,5,dk); px(g,21+Q.x2,30+Q.d2,3,5,dk);
-  px(g,21,15,9,10,skin); px(g,22,16,7,3,lite);
-  px(g,21,13,3,4,skin); px(g,27,13,3,4,skin);
-  px(g,25,21,6,4,"#2a1a12"); px(g,26,22,1,3,"#fff"); px(g,29,22,1,3,"#fff");
-  g.fillStyle="#ff8a3a"; g.fillRect(23,18,3,3); g.fillStyle="#111"; g.fillRect(24,19,1,2); g.fillStyle="#fff"; g.fillRect(23,18,1,1);
-};
 
 // EMBER SWARM — three flame motes with eyes + spark tails (not rock shards)
 D.ember_swarm = (g,tint,ph)=>{
@@ -259,37 +245,6 @@ D.cinder_wisp = (g,tint,ph)=>{
   px(g,16-ox,16-oy,1,1,"#ff7a2a");
 };
 
-// ASH MOTHER — brood brute: bulky, egg sacs on belly, torn wings, ember crown
-D.ash_mother = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#7a5a4a", dk=shade(skin,-45), lite=shade(skin,30);
-  // torn wings (ragged, holed) — beat with the stride
-  const WA=window.Anim.flap(P);
-  g.save(); g.translate(10,18); g.rotate(WA); g.translate(-10,-18);
-  g.fillStyle=dk;
-  g.beginPath(); g.moveTo(10,18); g.lineTo(1,8); g.lineTo(3,14); g.lineTo(6,13); g.fill();
-  px(g,3,10,2,2,"#ff7a2a");
-  g.restore();
-  g.save(); g.translate(22,18); g.rotate(-WA); g.translate(-22,-18);
-  g.fillStyle=dk;
-  g.beginPath(); g.moveTo(22,18); g.lineTo(31,8); g.lineTo(29,14); g.lineTo(26,13); g.fill();
-  px(g,27,10,2,2,"#ff7a2a");
-  g.restore();
-  // legs
-  px(g,9+A.lx,30+A.ld,5,6,dk); px(g,18+A.rx,30+A.rd,5,6,dk);
-  // bulky torso + EGG SACS (pale clusters, unique to mother)
-  px(g,7,18,18,13,skin); px(g,7,18,18,2,lite);
-  px(g,10,24,5,5,"#e8d9c0"); px(g,11,25,3,3,"#ff9a5a"); px(g,16,25,5,5,"#e8d9c0"); px(g,17,26,3,3,"#ff7a2a");
-  px(g,12,25,1,1,"#111"); px(g,18,26,1,1,"#111");
-  // arms cradle belly
-  px(g,4+A.lax,20+A.la,4,8,skin); px(g,24+A.rax,20+A.ra,4,8,skin);
-  // head + ember crown + nursing jaw
-  px(g,10+A.hx,8+hb,12,11,skin); px(g,10+A.hx,8+hb,12,2,lite);
-  g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(11+A.hx,9+hb); g.lineTo(8+A.hx,3+hb); g.lineTo(12+A.hx,8+hb); g.fill();
-  g.beginPath(); g.moveTo(21+A.hx,9+hb); g.lineTo(24+A.hx,3+hb); g.lineTo(20+A.hx,8+hb); g.fill();
-  g.fillStyle="#ffd93d"; g.fillRect(12+A.hx,13+hb,3,3); g.fillRect(18+A.hx,13+hb,2,2); g.fillStyle="#111"; g.fillRect(13+A.hx,14+hb,1,2);
-  px(g,13+A.hx,17+hb,6,1,"#3a2418");
-};
 
 // SOOT STALKER — sleek smoke panther: lean quadruped, smoke stripes, violet eyes, whip tail
 D.soot_stalker = (g,tint,ph)=>{
@@ -309,7 +264,7 @@ D.soot_stalker = (g,tint,ph)=>{
   px(g,27,22,4,3,"#1a1818"); px(g,28,23,1,1,"#fff");
   px(g,24,27,2,2,"#c9a0ff");
 };
-// (ash_hound v2 applied above)
+// (ash_hound line removed — goddess_bar's version is live)
 
 // ============ BLOOD FAMILY (12) — gore/vein/fang language, NO villager hair ============
 // GORE HOUND — blood hound: exposed ribs, dripping jaw, spine spikes
@@ -356,23 +311,6 @@ D.vein_lurker = (g,tint,ph)=>{
   px(g,19,12+sw1,9,7,skin); px(g,20,13+sw1,7,2,lite);
   g.fillStyle="#ffe14d"; g.fillRect(21,14+sw1,2,2); g.fillStyle="#111"; g.fillRect(21,14+sw1,1,2);
   px(g,21,18+sw1,5,1,dk); px(g,22,18+sw1,1,2,"#fff"); px(g,24,19+sw1,1,2,"#ff5a7a");
-};
-// CRIMSON BAT — heart-winged bat: heart chest, veined wings, fang snout
-D.crimson_bat = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), WA=window.Anim.flap(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#c01a3a", dk=shade(skin,-45);
-  g.save(); g.translate(12,20); g.rotate(WA); g.translate(-12,-20);
-  g.fillStyle="#7a0a20"; g.beginPath(); g.moveTo(12,20); g.lineTo(0,6); g.lineTo(3,14); g.lineTo(6,12); g.fill();
-  g.restore();
-  g.save(); g.translate(20,20); g.rotate(-WA); g.translate(-20,-20);
-  g.fillStyle="#7a0a20"; g.beginPath(); g.moveTo(20,20); g.lineTo(32,6); g.lineTo(29,14); g.lineTo(26,12); g.fill();
-  g.restore();
-  px(g,3,10,2,3,"#ff6a8a"); px(g,27,10,2,3,"#ff6a8a");
-  px(g,11,18,10,10,skin); px(g,13,20,6,6,"#ff2a4a"); px(g,14,21,4,4,"#ff6a8a"); px(g,15,22,2,2,"#fff");
-  px(g,10,8,4,8,skin); px(g,18,8,4,8,skin);
-  g.fillStyle="#fff06a"; g.fillRect(13,14,3,3); g.fillRect(17,14,2,2); g.fillStyle="#111"; g.fillRect(14,15,1,2);
-  px(g,13,18,6,2,"#2a0408"); px(g,14,18,1,2,"#fff"); px(g,17,18,1,2,"#fff");
-  px(g,12,28,2,4,dk); px(g,18,28,2,4,dk);
 };
 // EXSANGUINATOR — tall drainer: white mask, syringe claws, blood-tank backpack
 D.exsanguinator = (g,tint,ph)=>{
@@ -422,58 +360,6 @@ D.clot_brute = (g,tint,ph)=>{
   px(g,10+A.hx,6+hb,4,3,"#2a0408"); px(g,18+A.hx,6+hb,4,3,"#2a0408");
   g.fillStyle="#ffd93d"; g.fillRect(13+A.hx,13+hb,6,4); g.fillStyle="#111"; g.fillRect(14+A.hx,14+hb,2,3); g.fillRect(17+A.hx,14+hb,1,2);
   px(g,13+A.hx,18+hb,6,1,"#2a0408");
-};
-// ARTERY SERPENT — artery serpent: split jaw, pulse nodes, fin ridge
-D.artery_serpent = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph);
-  const sw0=window.Anim.seg(P,0,1), sw1=window.Anim.seg(P,2,1);
-  const skin=tint&&tint!=="#ffffff"?tint:"#b01a2a", dk=shade(skin,-40), lite=shade(skin,35);
-  px(g,4+sw0,29,22,5,dk); px(g,5+sw0,29,20,1,lite);
-  px(g,7+sw0,27,2,3,"#ff6a7a"); px(g,14+sw0,27,2,3,"#ffd0d8"); px(g,20+sw0,27,2,3,"#ff6a7a");
-  px(g,20,14,6,13,skin); px(g,21,15,4,11,"#ff4a6a");
-  px(g,18,20,2,7,"#ff8aaa"); px(g,26,20,2,7,"#7a0a20");
-  px(g,19,10,10,8,skin); px(g,19,10,10,1,lite);
-  px(g,17,6,3,5,"#e8e0d0"); px(g,25,6,3,5,"#e8e0d0");
-  g.fillStyle="#fff06a"; g.fillRect(21,13,2,2); g.fillRect(25,13,2,2); g.fillStyle="#111"; g.fillRect(21,13,1,2); g.fillRect(25,13,1,2);
-  if(!P.atk){ px(g,21,17,6,1,dk); } else { px(g,20,17,3,4,dk); px(g,24,17,3,4,dk); px(g,21,18,1,2,"#fff"); px(g,25,18,1,2,"#fff"); }
-};
-// BLOOD MONK — blood nun: veil + chalice + prayer beads, fanged mercy face
-D.blood_monk = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#8a1a2a", dk=shade(skin,-40);
-  px(g,11+A.lx,30+A.ld,4,6,dk); px(g,17+A.rx,30+A.rd,4,6,dk);
-  px(g,9,19,14,12,skin); px(g,13,21,6,8,"#d42a4a"); px(g,14,22,4,4,"#ffd93d"); px(g,15,23,2,2,"#7a0a20");
-  px(g,9,26,14,2,"#ffd93d"); px(g,10,28,2,2,"#fff"); px(g,14,28,2,2,"#fff"); px(g,18,28,2,2,"#fff");
-  px(g,5+A.lax,20+A.la,3,7,skin); px(g,24+A.rax,20+A.ra,3,7,skin);
-  px(g,24+A.rax,25+A.ra,4,5,"#ffd93d"); px(g,25+A.rax,26+A.ra,2,3,"#ff2a4a"); px(g,25+A.rax,24+A.ra,4,1,"#fff");
-  px(g,8+A.hx,5+hb,16,6,"#2a0408"); px(g,7+A.hx,8+hb,4,12,"#2a0408"); px(g,21+A.hx,8+hb,4,12,"#2a0408");
-  px(g,10+A.hx,9+hb,12,10,"#e8c9b8");
-  g.fillStyle="#ffd93d"; g.fillRect(12+A.hx,12+hb,3,2); g.fillRect(18+A.hx,12+hb,2,2); g.fillStyle="#111"; g.fillRect(13+A.hx,12+hb,1,2);
-  px(g,14+A.hx,16+hb,4,2,"#7a0a20"); px(g,15+A.hx,16+hb,1,1,"#fff"); px(g,17+A.hx,16+hb,1,1,"#fff");
-  px(g,11+A.hx,3+hb,10,2,"#c01a3a");
-};
-// BLEED MOTHER — broodmother: udder sacs, torn bat wings, bleeding crown
-D.bleed_mother = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#6a0a1c", dk=shade(skin,-35), lite=shade(skin,35);
-  // torn bat wings — beat with the stride
-  const WA=window.Anim.flap(P);
-  g.save(); g.translate(10,18); g.rotate(WA); g.translate(-10,-18);
-  g.fillStyle=dk; g.beginPath(); g.moveTo(10,18); g.lineTo(1,8); g.lineTo(4,14); g.fill();
-  g.restore();
-  g.save(); g.translate(22,18); g.rotate(-WA); g.translate(-22,-18);
-  g.fillStyle=dk; g.beginPath(); g.moveTo(22,18); g.lineTo(31,8); g.lineTo(28,14); g.fill();
-  g.restore();
-  px(g,9+A.lx,30+A.ld,5,6,dk); px(g,18+A.rx,30+A.rd,5,6,dk);
-  px(g,7,18,18,13,skin); px(g,7,18,18,2,lite);
-  px(g,10,25,4,4,"#ff4a6a"); px(g,11,26,2,2,"#fff"); px(g,15,25,4,4,"#ff4a6a"); px(g,20,25,4,4,"#c01a3a"); px(g,21,26,2,2,"#fff");
-  px(g,4+A.lax,20+A.la,4,8,skin); px(g,24+A.rax,20+A.ra,4,8,skin);
-  px(g,10+A.hx,8+hb,12,11,skin);
-  g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(11+A.hx,9+hb); g.lineTo(8+A.hx,3+hb); g.lineTo(12+A.hx,8+hb); g.fill();
-  g.beginPath(); g.moveTo(21+A.hx,9+hb); g.lineTo(24+A.hx,3+hb); g.lineTo(20+A.hx,8+hb); g.fill();
-  g.fillStyle="#fff"; g.fillRect(12+A.hx,12+hb,3,3); g.fillRect(18+A.hx,12+hb,2,2); g.fillStyle="#111"; g.fillRect(13+A.hx,13+hb,1,2);
-  px(g,12+A.hx,16+hb,8,1,"#2a0408"); px(g,13+A.hx,16+hb,1,2,"#ff2a4a");
-  px(g,10+A.hx,6+hb,12,2,"#ff2a4a");
 };
 // COAGULUS — clot blob: dark clot mass, bone shards, single weeping eye
 D.coagulus = (g,tint,ph)=>{
@@ -652,18 +538,6 @@ D.glass_spider = (g,tint,ph)=>{
   g.fillStyle="#ff3b3b"; g.fillRect(12,18,3,3); g.fillRect(18,18,2,2); g.fillStyle="#fff"; g.fillRect(12,18,1,1);
   px(g,12,22,3,5,"#e8e0d0"); px(g,17,22,3,5,"#e8e0d0"); px(g,12,26,2,2,"#8a7bff"); px(g,18,26,2,2,"#8a7bff");
 };
-// VITRIFIER — furnace construct: cyan crucible chest, glass bellows arms, chimney crown
-D.vitrifier = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#322a48", dk=shade(skin,-30);
-  px(g,9+A.lx,28+A.ld,4,7,dk); px(g,19+A.rx,28+A.rd,4,7,dk);
-  px(g,7,16,18,13,skin); px(g,7,16,18,2,"#6af2ff");
-  px(g,12,20,8,7,"#0e0c1a"); px(g,13,21,6,5,"#6af2ff"); px(g,14,22,4,3,"#fff"); px(g,15,24,2,1,"#0e5a7a");
-  px(g,2+A.lax,18+A.la,5,9,dk); px(g,25+A.rax,18+A.ra-(P.atk?3:0),5,9,dk);
-  px(g,3+A.lax,20+A.la,3,5,"#6af2ff"); px(g,26+A.rax,20+A.ra-(P.atk?3:0),3,5,"#6af2ff");
-  px(g,10,7,12,10,skin); px(g,12,4,3,5,dk); px(g,17,4,3,5,dk); px(g,13,5,2,3,"#ff7a2a"); px(g,17,5,2,3,"#ff7a2a");
-  g.fillStyle="#fff"; g.fillRect(13,11,3,2); g.fillRect(18,11,2,2); g.fillStyle="#111"; g.fillRect(14,11,1,2);
-};
 // RAZOR CHOIR — blade-winged choir ghost: two bladed wings, halo of teeth, hymn mouth
 D.razor_choir = (g,tint,ph)=>{
   const P=window.Anim.normP(ph);
@@ -745,23 +619,6 @@ D.gravewing = (g,tint,ph)=>{
   px(g,15,20,2,3,"#c9a227"); px(g,15,23,3,2,"#7a2bff");
   px(g,12,28,2,4,dk); px(g,18,28,2,4,dk);
 };
-// BONE COLLECTOR — sack-and-staff collector: bone sack, skull staff, tooth necklace
-D.bone_collector = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#c4b89e", dk=shade(skin,-45);
-  px(g,9+A.lx,30+A.ld,5,6,dk); px(g,18+A.rx,30+A.rd,5,6,dk);
-  px(g,7,18,18,13,skin);
-  px(g,10,26,12,3,"#8a7a5a"); for(let i=0;i<4;i++) px(g,11+i*3,26,1,3,"#e8e0d0");
-  px(g,2+A.lax,20+A.la,6,8,"#8a7a5a"); px(g,3+A.lax,21+A.la,4,6,"#e8e0d0");
-  const up=P.atk?-5:0;
-  px(g,25+A.rax,14+A.ra+up,2,16,"#5a4a3a"); px(g,23+A.rax,8+A.ra+up,6,7,"#e8e0d0");
-  g.fillStyle="#1a1a1f"; g.fillRect(24+A.rax,10+A.ra+up,2,2); g.fillRect(27+A.rax,10+A.ra+up,1,2); g.fillStyle="#ff3b3b"; g.fillRect(24+A.rax,10+A.ra+up,1,1);
-  px(g,10+A.hx,7+hb,12,11,"#e8e0d0"); px(g,10+A.hx,7+hb,12,2,"#fff");
-  g.fillStyle="#1a1a1f"; g.fillRect(12+A.hx,11+hb,3,3); g.fillRect(18+A.hx,11+hb,2,3);
-  g.fillStyle="#ff3b3b"; g.fillRect(13+A.hx,12+hb,1,1); g.fillStyle="#fff"; g.fillRect(18+A.hx,11+hb,1,1);
-  px(g,15+A.hx,14+hb,2,3,"#9a968a");
-  px(g,10+A.hx,5+hb,3,4,"#e8e0d0"); px(g,19+A.hx,5+hb,3,4,"#e8e0d0");
-};
 // CALCIUM HORROR — floating bone horror: halo of bones, hollow ribs, cold eyes
 D.calcium_horror = (g,tint,ph)=>{
   const P=window.Anim.normP(ph);
@@ -835,21 +692,6 @@ D.chalk_wraith = (g,tint,ph)=>{
   g.fillStyle="#ff3b3b"; g.fillRect(13+gl,12,1,1); g.fillRect(18+gl,12,1,1);
   px(g,14+gl,15,4,1,"#8e8472");
   g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(11+gl,9); g.lineTo(8+gl,3); g.lineTo(12+gl,8); g.fill();
-};
-// IVORY TYRANTKIN — tusked tyrant: ivory tusks, tooth crown, war paint
-D.ivory_tyrantkin = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#d5c9ae", dk=shade(skin,-50);
-  px(g,9+A.lx,30+A.ld,5,6,dk); px(g,18+A.rx,30+A.rd,5,6,dk);
-  px(g,7,18,18,13,skin); px(g,11,20,10,8,"#8a7a5a");
-  for(let i=0;i<3;i++) px(g,12,22+i*3,8,1,"#5e5646");
-  px(g,3+A.lax,18+A.la,5,9,skin); px(g,24+A.rax,18+A.ra-(P.atk?3:0),5,9,skin);
-  px(g,10+A.hx,7+hb,12,11,skin);
-  px(g,8+A.hx,14+hb,3,6,"#f7f2e4"); px(g,21+A.hx,14+hb,3,6,"#f7f2e4");
-  px(g,9+A.hx,15+hb,1,2,"#c93b3b"); px(g,22+A.hx,15+hb,1,2,"#c93b3b");
-  g.fillStyle="#ff8a3a"; g.fillRect(12+A.hx,11+hb,3,3); g.fillRect(18+A.hx,11+hb,2,2); g.fillStyle="#111"; g.fillRect(13+A.hx,12+hb,1,2);
-  for(let i=0;i<3;i++){ px(g,10+i*4+A.hx,3+hb,3,4,"#f7f2e4"); }
-  px(g,15+A.hx,4+hb,2,2,"#c93b3b");
 };
 // RELIQUARY — golden reliquary: gilded windows, saint bones, candle crown
 D.reliquary = (g,tint,ph)=>{
@@ -1038,22 +880,6 @@ D.pulse_mass = (g,tint,ph)=>{
   g.fillStyle="#e8e0d0"; g.beginPath(); g.moveTo(12+wob,15+sq+bob); g.lineTo(10+wob,10+sq+bob); g.lineTo(13+wob,14+sq+bob); g.fill();
   g.beginPath(); g.moveTo(20+wob,15+sq+bob); g.lineTo(22+wob,10+sq+bob); g.lineTo(19+wob,14+sq+bob); g.fill();
 };
-// FLAYED SAINT — serene flayed saint: halo of skin, exposed muscle, mercy eyes
-D.flayed_saint = (g,tint,ph)=>{
-  const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
-  const skin=tint&&tint!=="#ffffff"?tint:"#d09a9a", dk=shade(skin,-40);
-  g.fillStyle="rgba(255,200,200,0.25)"; g.beginPath(); g.ellipse(16,16+hb,11,11,0,0,7); g.fill();
-  px(g,11+A.lx,30+A.ld,4,6,dk); px(g,17+A.rx,30+A.rd,4,6,dk);
-  px(g,9,19,14,12,"#a05a5a"); px(g,11,21,10,8,skin);
-  px(g,12,22,3,5,"#7a1a1a"); px(g,17,22,3,5,"#7a1a1a");
-  px(g,4+A.lax,16+A.la,4,8,skin); px(g,5+A.lax,16+A.la,5,2,"#fff");
-  px(g,23+A.rax,16+A.ra,4,8,skin); px(g,22+A.rax,16+A.ra,5,2,"#fff");
-  g.fillStyle="#c94a4a"; g.beginPath(); g.moveTo(12+A.hx,14+hb); g.lineTo(4+A.hx,2+hb); g.lineTo(7+A.hx,4+hb); g.lineTo(10+A.hx,8+hb); g.fill();
-  g.beginPath(); g.moveTo(20+A.hx,14+hb); g.lineTo(28+A.hx,2+hb); g.lineTo(25+A.hx,4+hb); g.lineTo(22+A.hx,8+hb); g.fill();
-  px(g,10+A.hx,7+hb,12,11,"#e8c9b8");
-  g.fillStyle="#fff"; g.fillRect(12+A.hx,11+hb,3,2); g.fillRect(18+A.hx,11+hb,2,2); g.fillStyle="#111"; g.fillRect(13+A.hx,11+hb,1,1); g.fillRect(18+A.hx,11+hb,1,1);
-  px(g,14+A.hx,15+hb,4,1,"#7a1a1a");
-};
 
 const prev = window.Sprites.actor;
 const cache = new Map();
@@ -1069,7 +895,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
     const c=cv(); const g=c.getContext("2d"); g.imageSmoothingEnabled=false;
-    g.clearRect(0,0,32,40);
+    try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
     g.fillStyle="rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(16,37,9,3,0,0,7); g.fill();
     try{ D[kind](g,tint||"#fff",P); }catch(e){}
     let out=c;

@@ -25,29 +25,54 @@ window.Heaven = (() => {
     return "surf";
   }
   function hash2(x, y) {
-    let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+    // v36: salt the world seed (seed 0 = legacy ground).
+    let _ws = 0; try { _ws = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0; } catch (e) { _ws = 0; }
+    let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(_ws | 0, 974711)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     h ^= h >>> 16;
     return (h >>> 0) / 4294967296;
   }
-  // Heaven biome: cloud base everywhere inside the disc; lakes/reservoirs as
+  // Smooth value-noise field for biome blobs (v29): the old per-tile
+  // hash2 picks sprayed single-tile confetti (white noise has no spatial
+  // coherence), which is why heaven read as tiny speckled patches. A
+  // low-frequency fbm gives sweeping meadows and broad lakes instead.
+  function hvhash(ix, iy) {
+    let _ws2 = 0; try { _ws2 = (window.World && window.World.getWorldSeed) ? (window.World.getWorldSeed() >>> 0) : 0; } catch (e) { _ws2 = 0; }
+    let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(_ws2 | 0, 974711)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  function hsmooth(t) { return t * t * (3 - 2 * t); }
+  function hvn(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    const xf = x - xi, yf = y - yi;
+    const a = hvhash(xi, yi), b = hvhash(xi + 1, yi), c = hvhash(xi, yi + 1), d = hvhash(xi + 1, yi + 1);
+    const u = hsmooth(xf), v = hsmooth(yf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function hvfbm(x, y) { return hvn(x, y) * 0.6 + hvn(x * 2.3 + 7, y * 2.3 + 3) * 0.28 + hvn(x * 5.1 + 13, y * 5.1 + 29) * 0.12; }
+  // Heaven biome: cloud ground everywhere inside the disc; lakes/reservoirs as
   // water blobs; grass+tree islands scattered. Pantheon core reads as town.
   // v26: bloom meadows (blossom fields), low mists (wisp hollows) and golden
   // pastures (grazing grounds) join the cloud/lake/grove/meadow set.
+  // v29: smooth low-frequency blobs (vast regions) replace the old per-tile
+  // hash confetti.
   function heavenBiomeFor(gx, gy) {
     try {
       const d = dist(gx, gy, CENTER.x, CENTER.y);
       if (d < PANTHEON_RADIUS + 2) return "town";
-      const w = hash2(gx * 3 + 41, gy * 3 + 17);
-      const g = hash2(gx * 5 + 7, gy * 5 + 3);
-      const m = hash2(gx * 11 + 73, gy * 11 + 31);
-      const n = hash2(gx * 13 + 7, gy * 17 + 61);
-      if (w > 0.80) return "heaven_lake";
-      if (m > 0.80) return "heaven_bloom";
-      if (n > 0.80) return "heaven_mist";
-      if (g > 0.62) return "heaven_grove";
-      if (g > 0.45) return "heaven_meadow";
-      if (g > 0.30) return "heaven_pasture";
+      // v29 blob fields: vast regions, decorrelated offsets.
+      const w = hvfbm(gx * 0.006 + 41, gy * 0.006 + 17);
+      const g = hvfbm(gx * 0.006 + 7, gy * 0.006 + 3);
+      const m = hvfbm(gx * 0.006 + 73, gy * 0.006 + 31);
+      const n = hvfbm(gx * 0.006 + 13, gy * 0.006 + 61);
+      if (w > 0.60) return "heaven_lake";
+      if (m > 0.58) return "heaven_bloom";
+      if (n > 0.58) return "heaven_mist";
+      if (g > 0.56) return "heaven_grove";
+      if (g > 0.48) return "heaven_meadow";
+      if (g > 0.40) return "heaven_pasture";
       return "heaven_cloud";
     } catch (e) { return "heaven_cloud"; }
   }
@@ -134,7 +159,7 @@ window.Heaven = (() => {
       if (!G) return false;
       if (p.inDungeon) { try { window.UI.toast(`🌅 No heaven magic down here — climb out first.`, 3000); } catch (e) {} return true; }
       // mock battle locks the pantheon: no slipping out mid-duel
-      try { if (_mock && _mock.active) { window.UI.toast(`🌅 The pantheon is sealed for the mock battle — finish the duel first.`, 3000); return true; } } catch (e) {}
+      try { if (_mock && _mock.active) { window.UI.toast(`🌅 The pantheon is sealed for the mock battle — finish the duel first, or yield at the pantheon heart.`, 3000); return true; } } catch (e) {}
       const curD = (p.dim === "heaven") ? "heaven" : "surf";
       if (curD !== "surf" && curD !== "heaven") return false;
       // sphere gate (like hell towers): the way INTO heaven demands the
@@ -170,6 +195,8 @@ window.Heaven = (() => {
       const firstHeaven = destDim === "heaven" && !p.heavenEntered;
       try { if (window.World && window.World.setDim) window.World.setDim(destDim); } catch (e) {}
       try { p.dim = destDim; } catch (e) {}
+      // Veil up: the new ground streams in behind it, never over the old.
+      try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(destDim === "heaven" ? "🌅 Ascending to Heaven…" : "✨ Returning to the surface…"); } catch (e) {}
       try {
         p.posByDim = p.posByDim || {};
         p.posByDim[destDim] = { x: dx, y: dy };
@@ -189,6 +216,7 @@ window.Heaven = (() => {
           if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround();
           else if (window.Game.G) window.Game.G._groundVer = (window.Game.G._groundVer || 0) + 1;
         } catch (e2) {}
+        try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(null); } catch (e3) {}
         // heaven quest: holy-water errand notices the surface leg
         try {
           const hq = p.heavQ;
@@ -219,14 +247,14 @@ window.Heaven = (() => {
       if (!C || !C.MOB_TEMPLATES) return;
       if (!C.MOB_TEMPLATES.goddess) {
         C.MOB_TEMPLATES.goddess = {
-          name: "Goddess of Dawn", hp: 8225, mp: 850, atk: 330, def: 4, spd: 4.8,
+          name: "Vaingloria", hp: 960000000, mp: 6000000, atk: 430, def: 9000, spd: 4.8,
           xp: 8000, abilities: ["holy_sword", "smite", "blessed_weapon", "heal", "panacea", "whiteout"],
           tint: "#ffe9a8", body: "humanoid", boss: true, heavenBoss: true,
         };
       } else {
         try {
           const t = C.MOB_TEMPLATES.goddess;
-          t.hp = 8225; t.mp = 850; t.atk = 330; t.def = 4; t.spd = 4.8;
+          t.hp = 960000000; t.mp = 6000000; t.atk = 430; t.def = 9000; t.spd = 4.8;
           t.xp = 8000;
           if (!Array.isArray(t.abilities)) t.abilities = [];
           for (const a of ["holy_sword", "smite", "blessed_weapon", "heal", "panacea", "whiteout"]) if (!t.abilities.includes(a)) t.abilities.push(a);
@@ -259,7 +287,7 @@ window.Heaven = (() => {
     try { p = p || player(); return !!p && !!(p.heavMockDone || (p.heavMockWins | 0) > 0 || (p.heavMockLosses | 0) > 0); } catch (e) { return false; }
   }
   function goddessPseudo() {
-    return { id: "goddess_pantheon", name: "Goddess of Dawn", role: "Herald of the Morning · lv 100", lv: 100, hp: 100, maxHp: 100, gold: 0, memories: { summary: "", tail: [] }, isGoddessOutro: true, noTrade: true, kind: "goddess", tint: "#ffe9a8", appearance: null, persona: "🌅 Dawn herself receives you." };
+    return { id: "goddess_pantheon", name: "Vaingloria", role: "Goddess of Dawn · lv 100", lv: 100, hp: 100, maxHp: 100, gold: 0, memories: { summary: "", tail: [] }, isGoddessOutro: true, noTrade: true, kind: "goddess", tint: "#ffe9a8", appearance: null, persona: "🌅 Dawn herself receives you." };
   }
   function pantheonLine() {
     try {
@@ -291,7 +319,7 @@ window.Heaven = (() => {
           log.innerHTML = "";
           const q = document.createElement("div");
           q.className = "msg npc";
-          q.innerHTML = "<span><b>Goddess of Dawn:</b> " + pantheonLine() + "</span>";
+          q.innerHTML = "<span><b>Vaingloria:</b> " + pantheonLine() + "</span>";
           log.appendChild(q);
           const mk = (label, fn) => {
             const b = document.createElement("button");
@@ -305,13 +333,25 @@ window.Heaven = (() => {
               log.innerHTML = "";
               const t = document.createElement("div");
               t.className = "msg npc";
-              t.innerHTML = "<span><b>Goddess of Dawn:</b> My quiet answer to hell. No delves, no war — cloud to walk, reservoirs to drink, groves to get lost in. The serenes (wild celestials, and the great ones) never strike first: two warnings, then teeth. While they are calm they mend whoever passes — status first, then wounds. Angels keep the hearths with the heavendwellers. And I keep the middle, in case you ever want to test your edge against mine.</span>";
+              t.innerHTML = "<span><b>Vaingloria:</b> My quiet answer to hell. No delves, no war — cloud to walk, reservoirs to drink, groves to get lost in. The serenes (wild celestials, and the great ones) never strike first: two warnings, then teeth. While they are calm they mend whoever passes — status first, then wounds. Angels keep the hearths with the heavendwellers. And I keep the middle, in case you ever want to test your edge against mine. If the cloud ever feels too far from home, ask — I can set you back down on the surface where you left it.</span>";
               log.appendChild(t);
               try { log.scrollTop = 0; } catch (e) {}
             } catch (e) {}
           });
           if ((_mock && _mock.active)) {
             mk("⚔️ The duel is on — return to the ring", () => { try { U.closeChat(); } catch (e) {} });
+            mk("🕊️ Yield — ask her to stop the duel", () => {
+              try {
+                log.innerHTML = "";
+                const t = document.createElement("div");
+                t.className = "msg npc";
+                t.innerHTML = "<span><b>Vaingloria:</b> She lowers her sword a fraction, dawnfire still curling off the edge. “Had enough? Say it plainly and the seal comes down — no shame in it. The watchers will count it a loss, mind.”</span>";
+                log.appendChild(t);
+                mk("🕊️ Yes — stop the duel, I yield", () => { try { U.closeChat(); } catch (e) {} try { endMockBattle("yielded"); } catch (e2) {} });
+                mk("⚔️ Keep fighting", () => { try { U.closeChat(); } catch (e) {} });
+                try { log.scrollTop = 0; } catch (e) {}
+              } catch (e) {}
+            });
           } else {
             mk("⚔️ Ask for a mock battle (sealed pantheon, to first fall)", () => { try { startMockBattle(); } catch (e) {} });
           }
@@ -323,12 +363,21 @@ window.Heaven = (() => {
                 log.innerHTML = "";
                 const t = document.createElement("div");
                 t.className = "msg npc";
-                t.innerHTML = "<span><b>Goddess of Dawn:</b> First cross blades with me — gently, to first fall. Win or lose, I will trust you with the errands after. The seal keeps everyone safe.</span>";
+                t.innerHTML = "<span><b>Vaingloria:</b> First cross blades with me — gently, to first fall. Win or lose, I will trust you with the errands after. The seal keeps everyone safe.</span>";
                 log.appendChild(t);
               } catch (e) {}
             });
           }
-          mk("🚪 Take your leave", () => { try { U.closeChat(); } catch (e) {} });
+         mk("🚪 Take your leave", () => { try { U.closeChat(); } catch (e) {} });
+          mk("✨ Return to the surface (she sends you home)", () => {
+            try {
+              // sealed ring holds while the duel is on — no slipping out mid-duel
+              if (_mock && _mock.active) { try { window.UI.toast(`🌅 The pantheon is sealed for the mock battle — finish the duel first, or yield at the pantheon heart.`, 3500); } catch (e) {} return; }
+              try { U.closeChat(); } catch (e) {}
+              // same road as a hearth gate: set down where the surface was left
+              setTimeout(() => { try { useHearthGate(); } catch (e) {} }, 60);
+            } catch (e) {}
+          });
           try { log.scrollTop = 0; } catch (e) {}
           try {
             for (const id of ["chatInput", "chatSend", "recruitBtn", "chatQuestBtn", "chatReportBtn", "healBtn", "giftBtn", "tradeBtn", "allyBtn"]) {
@@ -549,6 +598,19 @@ window.Heaven = (() => {
           if (window.Game.clearCombat) try { window.Game.clearCombat(); } catch (e) {}
           if (how === "playerLost") { p.heavMockLosses = ((p.heavMockLosses | 0) || 0) + 1; p.heavMockDone = true; }
           else if (how === "goddessLost") { p.heavMockWins = ((p.heavMockWins | 0) || 0) + 1; p.heavMockDone = true; }
+          else if (how === "yielded") {
+            // negotiated stop: counts as a loss (the watchers saw it), so
+            // quests unlock like any first duel — and the hero is restored,
+            // like a loss, minus the knockdown.
+            p.heavMockLosses = ((p.heavMockLosses | 0) || 0) + 1; p.heavMockDone = true;
+            try {
+              p.hp = p.maxHp; p.mp = p.maxMp;
+              try { if (p.stamina != null && p.maxStamina != null) p.stamina = p.maxStamina; } catch (eR) {}
+              try { if (window.Status && window.Status.cureAll) window.Status.cureAll(p); } catch (eR) {}
+              p.burnUntil = 0; p.slowUntil = 0; p.burnTick = 0;
+              try { if (window.UI && window.UI.updateHUD) window.UI.updateHUD(); } catch (eR) {}
+            } catch (eR) {}
+          }
           else if (how === "fled") { /* no tally */ }
           try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
         }
@@ -556,6 +618,7 @@ window.Heaven = (() => {
       try {
         if (how === "playerLost") window.UI.toast(`🌅 Dawn catches you before the cloud does — whole again, on your feet. “Up you get.” *sigh* “The seal is lifted; the watchers saw nothing. Nothing at all. And now I have incident reports to file — do you know how much paperwork a mock battle makes?”`, 8000);
         else if (how === "goddessLost") window.UI.toast(`🌅 She sits up in the grass, laughing, then sighing. “Ow. Alright — alright! Seal's down, watchers dismissed. ...Do NOT tell Peter's ghost. Ugh, the forms for losing — 'supervising deity, state cause of defeat'...” Quests unlocked: ask her for work.`, 9000);
+        else if (how === "yielded") window.UI.toast(`🌅 “Yield accepted — breathe.” Her blade drops, the dawnfire ring gutters out, and the watchers file off pretending they saw nothing (they saw everything; it counts as a loss). “Whole again — on the house. The errands still stand, if you want them.” Quests unlocked: ask her for work.`, 9000);
         else if (how !== "fled") window.UI.toast(`🌅 The dawnfire ring gutters out. The pantheon breathes again.`, 4000);
       } catch (e) {}
     } catch (e) {
@@ -626,7 +689,7 @@ window.Heaven = (() => {
               log.innerHTML = "";
               const h = document.createElement("div");
               h.className = "msg npc";
-              h.innerHTML = "<span><b>Goddess of Dawn:</b> The cloud runs on small kindnesses. Take what you can carry.</span>";
+              h.innerHTML = "<span><b>Vaingloria:</b> The cloud runs on small kindnesses. Take what you can carry.</span>";
               log.appendChild(h);
               for (const d of questDefs()) {
                 const st = qState(p, d.id);
@@ -679,8 +742,13 @@ window.Heaven = (() => {
         st.sawSurf = false;
         try { st.blessed = 0; } catch (e) {}
         try { window.UI.toast(`💧 3 Holy Waters entrusted — step back to the surface, pour at a cathedral altar (E), then return to her.`, 5000); } catch (e) {}
-      } else if (id === "return") { st.need = 3; }
-      else if (id === "dragon") { try { window.UI.toast(`📜 Quest accepted: move the divine dragon (slay 1 in heaven).`, 5000); } catch (e) {} }
+     } else if (id === "return") { st.need = 3; }
+      else if (id === "dragon") {
+        try { window.UI.toast(`📜 Quest accepted: a divine dragon naps on a rooftop nearby — follow the 🌅 mark.`, 6000); } catch (e) {}
+        // the errand names a rooftop, so hatch its dragon now instead of
+        // hoping a wild basker loads into view.
+        try { spawnQuestDragon(p); } catch (e) {}
+      }
       else { try { window.UI.toast(`📜 Quest accepted.`, 4000); } catch (e) {} }
       try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) {}
       try { refreshQuestLog(); } catch (e) {}
@@ -732,7 +800,7 @@ window.Heaven = (() => {
     try {
       const st = qState(p, id);
       if (!st) return "";
-      if (st.status === "turnin") return "Return to the Goddess of Dawn at the Radiant Pantheon (0,0, heaven) and turn in.";
+      if (st.status === "turnin") return "Return to Vaingloria at the Radiant Pantheon (0,0, heaven) and turn in.";
       if (id === "dragon") return `Slay 1 divine dragon in heaven (${st.have | 0}/${st.need | 0 || 1}).`;
       if (id === "water") {
         const blessed = (st.blessed | 0) || 0;
@@ -744,9 +812,248 @@ window.Heaven = (() => {
     } catch (e) {}
     return "";
   }
-  // Quest-log view: villager/guild-agnostic rows the 📜 menu can render.
-  // Every entry carries its goddess giver + pantheon turn-in, so the log
-  // can show progress, rewards and directions without the pantheon modal.
+  // ---- heaven quest markers (🌅 tab targets on map/minimap/overworld) ----
+  // Every marker is dim-local: pantheon/dragon/angel marks only plot in
+  // heaven, holy-altar marks only on the surface. Callers must still skip
+  // foreign-dim marks (same rule as villager/guild marks).
+  function pantheonPos() { return { x: CENTER.x + 0.5, y: CENTER.y + 0.5 }; }
+ function nearestDivineDragon(p) {
+   try {
+     const G = window.Game && window.Game.G;
+     if (!G || !G.mobs || !p) return null;
+      let best = null, bd = 1e9, bestQ = null, bdQ = 1e9;
+     for (const m of G.mobs) {
+        if (!m || m.hp <= 0 || m.corpse || m.kind !== "divine_dragon") continue;
+        try { if (m.isTame || m.stabled) continue; } catch (e) {}
+       const mx = m.x ?? m.gx, my = m.y ?? m.gy;
+       if (mx == null || my == null) continue;
+       const d = Math.hypot(mx - p.x, my - p.y);
+        // the quest mark wins over a wild basker — the errand names a rooftop,
+        // not whichever dawn wyrm happens to drift nearest.
+        try { if (m.questHeaven === "dragon") { if (d < bdQ) { bdQ = d; bestQ = m; } continue; } } catch (e) {}
+        if (d < bd) { bd = d; best = m; }
+     }
+      return bestQ || best;
+   } catch (e) { return null; }
+ }
+  // The dragon errand names a rooftop, so hatch its dragon instead of hoping
+  // a wild basker loads: rooftop-adjacent near a settlement when one is near,
+  // wild cloud otherwise. Tagged questHeaven so the marker prefers it, and
+  // any divine-dragon kill still credits the errand.
+  function spawnQuestDragon(p) {
+    try {
+      p = p || player();
+      const G = window.Game && window.Game.G;
+      if (!p || !G || !Array.isArray(G.mobs)) return null;
+      if (p.dim !== "heaven" || p.inDungeon) return null;
+      // a live dawn wyrm is already somebody's answer — never double up.
+      try {
+        for (const m of G.mobs) {
+          if (m && m.kind === "divine_dragon" && !(m.hp <= 0) && !m.corpse && !m.isTame && !m.stabled) return m;
+        }
+      } catch (e) {}
+      let sx = null, sy = null;
+      try {
+        const probes = [[p.x, p.y], [p.x - 48, p.y], [p.x + 48, p.y], [p.x, p.y - 48], [p.x, p.y + 48]];
+        const seen = new Set();
+        let best = null, bd = 1e9;
+        for (const pr of probes) {
+          let s = null;
+          try { s = window.World.settlementAt(Math.floor(pr[0]), Math.floor(pr[1])); } catch (e) {}
+          if (!s) continue;
+          const sk = s.cx + "," + s.cy + ":" + s.type;
+          if (seen.has(sk)) continue;
+          seen.add(sk);
+          let list = null;
+          try { list = window.Buildings.settlementBuildings(s); } catch (e) {}
+          if (!list) continue;
+          for (const b of list) {
+            if (!b || b.x0 == null) continue;
+            try { if (window.Buildings.buildingCollapsed && window.Buildings.buildingCollapsed(b)) continue; } catch (e) {}
+            const bx = b.x0 + b.w / 2, by = b.y0 + b.h / 2;
+            const d = Math.hypot(bx - p.x, by - p.y);
+            if (d < 8 || d > 140) continue;
+            if (d < bd) { bd = d; best = b; }
+          }
+          if (seen.size > 4) break;
+        }
+        if (best) {
+          const cxp = best.x0 + best.w / 2, cyp = best.y0 + best.h / 2;
+          outer: for (let r = 2; r <= 10; r++) {
+            for (let a = 0; a < 12; a++) {
+              const tx = Math.round(cxp + Math.cos(a / 12 * 6.283) * r), ty = Math.round(cyp + Math.sin(a / 12 * 6.283) * r);
+              try { if (window.Game.walkable(tx + 0.5, ty + 0.5)) { sx = tx + 0.5; sy = ty + 0.5; break outer; } } catch (e) {}
+            }
+          }
+          if (sx == null) { sx = cxp; sy = cyp; }
+        }
+      } catch (e) {}
+      if (sx == null) {
+        for (let t = 0; t < 24 && sx == null; t++) {
+          const a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 8;
+          const tx = p.x + Math.cos(a) * r, ty = p.y + Math.sin(a) * r;
+          try { if (window.Game.walkable(tx, ty)) { sx = tx; sy = ty; } } catch (e) {}
+        }
+        if (sx == null) { sx = p.x + 16; sy = p.y; }
+      }
+      // true dawn dragons hatch at lv 75 like every other true dragon.
+      const m = window.Entities.makeMob("divine_dragon", 75, Math.hypot(sx, sy), 0);
+      if (!m) return null;
+      m.x = sx; m.y = sy; m.homeX = sx; m.homeY = sy;
+      try { m.hp = m.maxHp; m.mp = m.maxMp; } catch (e) {}
+      m.questHeaven = "dragon";
+      try { m._spawnAt = performance.now(); } catch (e) {}
+      G.mobs.push(m);
+      return m;
+    } catch (e) { return null; }
+  }
+  let _dragonEnsureAt = 0;
+  function ensureQuestDragon(p) {
+    // marker passes run constantly — throttle the liveness check so the
+    // cloud keeps exactly one answer to the rooftop errand, never a flock.
+    try {
+      p = p || player();
+      if (!p || !questsUnlocked(p)) return null;
+      const st = qState(p, "dragon");
+      if (!st || st.status !== "active") return null;
+      if (p.dim !== "heaven" || p.inDungeon) return null;
+      try { if (_mock && _mock.active) return null; } catch (e) {}
+      const now = Date.now();
+      if (now - _dragonEnsureAt < 15000) return nearestDivineDragon(p);
+      _dragonEnsureAt = now;
+      return spawnQuestDragon(p);
+    } catch (e) { return null; }
+  }
+  function nearestAngelListener(p) {
+    try {
+      const G = window.Game && window.Game.G;
+      if (!G || !G.npcs || !p) return null;
+      let best = null, bd = 1e9;
+      for (const n of G.npcs) {
+        try {
+          if (!n || n.hp <= 0 || n.inParty) continue;
+          // same acceptance as the talk hook: heaven residents, or
+          // angel/heavendweller/dawn/choir/seraph by role+name.
+          let ok = false;
+          try { ok = !!isHeavenResident(n); } catch (e) { ok = false; }
+          if (!ok) {
+            try {
+              const txt = String((n && n.role) || "") + " " + String((n && n.name) || "");
+              if (/angel|heavendweller|dawn|choir|seraph/i.test(txt)) ok = true;
+            } catch (e) {}
+          }
+          if (!ok) continue;
+          const txt = String((n && n.role) || "") + " " + String((n && n.name) || "");
+          if (!/angel|heavendweller|dawn|choir|seraph/i.test(txt)) continue;
+          const nx = n.x ?? n.gx, ny = n.y ?? n.gy;
+          if (nx == null || ny == null) continue;
+          const d = Math.hypot(nx - p.x, ny - p.y);
+          if (d < bd) { bd = d; best = n; }
+        } catch (e2) {}
+      }
+      return best;
+    } catch (e) { return null; }
+  }
+  function nearestHolyBuildingSurf(p) {
+    // Any surface altar completes the water leg, so point at the nearest
+    // holy house (cathedral/church/chapel/temple/shrine/…). Probe-based
+    // like the service pins: player tile + 4 neighbours, first holy house
+    // wins — cheap enough to run per marker pass.
+    try {
+      if (!p || p.dim === "heaven" || p.inDungeon) return null;
+      if (!window.World || !window.Buildings) return null;
+      const probes = [[p.x, p.y], [p.x - 16, p.y], [p.x + 16, p.y], [p.x, p.y - 16], [p.x, p.y + 16]];
+      const seen = new Set();
+      let best = null, bd = 1e9;
+      for (const pr of probes) {
+        let s = null;
+        try { s = window.World.settlementAt(Math.floor(pr[0]), Math.floor(pr[1])); } catch (e) {}
+        if (!s) continue;
+        const sk = s.cx + "," + s.cy + ":" + s.type;
+        if (seen.has(sk)) continue;
+        seen.add(sk);
+        let list = null;
+        try { list = window.Buildings.settlementBuildings(s); } catch (e) {}
+        if (!list) continue;
+        for (const b of list) {
+          if (!b || !b.classKey) continue;
+          if (!/cathedral|church|chapel|tide_temple|shrine|sun_temple|high_temple|halo_chapel|dawn_church|radiant_cathedral/i.test(b.classKey)) continue;
+          try { if (window.Buildings.buildingCollapsed && window.Buildings.buildingCollapsed(b)) continue; } catch (e) {}
+          const bx = b.x0 + b.w / 2, by = b.y0 + b.h / 2;
+          const d = Math.hypot(bx - p.x, by - p.y);
+          if (d < bd) { bd = d; best = { x: bx, y: by }; }
+        }
+        if (seen.size > 3) break;
+      }
+      return best;
+    } catch (e) { return null; }
+  }
+  // Single target for one errand (quest log Track buttons + marker passes).
+  // Returns null when there is no single target (e.g. heaven water leg
+  // before the surface trip — any hearth gate will do).
+  function questTargetPos(p, id) {
+    try {
+      p = p || player();
+      if (!p || !questsUnlocked(p)) return null;
+      const st = qState(p, id);
+      if (!st || (st.status !== "active" && st.status !== "turnin")) return null;
+      const pp = pantheonPos();
+      if (st.status === "turnin") {
+        if (p.dim !== "heaven" || p.inDungeon) return null;
+        return { x: pp.x, y: pp.y, dim: "heaven" };
+      }
+     if (id === "dragon") {
+       if (p.dim !== "heaven" || p.inDungeon) return null;
+       const d = nearestDivineDragon(p);
+       if (d) { const dx = d.x ?? d.gx, dy = d.y ?? d.gy; if (dx != null && dy != null) return { x: dx, y: dy, dim: "heaven" }; }
+        // no fallback to the pantheon: the errand names a rooftop dragon, not
+        // the goddess (questMarkers runs ensureQuestDragon first, so a live
+        // mark exists again within a pass or two of any gap).
+        return null;
+      }
+      if (id === "return") {
+        if (p.dim !== "heaven" || p.inDungeon) return null;
+        const a = nearestAngelListener(p);
+        if (a) { const ax = a.x ?? a.gx, ay = a.y ?? a.gy; if (ax != null && ay != null) return { x: ax, y: ay, dim: "heaven" }; }
+        return { x: pp.x, y: pp.y, dim: "heaven" };
+      }
+      if (id === "water") {
+        if (p.dim === "heaven" && !p.inDungeon) {
+          if (!st.sawSurf) return null;
+          return { x: pp.x, y: pp.y, dim: "heaven" };
+        }
+        if ((p.dim === "surf" || !p.dim) && !p.inDungeon) {
+          const h = nearestHolyBuildingSurf(p);
+          if (h) return { x: h.x, y: h.y, dim: "surf" };
+          return null;
+        }
+        return null;
+      }
+      return null;
+    } catch (e) { return null; }
+  }
+  function questMarkers(p) {
+    try {
+      p = p || player();
+     if (!p || !questsUnlocked(p) || p.inDungeon) return [];
+     const out = [];
+     const pd = (p.dim === "heaven" || p.dim === "hell") ? p.dim : "surf";
+      // keep the rooftop errand's answer alive — one dawn wyrm while the hunt
+      // is on, so the 🌅 mark tracks a dragon instead of winking out.
+      try { ensureQuestDragon(p); } catch (e) {}
+     for (const d of questDefs()) {
+        let st = null;
+        try { st = qState(p, d.id); } catch (e) { st = null; }
+        if (!st || (st.status !== "active" && st.status !== "turnin")) continue;
+        const tp = questTargetPos(p, d.id);
+        if (!tp) continue;
+        const td = (tp.dim === "heaven" || tp.dim === "hell") ? tp.dim : "surf";
+        if (td !== pd) continue;
+        out.push({ x: tp.x, y: tp.y, title: d.name, glyph: "🌅", dim: td, heavenId: d.id });
+      }
+      return out;
+    } catch (e) { return []; }
+  }
   function listQuests(p) {
     try {
       p = p || player();
@@ -769,7 +1076,7 @@ window.Heaven = (() => {
           story: d.text,
           objective: objectiveFor(p, d.id),
           reward: { gold: r.gold, xp: r.xp, items: [] },
-          giver: { name: "Goddess of Dawn" },
+          giver: { name: "Vaingloria" },
           blessed: st.blessed | 0,
           sawSurf: !!st.sawSurf,
         });
@@ -886,6 +1193,7 @@ window.Heaven = (() => {
     openPantheon, startMockBattle, isMockActive, isMockWall, onPlayerDown, onGoddessDown,
     questsUnlocked, openHeavenQuests, acceptQuest, abandonQuest, turnInQuest,
     checkWaterTurnin, noteKill, questDefs, qState, rewardFor, objectiveFor,
-    listQuests, refreshQuestLog,
+    listQuests, refreshQuestLog, questTargetPos, questMarkers,
+    nearestDivineDragon, spawnQuestDragon, ensureQuestDragon,
   };
 })();

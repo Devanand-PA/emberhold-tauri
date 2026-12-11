@@ -465,47 +465,6 @@ D.dullahan_herald = (g,tint,ph)=>{
   px(g,2+A.lax,23+A.la,2,1,"#f0a090"); px(g,7+A.lax,23+A.la,1,1,"#f0a090");
 };
 
-/* ============ 10. FROSTWYRM v8 — winter spine (FIX: bigger head, more ice) ============ */
-D.frostwyrm = (g,tint,ph)=>{
-  const P=P_of(ph);
-  const ice=tint&&tint!=="#ffffff"?tint:"#bfe9ff";
-  const dk=shade(ice,-38), deep=shade(ice,-70), lite="#ffffff", steel="#7fb0d0";
-  auraShadow(g,Hb_of(P),"rgba(180,230,255,0.28)","rgba(127,212,255,0.16)");
-  spark(g,[3,8,"#fff"],[28,4,"#7fd4ff"],[26,33,"#fff"]);
-  const w0=Sg(P,0,1), w1=Sg(P,1,1), w2=Sg(P,2,1);
-  // coiled body: taller mound + scale rows + frost glow + glints
-  px(g,3+w0,29,24,7,deep); px(g,4+w0,29,22,1,steel); px(g,4+w0,29,22,1,"#fff"); px(g,4+w0,34,22,2,deep);
-  for(let x=5;x<26;x+=3){ px(g,x+w0,30,2,3,steel); px(g,x+w0,30,1,1,"#fff"); px(g,x+w0,32,1,1,deep); }
-  px(g,6+w0,30,2,2,"#7fd4ff"); px(g,12+w0,31,2,2,"#bfe8ff"); px(g,12+w0,31,2,1,"#fff"); px(g,18+w0,30,2,2,"#7fd4ff");
-  px(g,7+w1,24,17,5,dk); px(g,7+w1,24,17,1,"#fff"); px(g,7+w1,28,17,1,deep);
-  for(let x=8;x<23;x+=3){ px(g,x+w1,25,2,2,steel); px(g,x+w1,25,1,1,"#fff"); }
-  px(g,9+w1,26,2,2,"#7fd4ff"); px(g,15+w1,26,2,1,"#fff");
-  // ice-spike dorsal ridge: taller + white cores
-  px(g,5+w0,24,2,6,steel); px(g,5+w0,24,2,1,"#fff"); px(g,9+w0,23,2,7,steel); px(g,9+w0,23,2,1,"#fff");
-  px(g,13+w0,23,2,7,"#fff"); px(g,13+w0,23,2,1,"#fff"); px(g,17+w0,23,2,7,steel); px(g,17+w0,23,2,1,"#fff"); px(g,21+w0,24,2,6,steel);
-  px(g,5+w0,27,18,2,"rgba(127,212,255,0.55)");
-  // thick neck + BIG head (10x10)
-  px(g,19+w2,14,8,13,ice); px(g,19+w2,14,2,13,deep); px(g,25+w2,14,2,13,deep);
-  px(g,19+w2,14,8,2,"#fff"); px(g,19+w2,25,8,2,dk);
-  px(g,20+w2,16,1,8,"#0a2a3a"); px(g,26+w2,16,1,8,"#0a2a3a");
-  // antlers + brow + cheek plates
-  px(g,17+w2,6,3,6,steel); px(g,17+w2,6,3,1,"#fff"); px(g,25+w2,6,3,6,steel); px(g,25+w2,6,3,1,"#fff");
-  px(g,19+w2,5,2,4,"#bfe8ff"); px(g,24+w2,5,2,4,"#bfe8ff");
-  px(g,18+w2,9,10,9,ice); px(g,18+w2,9,10,1,"#fff"); px(g,18+w2,16,10,2,dk);
-  px(g,18+w2,9,2,9,deep); px(g,26+w2,9,2,9,deep);
-  g.fillStyle="#7fd4ff"; g.fillRect(19+w2,11,3,4); g.fillRect(24+w2,11,3,4);
-  g.fillStyle="#111"; g.fillRect(20+w2,12,1,3); g.fillRect(25+w2,12,1,3);
-  g.fillStyle="#fff"; g.fillRect(19+w2,11,1,1); g.fillRect(24+w2,11,1,1);
-  px(g,20+w2,10,7,1,"#0a2a3a");
-  // fanged jaw + frost breath (gapes on atk)
-  if(!P.atk){ px(g,19+w2,17,8,2,"#0a2a3a"); px(g,20+w2,17,2,2,"#fff"); px(g,24+w2,17,2,2,"#fff"); px(g,21+w2,18,4,1,"#7fd4ff"); }
-  else{ px(g,18+w2,17,3,6,"#0a2a3a"); px(g,25+w2,17,3,6,"#0a2a3a"); px(g,19+w2,18,1,4,"#fff"); px(g,26+w2,18,1,4,"#fff"); px(g,20+w2,21,6,3,"#7fd4ff"); px(g,21+w2,21,4,1,"#fff"); }
-  px(g,17+w2,18,2,3,"#7fd4ff"); px(g,27+w2,18,2,3,"#7fd4ff");
-  // gill slits + side fin + snow glints
-  px(g,19+w2,20,1,3,deep); px(g,20+w2,20,1,3,deep);
-  px(g,15+w1,26,5,3,steel); px(g,15+w1,26,5,1,"#fff");
-  px(g,6,28,1,1,"#fff"); px(g,23,29,1,1,"#fff");
-};
 
 /* ============ 11. HIVE HORNET v7 — hive opinion ============ */
 D.hive_hornet = (g,tint,ph)=>{
@@ -992,114 +951,6 @@ D.cinder_steed = (g,tint,ph)=>{
   px(g,25,23,3,1,"#5a1a0a");
 };
 
-/* ============ 23. PETER THE FALLEN v12 — VOID TYRANT PERFECTED (10/10) ============ */
-D.peter_the_fallen = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  // deep void aura + purple fire embers + floating void shards
-  g.fillStyle="rgba(130,70,230,0.32)"; g.beginPath(); g.ellipse(16,22+hb,13,15,0,0,7); g.fill();
-  g.fillStyle="rgba(160,90,255,0.22)"; g.beginPath(); g.ellipse(16,24+hb,8,11,0,0,7); g.fill();
-  px(g,2,26,1,1,"#7a4ae0"); px(g,29,14,1,1,"#d08aff"); px(g,5,33,1,1,"#7a4ae0"); px(g,27,31,1,1,"#d08aff");
-  px(g,12,1,1,1,"#fff"); px(g,24,33,1,1,"#fff");
-  px(g,1,20,1,2,"#a04aff"); px(g,30,18,1,2,"#a04aff");
-  const orb=Sg(P,1,1);
-  px(g,3+orb,5,2,2,"#a04aff"); px(g,3+orb,5,1,1,"#fff"); px(g,28-orb,7,2,2,"#a04aff"); px(g,28-orb,7,1,1,"#fff");
-  // violet fire tongues on shoulders + horns + halo (voidstalker fire)
-  const fl=P.moving?[0,1,0,-1][P.f&3]:0;
-  px(g,6+fl,10,2,3,"#7a4ae0"); px(g,6+fl,9,2,1,"#d08aff"); px(g,6+fl,9,1,1,"#fff"); px(g,6+fl,8,1,1,"#a04aff");
-  px(g,24-fl,10,2,3,"#7a4ae0"); px(g,24-fl,9,2,1,"#d08aff"); px(g,24-fl,9,1,1,"#fff"); px(g,24-fl,8,1,1,"#a04aff");
-  px(g,10,3,2,2,"#a04aff"); px(g,10,2,2,1,"#fff"); px(g,20,3,2,2,"#a04aff"); px(g,20,2,2,1,"#fff");
-  px(g,2,12,1,2,"#a04aff"); px(g,29,12,1,2,"#a04aff");
-  g.fillStyle="rgba(160,74,255,0.30)"; g.beginPath(); g.arc(7+fl,9,4,0,7); g.fill(); g.beginPath(); g.arc(25-fl,9,4,0,7); g.fill();
-  // tattered cape (violet hem + folds + clasp)
-  px(g,7,19,3,17,"#4a0a14"); px(g,12,19,3,17,"#4a0a14"); px(g,17,19,3,17,"#33070f"); px(g,22,19,3,17,"#4a0a14");
-  px(g,7,19,1,17,"#6a1a24"); px(g,22,19,1,17,"#2a050a");
-  px(g,7,35,3,1,"#a04aff"); px(g,12,35,3,1,"#a04aff"); px(g,17,35,3,1,"#a04aff"); px(g,22,35,3,1,"#a04aff");
-  px(g,14,19,4,2,"#2a0a14"); px(g,15,20,2,1,"#7a4ae0");
-  // torn void wings: larger, dark roots, violet rims, fire tips
-  g.fillStyle="#0b0716";
-  g.beginPath(); g.moveTo(11,23); g.lineTo(2,7); g.lineTo(6,6); g.lineTo(11,18); g.fill();
-  g.beginPath(); g.moveTo(11,23); g.lineTo(0,4); g.lineTo(3,4); g.lineTo(9,16); g.fill();
-  g.beginPath(); g.moveTo(21,23); g.lineTo(30,7); g.lineTo(26,6); g.lineTo(21,18); g.fill();
-  g.beginPath(); g.moveTo(21,23); g.lineTo(32,4); g.lineTo(29,4); g.lineTo(23,16); g.fill();
-  g.fillStyle="#221a52";
-  g.beginPath(); g.moveTo(9,22); g.lineTo(3,12); g.lineTo(7,13); g.lineTo(10,21); g.fill();
-  g.beginPath(); g.moveTo(23,22); g.lineTo(29,12); g.lineTo(25,13); g.lineTo(22,21); g.fill();
-  px(g,0,4,2,2,"#a04aff"); px(g,1,6,1,3,"#d08aff"); px(g,0,4,1,1,"#fff");
-  px(g,30,4,2,2,"#a04aff"); px(g,30,6,1,3,"#d08aff"); px(g,31,4,1,1,"#fff");
-  px(g,3,8,1,2,"#d08aff"); px(g,28,8,1,2,"#d08aff"); px(g,2,10,1,1,"#fff"); px(g,29,10,1,1,"#fff");
-  // legs: darker greaves, violet fire seams, heavy boots
-  px(g,10+A.lx,28+A.ld,5,8,"#0c0c12"); px(g,17+A.rx,28+A.rd,5,8,"#0c0c12");
-  px(g,12+A.lx,29+A.ld,1,6,"#a04aff"); px(g,19+A.rx,29+A.rd,1,6,"#a04aff");
-  px(g,12+A.lx,31+A.ld,1,2,"#fff");
-  px(g,10+A.lx,28+A.ld,5,1,"#2a2a38"); px(g,17+A.rx,28+A.rd,5,1,"#2a2a38");
-  px(g,9+A.lx,36+A.ld,7,3,"#050508"); px(g,16+A.rx,36+A.rd,7,3,"#050508");
-  px(g,9+A.lx,36+A.ld,7,1,"#5a3a7a");
-  // torso: black plate + MANY violet cracks + chest maw with teeth + beating heart
-  px(g,9,18,14,12,"#101016"); px(g,9,18,14,1,"#2e2e40");
-  px(g,9,18,1,12,"#23232f"); px(g,22,18,1,12,"#23232f");
-  px(g,11,20,1,4,"#5a2fb0"); px(g,20,26,1,4,"#5a2fb0"); px(g,12,24,1,3,"#a04aff"); px(g,19,21,1,3,"#a04aff"); px(g,11,27,1,2,"#7a4ae0");
-  px(g,13,22,6,4,"#0d0312");
-  px(g,13,22,6,1,"#a04aff"); px(g,13,25,6,1,"#3a2060");
-  px(g,13,22,1,2,"#fff"); px(g,18,22,1,2,"#fff");
-  px(g,14,22,1,1,"#fff"); px(g,16,22,1,1,"#fff");
-  px(g,15,23,1,2,"#ff6aff"); px(g,15,24,1,1,"#fff"); px(g,15,25,1,1,"#d08aff");
-  px(g,13,23,1,1,"#fff"); px(g,18,23,1,1,"#fff"); px(g,14,24,1,1,"#a04aff");
-  // spiked pauldrons, violet FIRE tips (tallest flames)
-  px(g,3,15,7,5,"#14141c"); px(g,3,15,7,1,"#3a3a4c");
-  px(g,22,15,7,5,"#14141c"); px(g,22,15,7,1,"#3a3a4c");
-  px(g,3,12,2,3,"#2a2a38"); px(g,3,12,2,1,"#d08aff"); px(g,3,11,2,1,"#a04aff"); px(g,3,10,1,1,"#fff"); px(g,3,9,1,1,"#a04aff");
-  px(g,5,11,2,4,"#2a2a38"); px(g,5,11,2,1,"#d08aff"); px(g,5,10,1,1,"#fff"); px(g,5,9,1,2,"#a04aff");
-  px(g,7,12,2,3,"#2a2a38"); px(g,7,12,2,1,"#d08aff"); px(g,7,11,1,1,"#fff");
-  px(g,24,12,2,3,"#2a2a38"); px(g,24,12,2,1,"#d08aff"); px(g,26,11,2,4,"#2a2a38"); px(g,26,11,2,1,"#d08aff"); px(g,26,10,1,1,"#fff"); px(g,26,9,1,2,"#a04aff");
-  px(g,28,12,1,3,"#2a2a38"); px(g,28,12,1,1,"#d08aff"); px(g,28,11,1,1,"#a04aff"); px(g,28,10,1,1,"#fff");
-  // LEFT arm + long fang claws + violet veins
-  px(g,4+A.lax,21+A.la,4,7,"#101018"); px(g,4+A.lax,21+A.la,1,7,"#5a2fb0");
-  px(g,4+A.lax,27+A.la,5,3,"#1c1c26");
-  px(g,4+A.lax,30+A.la,1,2,"#b8ac9c"); px(g,6+A.lax,30+A.la,1,2,"#e8e0d0"); px(g,8+A.lax,30+A.la,1,2,"#b8ac9c");
-  px(g,4+A.lax,23+A.la,1,3,"#a04aff");
-  // RIGHT arm + voidglass shard-blade with violet FIRE envelope + halo
-  const swb=P.atk?-7:0;
-  px(g,23+A.rax,19+A.ra+swb,4,8,"#101018");
-  px(g,23+A.rax,26+A.ra+swb,4,3,"#1c1c26");
-  g.fillStyle="rgba(160,74,255,0.35)"; g.beginPath(); g.arc(28,14+swb,6,0,7); g.fill();
-  px(g,25,7+swb,1,16,"#5a2fb0"); px(g,30,7+swb,1,16,"#5a2fb0");
-  px(g,26,8+swb,1,16,"#2a1a4a"); px(g,27,6+swb,2,18,"#a04aff"); px(g,28,7+swb,1,16,"#fff");
-  px(g,26,5+swb,3,2,"#d08aff"); px(g,27,4+swb,1,1,"#fff");
-  px(g,27,10+swb,1,2,"#fff"); px(g,27,16+swb,1,2,"#fff");
-  px(g,25,6+swb,1,3,"#a04aff"); px(g,30,6+swb,1,3,"#a04aff"); px(g,25,5+swb,1,1,"#fff"); px(g,30,5+swb,1,1,"#fff");
-  px(g,25,24+swb,4,2,"#2a1a4a"); px(g,26,24+swb,2,1,"#d08aff");
-  // BLACK DEMON MASK: violet blaze double-eye, fire tears, fanged grin
-  px(g,11+A.hx,8+hb,10,10,"#0a0a12");
-  px(g,11+A.hx,8+hb,1,10,"#1e1e2e"); px(g,20+A.hx,8+hb,1,10,"#000");
-  px(g,11+A.hx,8+hb,10,2,"#000");
-  px(g,12+A.hx,8+hb,8,1,"#a04aff");
-  px(g,12+A.hx,10+hb,8,3,"#7a4ae0"); px(g,13+A.hx,10+hb,6,2,"#d08aff");
-  px(g,12+A.hx,10+hb,3,3,"#a04aff"); px(g,17+A.hx,10+hb,3,3,"#a04aff");
-  px(g,13+A.hx,11+hb,2,1,"#fff"); px(g,18+A.hx,11+hb,1,1,"#fff");
-  px(g,13+A.hx,13+hb,1,3,"#a04aff"); px(g,18+A.hx,13+hb,1,2,"#a04aff"); px(g,13+A.hx,15+hb,1,1,"#5a2fb0");
-  px(g,12+A.hx,14+hb,1,2,"#a04aff"); px(g,19+A.hx,14+hb,1,1,"#a04aff");
-  px(g,15+A.hx,11+hb,2,1,"#fff");
-  px(g,13+A.hx,16+hb,6,2,"#000");
-  px(g,13+A.hx,16+hb,1,1,"#fff"); px(g,15+A.hx,16+hb,1,1,"#fff"); px(g,17+A.hx,16+hb,1,1,"#fff");
-  px(g,14+A.hx,17+hb,1,1,"#4a4a5e"); px(g,16+A.hx,17+hb,1,1,"#4a4a5e");
-  // long swept bone horns, violet-cracked
-  px(g,8+A.hx,7+hb,2,2,"#e8e0d0"); px(g,6+A.hx,6+hb,2,2,"#e8e0d0"); px(g,4+A.hx,5+hb,2,2,"#e8e0d0");
-  px(g,2+A.hx,3+hb,2,2,"#e8e0d0"); px(g,0+A.hx,1+hb,2,2,"#e8e0d0"); px(g,0+A.hx,0+hb,1,1,"#fff");
-  px(g,8+A.hx,8+hb,2,1,"#8a8078"); px(g,6+A.hx,7+hb,2,1,"#8a8078"); px(g,4+A.hx,6+hb,2,1,"#8a8078"); px(g,2+A.hx,4+hb,2,1,"#8a8078");
-  px(g,8+A.hx,7+hb,2,1,"#7a4ae0"); px(g,5+A.hx,6+hb,1,1,"#a04aff"); px(g,3+A.hx,4+hb,1,1,"#a04aff");
-  px(g,22+A.hx,7+hb,2,2,"#e8e0d0"); px(g,24+A.hx,6+hb,2,2,"#e8e0d0"); px(g,26+A.hx,5+hb,2,2,"#e8e0d0");
-  px(g,28+A.hx,3+hb,2,2,"#e8e0d0"); px(g,30+A.hx,1+hb,2,2,"#e8e0d0"); px(g,31+A.hx,0+hb,1,1,"#fff");
-  px(g,22+A.hx,8+hb,2,1,"#8a8078"); px(g,24+A.hx,7+hb,2,1,"#8a8078"); px(g,26+A.hx,6+hb,2,1,"#8a8078"); px(g,28+A.hx,4+hb,2,1,"#8a8078");
-  px(g,22+A.hx,7+hb,2,1,"#7a4ae0"); px(g,26+A.hx,6+hb,1,1,"#a04aff"); px(g,28+A.hx,4+hb,1,1,"#a04aff");
-  // floating broken halo: thicker, violet fire, big shards + glints
-  px(g,9,1,5,2,"#2a1a4a"); px(g,18,1,5,2,"#2a1a4a");
-  px(g,9,1,5,1,"#d08aff"); px(g,18,1,4,1,"#d08aff"); px(g,9,0,5,1,"#a04aff"); px(g,18,0,5,1,"#a04aff");
-  px(g,8,2,2,2,"#2a1a4a"); px(g,22,2,2,2,"#2a1a4a");
-  px(g,5,4,3,3,"#a04aff"); px(g,5,4,2,1,"#fff"); px(g,25,3,3,3,"#a04aff"); px(g,25,3,2,1,"#fff");
-  px(g,5,3,1,1,"#fff"); px(g,27,2,1,1,"#fff"); px(g,4,4,1,1,"#fff");
-  // ground shadow
-  g.fillStyle="rgba(0,0,0,0.30)"; g.beginPath(); g.ellipse(16,37,9,2.6,0,0,7); g.fill();
-};
 
 /* wrapper below */
 
@@ -1118,8 +969,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     const ck="R22|"+kind+"|"+(tint||"#fff")+"|"+gen+bk;
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
-    const c=document.createElement("canvas"); c.width=32; c.height=40; const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;
-    g2.clearRect(0,0,32,40);
+    const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;try{g2.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g2.clearRect(0,0,32,40);
     try{ D[kind](g2,tint||"#fff",P); }catch(e){}
     let out=c; try{ out=window.Sprites.genderFX(c,gen); }catch(e){}
     try{ cache.set(ck,out); if(cache.size>700) cache.delete(cache.keys().next().value); }catch(e){}

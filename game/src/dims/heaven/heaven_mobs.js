@@ -13,7 +13,7 @@ window.HeavenMobs = (() => {
     ["mist_choir", "Mist Choir", 240, 160, 30, 10, 3.6, 370, ["heal", "dazzle", "cleanse"], "ghost", "#d8f0ff", "serene", { docile: 1 }],
     ["brook_seraph", "Brook Seraph", 300, 140, 34, 12, 4.0, 390, ["heal", "tideburst", "cleanse"], "humanoid", "#7ac8ff", "serene", { docile: 1 }],
     ["orchard_wisp", "Orchard Wisp", 200, 140, 28, 8, 4.8, 330, ["heal", "fireball"], "ghost", "#c8ffb0", "serene", { docile: 1 }],
-    ["gilded_stag", "Gilded Stag", 380, 60, 40, 18, 4.4, 420, ["heal", "whirlwind"], "beast", "#e8d090", "serene", { docile: 1, tamable: 1 }],
+    ["gilded_stag", "Gilded Stag", 380, 60, 40, 18, 4.4, 420, ["heal", "whirlwind"], "beast", "#e8d090", "serene", { docile: 1, tamable: 1, mount: { speed: 1.7, swim: false } }],
     ["cumulus_manta", "Cumulus Manta", 340, 110, 34, 14, 4.0, 400, ["heal", "glacier"], "winged", "#ffffff", "serene", { docile: 1 }],
     ["dawn_pilgrim", "Dawn Pilgrim", 280, 150, 32, 12, 3.4, 380, ["heal", "smite", "cleanse"], "humanoid", "#f7f3ea", "serene", { docile: 1 }],
     ["lumen_cub", "Lumen Cub", 300, 60, 36, 14, 4.6, 370, ["heal", "whirlwind"], "beast", "#fff2c0", "serene", { docile: 1, tamable: 1 }],
@@ -41,12 +41,12 @@ window.HeavenMobs = (() => {
     } catch (e) { return "dawn_angel"; }
   }
   const POOLS = {
-    heaven_cloud: ["dew_sprite", "cloud_lamb", "halo_finch", "cumulus_manta", "lumen_cub", "mist_choir"],
+    heaven_cloud: ["dew_sprite", "cloud_lamb", "halo_finch", "cumulus_manta", "lumen_cub", "mist_choir", "cloud_dragon"],
     heaven_meadow: ["cloud_lamb", "gilded_stag", "lumen_cub", "sunbloom_tender", "dawn_pilgrim", "halo_finch"],
     heaven_grove: ["petal_drake", "orchard_wisp", "sunbloom_tender", "gilded_stag", "mist_choir", "dew_sprite"],
     heaven_lake: ["brook_seraph", "cumulus_manta", "dew_sprite", "orchard_wisp", "halo_finch", "mist_choir"],
     heaven_bloom: ["petal_drake", "halo_finch", "sunbloom_tender", "orchard_wisp", "mist_choir", "dew_sprite"],
-    heaven_mist: ["mist_choir", "dew_sprite", "orchard_wisp", "halo_finch", "cumulus_manta", "dawn_pilgrim"],
+    heaven_mist: ["mist_choir", "dew_sprite", "orchard_wisp", "halo_finch", "cumulus_manta", "dawn_pilgrim", "cloud_dragon", "void_dragon"],
     heaven_pasture: ["cloud_lamb", "gilded_stag", "lumen_cub", "dawn_pilgrim", "halo_finch", "sunbloom_tender"],
   };
   function install() {
@@ -54,27 +54,28 @@ window.HeavenMobs = (() => {
       const C = window.CFG;
       if (!C || !C.MOB_TEMPLATES) return false;
       const T = C.MOB_TEMPLATES;
-      for (const r of W) {
-        const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, mech, _ex] = r;
-        T[key] = { name, hp, mp, atk, def, spd, xp, abilities: abs.slice(), tint, body, heavenMech: mech, passive: true, docile: true };
-        if ((_ex || {}).tamable) T[key].tamable = true;
-      }
-      // civilized angels: docile spectator bodies (mock-battle watchers) —
-      // never wild-spawn (not in POOLS), shown in the codex like townsfolk.
-      try {
-        const ANG = [
-          ["dawn_angel", "Dawn Angel", 900, 300, 55, 22, 4.2, ["smite", "heal", "cleanse"], "humanoid", "#ffe9a0"],
-          ["choir_angel", "Choir Angel", 850, 320, 50, 20, 3.6, ["heal", "panacea", "dazzle"], "humanoid", "#eef6f2"],
-          ["seraph_guard", "Seraph Guard", 1050, 220, 62, 28, 3.8, ["smite", "shieldwall", "whirlwind"], "humanoid", "#f2e2a0"],
-          ["scroll_angel", "Scroll Angel", 800, 340, 48, 18, 3.4, ["smite", "heal", "dazzle"], "humanoid", "#f2eee4"],
-        ];
-        for (const a of ANG) {
-          T[a[0]] = { name: a[1], hp: a[2], mp: a[3], atk: a[4], def: a[5], spd: a[6], xp: 0, abilities: a[7].slice(), tint: a[9], body: a[8], heavenMech: "serene", passive: true, docile: true, civilized: true };
-        }
-      } catch (e) { }
-      for (const r of B) {
-        const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, minEff, themes, tricks, say] = r;
-        T[key] = { name, hp, mp, atk, def, spd, xp, abilities: abs.slice(), tint, body, boss: true, passive: true, docile: true, heavenBoss: true, bossMech: tricks.slice(), bossSay: say };
+     for (const r of W) {
+       const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, mech, _ex] = r;
+        T[key] = { name, hp, mp, atk, matk: atk, def, sdef: def, spd, xp, abilities: abs.slice(), tint, body, heavenMech: mech, passive: true, docile: true };
+       if ((_ex || {}).tamable) T[key].tamable = true;
+       if ((_ex || {}).mount) T[key].mount = _ex.mount;
+     }
+     // civilized angels: docile spectator bodies (mock-battle watchers) —
+     // never wild-spawn (not in POOLS), shown in the codex like townsfolk.
+     try {
+       const ANG = [
+         ["dawn_angel", "Dawn Angel", 900, 300, 55, 22, 4.2, ["smite", "heal", "cleanse"], "humanoid", "#ffe9a0"],
+         ["choir_angel", "Choir Angel", 850, 320, 50, 20, 3.6, ["heal", "panacea", "dazzle"], "humanoid", "#eef6f2"],
+         ["seraph_guard", "Seraph Guard", 1050, 220, 62, 28, 3.8, ["smite", "shieldwall", "whirlwind"], "humanoid", "#f2e2a0"],
+         ["scroll_angel", "Scroll Angel", 800, 340, 48, 18, 3.4, ["smite", "heal", "dazzle"], "humanoid", "#f2eee4"],
+       ];
+       for (const a of ANG) {
+          T[a[0]] = { name: a[1], hp: a[2], mp: a[3], atk: a[4], matk: a[4], def: a[5], sdef: a[5], spd: a[6], xp: 0, abilities: a[7].slice(), tint: a[9], body: a[8], heavenMech: "serene", passive: true, docile: true, civilized: true };
+       }
+     } catch (e) { }
+     for (const r of B) {
+       const [key, name, hp, mp, atk, def, spd, xp, abs, body, tint, minEff, themes, tricks, say] = r;
+        T[key] = { name, hp, mp, atk, matk: atk, def, sdef: def, spd, xp, abilities: abs.slice(), tint, body, boss: true, passive: true, docile: true, heavenBoss: true, bossMech: tricks.slice(), bossSay: say };
         // the reservoir's own horror lives IN the water and dives like its
         // deep-delve cousin (spawns only in large reservoirs — see spawnMobsForChunk)
         if (key === "reservoir_leviathan") { T[key].aquatic = true; T[key].diver = true; }

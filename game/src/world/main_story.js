@@ -17,7 +17,7 @@
  *  🖤 The Ashen Guide — demon defector (Ch 5 second speaker, Ch 6 whisper).
  *     A hell-born who deserted the castle garrison. Offers the HELL PATH
  *     choice: walk soft (stealth) or walk loud (bold). The castle answers each.
- *  👑 Peter the Fallen — Supreme Overlord of Hell (Ch 7/9).
+ *  👑 Peter the Dejected — Supreme Overlord of Hell (Ch 7/9).
  *     The Dawn's first champion. Volunteered to hold Hell shut from inside;
  *     the throne kept him like a trap. Tired, courteous, utterly done.
  *
@@ -244,7 +244,7 @@ window.MainStory = (() => {
       "A voice in the shard. Listen.",
       "The first Hell Fragment burns cold in your pack — and then, impossibly, morning breaks underground. " +
       "She has found you. Hear her out: the other eleven shards, the sphere, and what the far towers are for.",
-      "Listen to the Goddess of Dawn (auto — she finds you)",
+      "Listen to Vaingloria (auto — she finds you)",
       {});
     setActive(p, q);
     return q;
@@ -307,7 +307,7 @@ window.MainStory = (() => {
   }
   function startAudience(p) {
     const q = mkQuest("mq_audience", "Audience with the Fallen",
-      "Stand before Peter the Fallen and answer him.",
+      "Stand before Peter the Dejected and answer him.",
       "Level 5. The dark ends here. Peter waits dormant — approach and he will ask why you came. " +
       "Choose your words the way you would choose ground: every answer is a door. Some doors fight. One door listens. One door accuses the dawn itself.",
       "Stand before Peter on level 5 and answer his question",
@@ -321,9 +321,9 @@ window.MainStory = (() => {
     const f = flags(p);
     const bless = (f.confrontEmpathy | 0) >= (f.confrontDefy | 0) ? "dawn" : "ash";
     const q = mkQuest("mq_final_fight", "Fall of the Overlord",
-      "End Peter the Fallen. No more doors.",
-      why || "The words are spent. What remains is the oldest argument: steel. Slay Peter the Fallen on level 5 of the Supreme Overlord's Dungeon. This time he will offer no parley — and you cannot run from what you now know.",
-      "Slay 👑 Peter the Fallen (god-delve level 5)",
+      "End Peter the Dejected. No more doors.",
+      why || "The words are spent. What remains is the oldest argument: steel. Slay Peter the Dejected on level 5 of the Supreme Overlord's Dungeon. This time he will offer no parley — and you cannot run from what you now know.",
+      "Slay 👑 Peter the Dejected (god-delve level 5)",
       { blessing: bless });
     setActive(p, q);
     grantEmbers(2);
@@ -333,13 +333,13 @@ window.MainStory = (() => {
       toast(bless === "dawn" ? "🌅 Dawn's Ward settles over you — wounds close, breath steadies. Two embers burn in your pack." : "🖤 Ashen Resolve settles over you — fear goes quiet. Two embers burn in your pack.", 6000);
     } catch (e) {}
     toast("🌟 Main quest: Fall of the Overlord — slay Peter. No parley this time.", 6000);
-    banner("⚔️", "Main quest: Fall of the Overlord", "Slay Peter the Fallen");
+    banner("⚔️", "Main quest: Fall of the Overlord", "Slay Peter the Dejected");
     return q;
   }
   function startConfront(p) {
     const q = mkQuest("mq_confront", "The Goddess on Trial",
       "Track the dawn and make her answer.",
-      "Peter spared you and paid for it with exile: his seal now bars his own dungeon until you confront the Goddess of Dawn herself. " +
+      "Peter spared you and paid for it with exile: his seal now bars his own dungeon until you confront Vaingloria herself. " +
       "Find her on the SURFACE world (she walks near your first hearth when called) and press her — round after round — until her fair tale cracks and the truth comes out. Only then will the way down reopen.",
       "On the SURFACE (not in a dungeon): open 🌟 Main → 🌅 Commune to confront her (" + confrontProgress(p) + ")",
       { rounds: 0, need: 4 });
@@ -459,7 +459,7 @@ window.MainStory = (() => {
     } catch (e) { try { onDone && onDone(); } catch (e2) {} vnOpen = false; }
   }
   function goddessPseudo(tag) {
-    return { id: tag || "goddess_vision", name: "Goddess of Dawn", role: "Herald of the Morning · lv 100", lv: 100, hp: 100, maxHp: 100, gold: 0, memories: { summary: "", tail: [] }, isGoddessOutro: true, noTrade: true, kind: "goddess", tint: "#ffe9a8", appearance: null, persona: "🌅 Dawn herself speaks." };
+    return { id: tag || "goddess_vision", name: "Vaingloria", role: "Goddess of Dawn · lv 100", lv: 100, hp: 100, maxHp: 100, gold: 0, memories: { summary: "", tail: [] }, isGoddessOutro: true, noTrade: true, kind: "goddess", tint: "#ffe9a8", appearance: null, persona: "🌅 Dawn herself speaks." };
   }
   function hearthPseudo() {
     return { id: "hearthkeeper", name: "The Hearthkeeper", role: "Ember bound to your first hearth", lv: 60, hp: 60, maxHp: 60, gold: 0, memories: { summary: "", tail: [] }, isGoddessOutro: true, noTrade: true, kind: "npc", tint: "#e08a2e", appearance: null, persona: "🔥 The oldest fire on this ground speaks." };
@@ -482,7 +482,7 @@ window.MainStory = (() => {
     return lines[(Math.random() * lines.length) | 0];
   }
   function peterPseudo(m) {
-    return { id: "peter_intro", name: "Peter the Fallen", role: "Supreme Overlord of Hell · lv " + ((m && m.lv) || 125), lv: (m && m.lv) || 125, hp: (m && m.hp) || 1, maxHp: (m && m.maxHp) || 1, gold: 0, memories: { summary: "", tail: [] }, isPeterIntro: true, noTrade: true, kind: "peter_the_fallen", tint: "#0a0a0a", appearance: null, persona: "👑 The end of Hell asks why you came.", peterMobId: m && m.id };
+    return { id: "peter_intro", name: "Peter the Dejected", role: "Supreme Overlord of Hell · lv " + ((m && m.lv) || 125), lv: (m && m.lv) || 125, hp: (m && m.hp) || 1, maxHp: (m && m.maxHp) || 1, gold: 0, memories: { summary: "", tail: [] }, isPeterIntro: true, noTrade: true, kind: "peter_the_fallen", tint: "#0a0a0a", appearance: null, persona: "👑 The end of Hell asks why you came.", peterMobId: m && m.id };
   }
 
   // ---------- Ch 0: Hearthkeeper (starting VN, origin + oath) ----------
@@ -661,19 +661,19 @@ window.MainStory = (() => {
           { label: "😳 “Am I dreaming?”", next: 3 },
           originOpt,
         ] },
-      { sp: "Goddess of Dawn", text: "“I am the sunrise. Call me the <b>Goddess of Dawn</b> — One who is revered as the goddess of Emberhold itself. Herald, witness, and the one who broke the thing now burning in your pocket.<br>That shard is a splinter of the <b>Hell Heart</b>. Twelve delves hold twelve splinters. You hold the first.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“A splinter of the <b>Hell Heart</b> — the anchors that Peter the Fallen drove into the world when he took the throne below.<br>I shattered them, long ago, into the deep dungeons. Every surface delve-lord hoards <b>one distinct shard</b>. Yours is one of many.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“No — which is why you should listen twice as hard. The dreaming dead would <i>love</i> for you to sleep through me.<br>You are awake. The shard is real. I am real. If you wish to enter hell itself, you must collect eleven more of those, among the numerous scattered shards across the deep dungeons.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“Hell's shards, and no two from the same delve — the same ground twice pays only echoes. Bring any twelve together and they will remember being whole.<br><br>The sphere will wake the <b>far towers</b> — eight of them on the 1000-ring, the same ground in both worlds — and through them you will cross into <b>Hell itself</b>.<br><br><i>Mark this too:</i> the shards <b>whisper</b>. At 3, 6 and 9 you will hear Peter dreaming through them. Do not answer him. Not yet. <i>" + chroniclerQuote() + "</i>",
+      { sp: "Vaingloria", text: "“I am the sunrise. Call me <b>Vaingloria</b> — Goddess of Dawn, one revered as the goddess of Emberhold itself. Herald, witness, and the one who broke the thing now burning in your pocket.<br>That shard is a splinter of the <b>Hell Heart</b>. Twelve delves hold twelve splinters. You hold the first.”", next: 4 },
+      { sp: "Vaingloria", text: "“A splinter of the <b>Hell Heart</b> — the anchors that Peter the Dejected drove into the world when he took the throne below.<br>I shattered them, long ago, into the deep dungeons. Every surface delve-lord hoards <b>one distinct shard</b>. Yours is one of many.”", next: 4 },
+      { sp: "Vaingloria", text: "“No — which is why you should listen twice as hard. The dreaming dead would <i>love</i> for you to sleep through me.<br>You are awake. The shard is real. I am real. If you wish to enter hell itself, you must collect eleven more of those, among the numerous scattered shards across the deep dungeons.”", next: 4 },
+      { sp: "Vaingloria", text: "“Hell's shards, and no two from the same delve — the same ground twice pays only echoes. Bring any twelve together and they will remember being whole.<br><br>The sphere will wake the <b>far towers</b> — eight of them on the 1000-ring, the same ground in both worlds — and through them you will cross into <b>Hell itself</b>.<br><br><i>Mark this too:</i> the shards <b>whisper</b>. At 3, 6 and 9 you will hear Peter dreaming through them. Do not answer him. Not yet. <i>" + chroniclerQuote() + "</i>",
         opts: [
           { label: "⚔️ “I'll find them all.”", next: 5 },
           { label: "❓ “Why me? I'm nobody.”", next: 6 },
           { label: "🚪 “And if I refuse? If I sell the shard?”", next: 7 },
         ] },
-      { sp: "Goddess of Dawn", text: "“Then the dark chose better than I dared hope. Go softly, strike cleanly, and bring me no shard twice-earned.<br>Take these embers — morning you can hold. When the sphere is whole, the towers will know your tread. I will know it too.”", next: "done" },
-      { sp: "Goddess of Dawn", text: "“Because you <b>chose</b> to go down. Gods cannot unmake what a mortal never chose to touch — that is the oldest law, and Peter knows it.<br>You came into the dark with no prophecy on you. Which mean I can wield you as my blade. Take these embers, and spend them freely.”", next: "done" },
-      { sp: "Goddess of Dawn", text: "“Then the shard cools, the towers sleep, and Hell keeps its king — and one day something with your face comes up out of a delve wearing your choices.<br>Keep it. Sell it. Bury it. The dark is patient. I am merely asking — because asking is all I have left. Please.. I beg of you to fulfil my one wish.”<br><br><i>She waits. The light does not dim.</i>", next: "done" },
-      { sp: "Goddess of Dawn", text: "The light stills — sunrise holding its breath. “...The Hearthkeeper marked you, did they? Then you already know.<br>Yes, it dreams. Peter dreams of <b>merging the worlds</b> — no more dying, no more losing, no more <i>choosing</i>. It sounds like mercy, and it would leave no one free. The shards carry it like a fever.<br>Hold the line, watcher. Bring twelve together, and bring me your questions with the castle wall at your back. I will answer them <i>all</i>.”", next: "done" },
+      { sp: "Vaingloria", text: "“Then the dark chose better than I dared hope. Go softly, strike cleanly, and bring me no shard twice-earned.<br>Take these embers — morning you can hold. When the sphere is whole, the towers will know your tread. I will know it too.”", next: "done" },
+      { sp: "Vaingloria", text: "“Because you <b>chose</b> to go down. Gods cannot unmake what a mortal never chose to touch — that is the oldest law, and Peter knows it.<br>You came into the dark with no prophecy on you. Which mean I can wield you as my blade. Take these embers, and spend them freely.”", next: "done" },
+      { sp: "Vaingloria", text: "“Then the shard cools, the towers sleep, and Hell keeps its king — and one day something with your face comes up out of a delve wearing your choices.<br>Keep it. Sell it. Bury it. The dark is patient. I am merely asking — because asking is all I have left. Please.. I beg of you to fulfil my one wish.”<br><br><i>She waits. The light does not dim.</i>", next: "done" },
+      { sp: "Vaingloria", text: "The light stills — sunrise holding its breath. “...The Hearthkeeper marked you, did they? Then you already know.<br>Yes, it dreams. Peter dreams of <b>merging the worlds</b> — no more dying, no more losing, no more <i>choosing</i>. It sounds like mercy, and it would leave no one free. The shards carry it like a fever.<br>Hold the line, watcher. Bring twelve together, and bring me your questions with the castle wall at your back. I will answer them <i>all</i>.”", next: "done" },
     ];
     openVN(goddessPseudo("goddess_first"), pages, () => {
       try {
@@ -740,15 +740,15 @@ window.MainStory = (() => {
   function showHellArrival(p, done) {
     const f = flags(p); if (f.visionHell) { try { done && done(); } catch (e) {} return; }
     const pages = [
-      { sp: "Goddess of Dawn", text: "Ash takes your footprints. The sky is a wound that never quite bleeds — and then, absurd as sunrise, <b>she</b> is standing in it with cinders cooling on her shoulders.<br><br>“You crossed. Oh, brave fool. Oh, <i>lovely</i> fool. Breathe shallow here; the air remembers every oath ever broken in it.”",
+      { sp: "Vaingloria", text: "Ash takes your footprints. The sky is a wound that never quite bleeds — and then, absurd as sunrise, <b>she</b> is standing in it with cinders cooling on her shoulders.<br><br>“You crossed. Oh, brave fool. Oh, <i>lovely</i> fool. Breathe shallow here; the air remembers every oath ever broken in it.”",
         opts: [
           { label: "🏰 “Where is the castle?”", next: 1 },
           { label: "👹 “What walks here besides us?”", next: 2 },
           { label: "👑 “Tell me about Peter. No more riddles.”", next: 3 },
         ] },
-      { sp: "Goddess of Dawn", text: "“Dead center. <b>In the heart of hell</b> — where your world's first hearth would be, if this were your world. Lava moat, double ring, bone and blood and voidglass in the courts.<br>Walk it. The portal room at its heart is a mouth: five levels down, and <b>he</b> is at the bottom.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“Fiends in families — ash, blood, obsidian, bone, flesh — and the four hell holdings with their warlords. Demon holds keep hearth portals like towns, and their folk will trade with you, civil as tax collectors.<br>Sleep lightly at night: <b>succubi drink deep in the dark</b> here. And never trust a war-sign that promises mercy — the garrison at the castle offers none.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“Not yet. You have earned the <i>road</i> to him, not the <i>truth</i> of him. Ask me again with the castle wall at your back and I will tell you plainer.<br>For now: he was mine. That is the whole of it and none of it. Go — to the heart of hell — and do not let the ash memorize you.”", next: 4 },
+      { sp: "Vaingloria", text: "“Dead center. <b>In the heart of hell</b> — where your world's first hearth would be, if this were your world. Lava moat, double ring, bone and blood and voidglass in the courts.<br>Walk it. The portal room at its heart is a mouth: five levels down, and <b>he</b> is at the bottom.”", next: 4 },
+      { sp: "Vaingloria", text: "“Fiends in families — ash, blood, obsidian, bone, flesh — and the four hell holdings with their warlords. Demon holds keep hearth portals like towns, and their folk will trade with you, civil as tax collectors.<br>Sleep lightly at night: <b>succubi drink deep in the dark</b> here. And never trust a war-sign that promises mercy — the garrison at the castle offers none.”", next: 4 },
+      { sp: "Vaingloria", text: "“Not yet. You have earned the <i>road</i> to him, not the <i>truth</i> of him. Ask me again with the castle wall at your back and I will tell you plainer.<br>For now: he was mine. That is the whole of it and none of it. Go — to the heart of hell — and do not let the ash memorize you.”", next: 4 },
       { sp: "The Ashen Guide", text: "Something steps out of the ember-drift — hell-born, by the horns and the heat-shimmer, but its blade is sheathed and its hands are open. It nods to the Goddess like an old argument, and to you like a new one.<br><br>“I deserted the castle garrison. No oath left in me but this: nobody else walks in blind. Two roads to the moat, hero — <b>walk soft</b> and I'll show you the blind canyons, or <b>walk loud</b> and I'll drum the garrison out where you can see it. Choose. The castle answers each.”",
         opts: [
           { label: "🌙 “Soft. Show me the blind canyons.” (+💨 smoke)", next: 5, run: () => { const ff = flags(P()); ff.hellPath = "stealth"; try { window.Items.addItem(P(), "smoke_bomb", 2); } catch (e) {} } },
@@ -772,16 +772,16 @@ window.MainStory = (() => {
   // ---------- goddess: kicked encouragement ----------
   function showKickedEncouragement(p, done) {
     const pages = [
-      { sp: "Goddess of Dawn", text: "Light finds you the moment the dungeon spits you out — same gold, same patience, but her hands are shaking.<br><br>“You live. <i>You live.</i> Do you understand what that means? He <b>let</b> you live. Why did he let you live ? What did he see in you ? I must know.”",
+      { sp: "Vaingloria", text: "Light finds you the moment the dungeon spits you out — same gold, same patience, but her hands are shaking.<br><br>“You live. <i>You live.</i> Do you understand what that means? He <b>let</b> you live. Why did he let you live ? What did he see in you ? I must know.”",
         opts: [
           { label: "😤 “He threw me out like trash.”", next: 1 },
           { label: "😨 “I stood before him and froze.”", next: 2 },
           { label: "🤔 “He didn't feel… evil. Explain.”", next: 3 },
         ] },
-      { sp: "Goddess of Dawn", text: "“He threw you out like <i>treasure</i>. Do not waste the insult. I know him better than anyone.<br>He is still the anchor. The throne still drinks through him. His mercy will not last — go back while the door stands open.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“Then you are wise. Fear is the correct liturgy down there.<br>But fear doesn't resolve anything. You must face him, because I cannot.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“No. He doesn't <i>feel</i> evil, because he is <i>not</i> evil. He is tired.<br>Listen: whatever he told you about me, bring it to me later if you must. But first — <b>end him</b>, before his weariness spends itself on you.”", next: 4 },
-      { sp: "Goddess of Dawn", text: "“Go back down. He will not offer mercy twice — neither should you.”", next: "done" },
+      { sp: "Vaingloria", text: "“He threw you out like <i>treasure</i>. Do not waste the insult. I know him better than anyone.<br>He is still the anchor. The throne still drinks through him. His mercy will not last — go back while the door stands open.”", next: 4 },
+      { sp: "Vaingloria", text: "“Then you are wise. Fear is the correct liturgy down there.<br>But fear doesn't resolve anything. You must face him, because I cannot.”", next: 4 },
+      { sp: "Vaingloria", text: "“No. He doesn't <i>feel</i> evil, because he is <i>not</i> evil. He is tired.<br>Listen: whatever he told you about me, bring it to me later if you must. But first — <b>end him</b>, before his weariness spends itself on you.”", next: 4 },
+      { sp: "Vaingloria", text: "“Go back down. He will not offer mercy twice — neither should you.”", next: "done" },
     ];
     openVN(goddessPseudo("goddess_kicked"), pages, () => {
       try { const ff = flags(p); ff.kickedSeen = true; } catch (e) {}
@@ -802,7 +802,7 @@ window.MainStory = (() => {
     const res = f.shardResolve | 0, dou = f.shardDoubt | 0, def = f.shardDefy | 0;
     const loreN = loreReadCount(p);
     const intro = [
-      { sp: "Peter the Fallen", text: "The dark at the bottom of the world <b>sits up</b>. A black demon-mask weeping violet fire, twin burning slits glaring under a six-spear crown of bone, a third blaze eye seething on the forehead, torn wings mantled behind spiked pauldrons, a broken halo ringed in purple flame turning slow as a millstone. A heart beats in the fanged maw of his chest; his voidglass greatblade burns with the same fire — and when he swings, the burning slits go <b>white-hot</b>. His voice arrives before his mouth moves.<br><br>“Mortal. You stand at the <b>end of Hell itself</b>. The ash knows your tread. The throne knows your name before you speak it.<br><b>Why are you here?</b>”" + (res >= 2 ? "<br><br><i>He tilts his head. “You carry my dreams like orders. Disciplined. I almost hate to break you.”</i>" : def >= 2 ? "<br><br><i>He tilts his head. “You kept my dreams like knives. Careful, little keeper — knives cut the hand.”</i>" : ""),
+      { sp: "Peter the Dejected", text: "The dark at the bottom of the world <b>sits up</b>. A black demon-mask weeping violet fire, twin burning slits glaring under a six-spear crown of bone, a third blaze eye seething on the forehead, torn wings mantled behind spiked pauldrons, a broken halo ringed in purple flame turning slow as a millstone. A heart beats in the fanged maw of his chest; his voidglass greatblade burns with the same fire — and when he swings, the burning slits go <b>white-hot</b>. His voice arrives before his mouth moves.<br><br>“Mortal. You stand at the <b>end of Hell itself</b>. The ash knows your tread. The throne knows your name before you speak it.<br><b>Why are you here?</b>”" + (res >= 2 ? "<br><br><i>He tilts his head. “You carry my dreams like orders. Disciplined. I almost hate to break you.”</i>" : def >= 2 ? "<br><br><i>He tilts his head. “You kept my dreams like knives. Careful, little keeper — knives cut the hand.”</i>" : ""),
         opts: [
           { label: "⚔️ “I came to end you, Overlord.”", next: "done", run: () => { f.peterChoice = "fight"; } },
           { label: "👑 “I seek the throne of Hell.”", next: 1 },
@@ -817,30 +817,30 @@ window.MainStory = (() => {
         ).concat(
           loreN >= 10 ? [{ label: "📖 “I've read the books — all six faiths. They agree on what happened.”", next: 3, run: () => { f.peterNotedLore = true; } }] : []
         ) },
-      { sp: "Peter the Fallen", text: "A laugh like a vault door easing. “The throne. Honest hunger, at least. Sit — no, stand; the floor remembers sitters.<br>This throne is wound. Whoever holds it holds Hell <i>shut</i> — and Hell pays its keeper in everything except peace.<br>Take it, and you will understand me by winter. Break it, and you will unmake me by spring. The throne has no mercy for ones like us.”",
+      { sp: "Peter the Dejected", text: "A laugh like a vault door easing. “The throne. Honest hunger, at least. Sit — no, stand; the floor remembers sitters.<br>This throne is wound. Whoever holds it holds Hell <i>shut</i> — and Hell pays its keeper in everything except peace.<br>Take it, and you will understand me by winter. Break it, and you will unmake me by spring. The throne has no mercy for ones like us.”",
         opts: [
           { label: "⚔️ “Then I'll break it. Starting with you.”", next: "done", run: () => { f.peterChoice = "fight"; } },
           { label: "🙏 “Spare me. I don't want the throne.”", next: 2 },
           { label: "🌅 “The goddess says you must die. Is she lying?”", next: 5 },
         ] },
-      { sp: "Peter the Fallen", text: "He studies you like a stone sculpture.<br><br>“Lost. Tired. Small … I was once the same.<br>Go, then. Tell the dark you were <b>thrown out</b> - Not that she would believe it.”",
+      { sp: "Peter the Dejected", text: "He studies you like a stone sculpture.<br><br>“Lost. Tired. Small … I was once the same.<br>Go, then. Tell the dark you were <b>thrown out</b> - Not that she would believe it.”",
         opts: [
           { label: "🙏 “Thank you. I'll go.” (let him eject you)", next: "done", run: () => { f.peterChoice = "spared"; } },
           { label: "⚔️ “No. I came to finish this.” (attack!)", next: "done", run: () => { f.peterChoice = "fight"; } },
         ] },
-      { sp: "Peter the Fallen", text: (f.peterNotedOrigin && og === "ember" ? "The burning slits widen — almost warm. “Exiled. Yes. I can smell the closed door on you.<br>" : "") + (f.peterNotedLore ? "“Six faiths and you read them. Then you know the events and the lies both — rare. Rarer than knights.<br>" : "") + "“Who was I? The Dawn's <b>first champion</b> — her morning star, her blade, her beloved , her greatest mistake. I volunteered to descend and <b>hold Hell shut from the inside</b>.<br>It worked. Oh, it worked. And the throne kept its half of the bargain the way a trap keeps a mouse: fed, warm, and never leaving.<br>Ask her what she shattered to seal me. Ask her what the twelve shards <i>are</i>. Then decide which of us is the monster.”",
+      { sp: "Peter the Dejected", text: (f.peterNotedOrigin && og === "ember" ? "The burning slits widen — almost warm. “Exiled. Yes. I can smell the closed door on you.<br>" : "") + (f.peterNotedLore ? "“Six faiths and you read them. Then you know the events and the lies both — rare. Rarer than knights.<br>" : "") + "“Who was I? The Dawn's <b>first champion</b> — her morning star, her blade, her beloved , her greatest mistake. I volunteered to descend and <b>hold Hell shut from the inside</b>.<br>It worked. Oh, it worked. And the throne kept its half of the bargain the way a trap keeps a mouse: fed, warm, and never leaving.<br>Ask her what she shattered to seal me. Ask her what the twelve shards <i>are</i>. Then decide which of us is the monster.”",
         opts: [
           { label: "⚔️ “Pretty words. We end this now.”", next: "done", run: () => { f.peterChoice = "fight"; } },
           { label: "🌅 “If she's lying, I'll prove it. Give me the question.”", next: 5 },
           { label: "🙏 “I need time. Let me go.”", next: 2 },
         ] },
-      { sp: "Peter the Fallen", text: (f.peterNotedOrigin && og === "gloam" ? "“The merging. So the ember taught you to listen properly. Then hear it from the source: death is a wound, and I mean to close it — one world, no losing, no choosing. Tell me, watcher — is a cage still a cage if nothing ever wants out?<br>" : "") + "“This? My <b>waiting room</b>. Five levels of hunger above a door that never opens. The castle above is the lock; the dungeon is the keyhole; I am the key, turning slowly in my own spine.<br>The twelve shards you gathered? You reassembled a copy of my <b>mortal heart</b> ? She told you they were a seal, didn't she ?”",
+      { sp: "Peter the Dejected", text: (f.peterNotedOrigin && og === "gloam" ? "“The merging. So the ember taught you to listen properly. Then hear it from the source: death is a wound, and I mean to close it — one world, no losing, no choosing. Tell me, watcher — is a cage still a cage if nothing ever wants out?<br>" : "") + "“This? My <b>waiting room</b>. Five levels of hunger above a door that never opens. The castle above is the lock; the dungeon is the keyhole; I am the key, turning slowly in my own spine.<br>The twelve shards you gathered? You reassembled a copy of my <b>mortal heart</b> ? She told you they were a seal, didn't she ?”",
         opts: [
           { label: "⚔️ “Enough history. Fight me.”", next: "done", run: () => { f.peterChoice = "fight"; } },
           { label: "🌅 “She shattered your heart? I'll ask her to her face.”", next: 5 },
           { label: "🙏 “I didn't know. Let me leave.”", next: 2 },
         ] },
-      { sp: "Peter the Fallen", text: "The burning slits <b>narrow</b>, fire-tears brightening. The halo stops turning.<br><br>“Ah. Her. My lovely dawn, my eternal chain, my slow executioner. Did she tell you what I am? An anchor. Did she tell you what happens to a sea when its anchor is cut? No. She told you to <i>kill</i> me.<br>Go back up. <b>Ask her to her lovely face</b> — round after round, until her fair tale cracks. If you still lift your blade after that, I will meet it honestly. If you won't ask, you are merely her knife — and I do not parley with cutlery.”" + (dou >= 2 ? "<br><br><i>“You carry questions already. Good. Bring them all — she owes you every answer.”</i>" : ""),
+      { sp: "Peter the Dejected", text: "The burning slits <b>narrow</b>, fire-tears brightening. The halo stops turning.<br><br>“Ah. Her. My lovely dawn, my eternal chain, my slow executioner. Did she tell you what I am? An anchor. Did she tell you what happens to a sea when its anchor is cut? No. She told you to <i>kill</i> me.<br>Go back up. <b>Ask her to her lovely face</b> — round after round, until her fair tale cracks. If you still lift your blade after that, I will meet it honestly. If you won't ask, you are merely her knife — and I do not parley with cutlery.”" + (dou >= 2 ? "<br><br><i>“You carry questions already. Good. Bring them all — she owes you every answer.”</i>" : ""),
         opts: [
           { label: "🌅 “Give me the trial. I'll confront her.”", next: "done", run: () => { f.peterChoice = "confront"; } },
           { label: "⚔️ “No. Her knife cuts tonight.” (attack!)", next: "done", run: () => { f.peterChoice = "fight"; } },
@@ -853,7 +853,7 @@ window.MainStory = (() => {
         // audience quest completes into the branch
         try { completeActive(p, "audience:" + choice); } catch (e) {}
         if (choice === "fight") {
-          startFinal(p, "You answered with war, and he rose to meet it. Slay Peter the Fallen — no parley, no second door.");
+          startFinal(p, "You answered with war, and he rose to meet it. Slay Peter the Dejected — no parley, no second door.");
           try { beginPeterFight("“THEN FALL.”"); } catch (e) {}
         } else if (choice === "spared") {
           flags(p).mercyUsed = true;
@@ -872,7 +872,7 @@ window.MainStory = (() => {
     const p = P();
     try { window.__peterMob = m; } catch (e) {}
     const pages = [
-      { sp: "Peter the Fallen", text: "He is already standing. The burning slits have gone <b>white-hot</b>; the broken halo turns the wrong way, ringed in purple flame; the fire-wreathed greatblade drinks the light; the heart in his fanged chest-maw beats faster.<br><br>“You returned. Good. The words are spent — <b>no more doors, no more trials</b>. Lift your blade, petty knife of the dawn, and let us finish it.”",
+      { sp: "Peter the Dejected", text: "He is already standing. The burning slits have gone <b>white-hot</b>; the broken halo turns the wrong way, ringed in purple flame; the fire-wreathed greatblade drinks the light; the heart in his fanged chest-maw beats faster.<br><br>“You returned. Good. The words are spent — <b>no more doors, no more trials</b>. Lift your blade, petty knife of the dawn, and let us finish it.”",
         opts: [
           { label: "⚔️ “For the Dawn!” (attack!)", next: "done" },
           { label: "🗡️ “For myself. For everyone.” (attack!)", next: "done" },
@@ -906,6 +906,11 @@ window.MainStory = (() => {
       G.dungeon = null; G.mobs = []; G.projectiles = []; G.shadowClones = []; G.bossSpawned = false;
       try { if (window.World && window.World.setDim) window.World.setDim("hell"); } catch (e) {}
       try { p.dim = "hell"; } catch (e2) {}
+      // Veil up: hell ground streams in behind it, never over the old.
+      // Drop the old dimension's streaming state FIRST (like every other
+      // dim transit) so no stale chunk can render, vet or save as hell.
+      try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil("🚪 Peter casts you out…"); } catch (eV) {}
+      try { G.chunks = new Map(); G.npcs = []; } catch (eC) {}
       // land outside the castle ring, on walkable ground
       let nx = 70, ny = 0;
       try {
@@ -921,9 +926,24 @@ window.MainStory = (() => {
       try { G.mobs = []; G.projectiles = []; } catch (e2) {}
       (async () => {
         try { if (window.Game.ensureChunks) await window.Game.ensureChunks(); } catch (e) {}
+        // the pre-stream guess above vets against unloaded ground (walkable
+        // refuses it, so it usually keeps the 70,0 fallback): re-vet now that
+        // the real hell ground is in, and sidestep onto walkable stone.
+        try {
+          if (window.Game && !window.Game.walkable(p.x, p.y)) {
+            outer: for (let r = 0; r <= 14; r++) {
+              for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+                if (window.Game.walkable(p.x + dx, p.y + dy)) { p.x += dx; p.y += dy; break outer; }
+              }
+            }
+            try { p.posByDim = p.posByDim || {}; p.posByDim.hell = { x: p.x, y: p.y }; } catch (eP) {}
+          }
+        } catch (eW) {}
         try { if (window.Game.refreshNpcCache) await window.Game.refreshNpcCache(true); } catch (e2) {}
         try { if (window.Game.summonParty) window.Game.summonParty({ quiet: true }); } catch (e3) {}
         try { if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround(); } catch (e4) {}
+        try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(null); } catch (eV2) {}
         try { window.UI.toast(why === "confront" ? "🚪 Peter ejects you — his seal bars the dungeon until you confront the Goddess." : "🚪 Peter casts you out of his dungeon — alive, which is more than he offers most.", 6000); } catch (e5) {}
         try { if (window.UI && window.UI.drawMinimap) window.UI.drawMinimap(); } catch (e6) {}
         try { window.Game.saveGame(true); } catch (e7) {}
@@ -946,51 +966,51 @@ window.MainStory = (() => {
       : (f.shardResolve | 0) >= 2 ? "“You counted like a mason and never answered him. Good. Discipline deserves honesty, so ask — I will not run.”"
       : null;
     const pages = [
-      { sp: "Goddess of Dawn", text: "You speak her name into morning light — and morning <b>answers</b>, too fast, too guilty-fast. She stands in ordinary daylight like a woman caught mid-letter.<br><br>“You called. From the surface, no less. … He let you live. Then he sent you to <i>me</i>. Say it plainly. What does my champion accuse me of?”" + (dreamLine ? "<br><br>" + dreamLine : ""),
+      { sp: "Vaingloria", text: "You speak her name into morning light — and morning <b>answers</b>, too fast, too guilty-fast. She stands in ordinary daylight like a woman caught mid-letter.<br><br>“You called. From the surface, no less. … He let you live. Then he sent you to <i>me</i>. Say it plainly. What does my champion accuse me of?”" + (dreamLine ? "<br><br>" + dreamLine : ""),
         opts: [
           { label: "⚖️ “He says you lie. That the shards are his heart.”", next: 1, run: () => { f.confrontPress = press + 1; } },
           { label: "💔 “He says you shattered him to seal him.”", next: 1, run: () => { f.confrontPress = press + 1; } },
           { label: "🌅 “I don't accuse. I need the truth.”", next: 2, run: () => { f.confrontEmpathy = empathy + 1; } },
         ].concat(f.origin === "gloam" ? [{ label: "🕳️ “I dream his dreams. Tell me about the merging — plainly.”", next: 6, run: () => { f.confrontPress = (f.confrontPress | 0) + 1; f.confrontDefy = (f.confrontDefy | 0) + 1; } }] : []) },
-      { sp: "Goddess of Dawn", text: "“Careful. Accusations are doors too. … Yes. The shards <b>are</b> his many mortal hearts — cut small, while it was still mortal, so the throne could never digest it whole. I scattered them among delve-lords and called it a seal.<br>But it wasn't a lie - it <i>was</i> a seal : while his heart lay scattered, the throne could not finish him. Ask your next question.”",
+      { sp: "Vaingloria", text: "“Careful. Accusations are doors too. … Yes. The shards <b>are</b> his many mortal hearts — cut small, while it was still mortal, so the throne could never digest it whole. I scattered them among delve-lords and called it a seal.<br>But it wasn't a lie - it <i>was</i> a seal : while his heart lay scattered, the throne could not finish him. Ask your next question.”",
         opts: [
           { label: "👑 “Why twelve? Why delves?”", next: 3, run: () => { f.confrontPress = (f.confrontPress | 0) + 1; } },
           { label: "💔 “Did you love him?”", next: 4, run: () => { f.confrontEmpathy = (f.confrontEmpathy | 0) + 1; } },
           { label: "😠 “You used me as a knife.”", next: 5, run: () => { f.confrontDefy = (f.confrontDefy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "“Then here is a true thing, freely given: Peter was my <b>first champion</b> — mortal, laughing, stupid-brave. When Hell pressed up, he <b>volunteered</b> to descend and hold it shut from the inside.<br>It worked. The throne kept him the way a trap keeps a mouse. Ask on. I will not run from the next one.”",
+      { sp: "Vaingloria", text: "“Then here is a true thing, freely given: Peter was my <b>first champion</b> — mortal, laughing, stupid-brave. When Hell pressed up, he <b>volunteered</b> to descend and hold it shut from the inside.<br>It worked. The throne kept him the way a trap keeps a mouse. Ask on. I will not run from the next one.”",
         opts: [
           { label: "👑 “Why twelve shards?”", next: 3, run: () => { f.confrontPress = (f.confrontPress | 0) + 1; } },
           { label: "💔 “Did you love him?”", next: 4, run: () => { f.confrontEmpathy = (f.confrontEmpathy | 0) + 1; } },
           { label: "😠 “You used me.”", next: 5, run: () => { f.confrontDefy = (f.confrontDefy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "“Twelve ? My dear, I cut his hearts into many, many pieces. It just happened to be so that twelve of them could remake a copy of his heart.”",
+      { sp: "Vaingloria", text: "“Twelve ? My dear, I cut his hearts into many, many pieces. It just happened to be so that twelve of them could remake a copy of his heart.”",
         opts: [
           { label: "💔 “Did you love him? Plainly.”", next: 4, run: () => { f.confrontEmpathy = (f.confrontEmpathy | 0) + 1; } },
           { label: "⚔️ “Then why must he die? Why not free him?”", next: 6 },
         ] },
-      { sp: "Goddess of Dawn", text: "The light goes very still. When she speaks again the herald is gone and only the woman is left.<br><br>“Yes. Beyond liturgy, beyond sense, beyond the centuries I have practiced not saying it. He was my morning star. I have loved nothing since the way I loved his laugh.<br>And I will love him <b>dead</b> before I love him <b>throned</b>. That is the whole of it. Ask me why he cannot simply be freed.”",
+      { sp: "Vaingloria", text: "The light goes very still. When she speaks again the herald is gone and only the woman is left.<br><br>“Yes. Beyond liturgy, beyond sense, beyond the centuries I have practiced not saying it. He was my morning star. I have loved nothing since the way I loved his laugh.<br>And I will love him <b>dead</b> before I love him <b>throned</b>. That is the whole of it. Ask me why he cannot simply be freed.”",
         opts: [
           { label: "⚔️ “Why can't he be freed?”", next: 6 },
           { label: "🌅 “I'm sorry. Truly.”", next: 6, run: () => { f.confrontEmpathy = (f.confrontEmpathy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "She flinches — honestly flinches. “Fair. I <b>did</b> use you. Gods cannot unmake what they love; only a mortal who <b>chooses freely</b> can cut an anchor.<br>Every knight I sent before you carried my prophecy like a leash — so their choice was never free, and the throne ate them. You came with no prophecy. You chose every step. That is why your blade can do what mine cannot.”",
+      { sp: "Vaingloria", text: "She flinches — honestly flinches. “Fair. I <b>did</b> use you. Gods cannot unmake what they love; only a mortal who <b>chooses freely</b> can cut an anchor.<br>Every knight I sent before you carried my prophecy like a leash — so their choice was never free, and the throne ate them. You came with no prophecy. You chose every step. That is why your blade can do what mine cannot.”",
         opts: [
           { label: "⚔️ “Then why must he die?”", next: 6 },
           { label: "😠 “That's still using me.”", next: 6, run: () => { f.confrontDefy = (f.confrontDefy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "“Because he <i>is</i> the cork and the wine both. While he sits the throne, Hell stays <b>shut</b> — but it also stays <b>hungry</b>, drinking through him, growing through him. He dreams of unmaking death by <b>merging the worlds</b>: no more dying, no more losing — and no more choosing, either. It sounds like mercy, and it would leave no one free.<br>Cut the anchor and Hell loses its throat. The fiends remain, the ash remains — but the <b>hunger with a will</b> ends. That is why he must die, and why it must be <b>you</b>, freely, face to face, with the whole truth in your hands.”<br><br><i>Mark this, since you pressed this far:</i> the towers were my seal-stitches; the sphere your needle. The castle garrison knows its master is dying — expect no mercy on your return.",
+      { sp: "Vaingloria", text: "“Because he <i>is</i> the cork and the wine both. While he sits the throne, Hell stays <b>shut</b> — but it also stays <b>hungry</b>, drinking through him, growing through him. He dreams of unmaking death by <b>merging the worlds</b>: no more dying, no more losing — and no more choosing, either. It sounds like mercy, and it would leave no one free.<br>Cut the anchor and Hell loses its throat. The fiends remain, the ash remains — but the <b>hunger with a will</b> ends. That is why he must die, and why it must be <b>you</b>, freely, face to face, with the whole truth in your hands.”<br><br><i>Mark this, since you pressed this far:</i> the towers were my seal-stitches; the sphere your needle. The castle garrison knows its master is dying — expect no mercy on your return.",
         opts: [
           { label: "⚔️ “I believe you. I'll finish it.” (lift the seal)", next: "done", run: () => { f.confrontDone = true; } },
           { label: "🔍 “Prove it. Show me one memory.”", next: 7 },
           { label: "🚪 “You used me — I refuse.”", next: 8, run: () => { f.confrontDefy = (f.confrontDefy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "She touches your brow. Light, cinder, a young man's laugh, a volunteer stepping down into dark with a torch held high — <i>for everyone</i> — and centuries of a woman counting shards like beads.<br><br>“There. My proof and my shame together. Now — will you finish it?”",
+      { sp: "Vaingloria", text: "She touches your brow. Light, cinder, a young man's laugh, a volunteer stepping down into dark with a torch held high — <i>for everyone</i> — and centuries of a woman counting shards like beads.<br><br>“There. My proof and my shame together. Now — will you finish it?”",
         opts: [
           { label: "⚔️ “Yes. I'll finish it.” (lift the seal)", next: "done", run: () => { f.confrontDone = true; } },
           { label: "🚪 “I still refuse.”", next: 8, run: () => { f.confrontDefy = (f.confrontDefy | 0) + 1; } },
         ] },
-      { sp: "Goddess of Dawn", text: "“Then refuse — and watch the refusal rot. The throne will still drink. The ash will still spread. And one day something wearing your face will walk up out of a dungeon someday as someone like Peter.<br>I will not compel you. I <i>cannot</i>. But I will wait — right here, in this light — until you choose again. The seal holds until you do.”",
+      { sp: "Vaingloria", text: "“Then refuse — and watch the refusal rot. The throne will still drink. The ash will still spread. And one day something wearing your face will walk up out of a dungeon someday as someone like Peter.<br>I will not compel you. I <i>cannot</i>. But I will wait — right here, in this light — until you choose again. The seal holds until you do.”",
         opts: [
           { label: "⚔️ “…Fine. I'll do it. For everyone.” (lift the seal)", next: "done", run: () => { f.confrontDone = true; } },
           { label: "🌅 “Give me a moment.” (leave, come back)", next: "done", run: () => { /* leave seal shut */ } },
@@ -1034,28 +1054,28 @@ window.MainStory = (() => {
       ? "“You argued with me to my face and chose anyway. The dawn will remember that longer than obedience.<br>Come — your first dawn is still keeping your footprints. And take this counsel: watch the dark. Properly. Someone should.”"
       : "“Home, then — to where you began. The fiends remain, the ash remains, but the hunger with a will is ended. Holds will quarrel. Delves will still stir. But no throne will ever again dream your name in the dark.<br>Come — I carry you to your first dawn.”";
     const pages = [
-      { sp: "Goddess of Dawn", text: "Morning breaks in Hell — actual morning, gold on ash, impossible and gentle. She stands in it, tired and incandescent at once.<br><br>“It is done, hero. The <b>Supreme Overlord of Hell</b> has fallen by your hand, and the dark below loosens its grip on the world.”",
+      { sp: "Vaingloria", text: "Morning breaks in Hell — actual morning, gold on ash, impossible and gentle. She stands in it, tired and incandescent at once.<br><br>“It is done, hero. The <b>Supreme Overlord of Hell</b> has fallen by your hand, and the dark below loosens its grip on the world.”",
         opts: [
           { label: "🌅 “It's over? Truly?”", next: 1 },
           { label: "😮 “You came. In Hell. Again.”", next: 1 },
         ] },
-      { sp: "Goddess of Dawn", text: truth + "<br><br><i>Of your road, minstrel-brief:</i> " + adv,
+      { sp: "Vaingloria", text: truth + "<br><br><i>Of your road, minstrel-brief:</i> " + adv,
         opts: [
           { label: "🌅 “Carry me home.”", next: 2 },
           { label: "❓ “What happens to Hell now?”", next: 3 },
           { label: "👑 “The throne — what becomes of it?”", next: 4 },
         ] },
-      { sp: "Goddess of Dawn", text: endWord + "<br><br><i>At your feet the broken throne cools. One splinter glows faintly — small enough to carry. <b>Take it, or let it crumble?</b></i>",
+      { sp: "Vaingloria", text: endWord + "<br><br><i>At your feet the broken throne cools. One splinter glows faintly — small enough to carry. <b>Take it, or let it crumble?</b></i>",
         opts: [
           { label: "👑 “I'll carry a sliver. Someone should remember.” (+keepsake)", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = true; try { window.Items.addItem(P(), "throne_sliver", 1); } catch (e) {} } },
           { label: "🌅 “Let it crumble. No more anchors.”", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = false; grantEmbers(2); } },
         ] },
-      { sp: "Goddess of Dawn", text: "“It starves, properly, like any wilderness — instead of <i>wanting</i>. The holdings will quarrel without their throat. Delves will still birth lords, towers will still hum — but no will gathers them now.<br>And you? You go home. Come — your first dawn is still keeping your footprints.<br><br><i>At your feet the broken throne cools. One splinter glows faintly — small enough to carry. <b>Take it, or let it crumble?</b></i>”",
+      { sp: "Vaingloria", text: "“It starves, properly, like any wilderness — instead of <i>wanting</i>. The holdings will quarrel without their throat. Delves will still birth lords, towers will still hum — but no will gathers them now.<br>And you? You go home. Come — your first dawn is still keeping your footprints.<br><br><i>At your feet the broken throne cools. One splinter glows faintly — small enough to carry. <b>Take it, or let it crumble?</b></i>”",
         opts: [
           { label: "👑 “I'll carry a sliver. Someone should remember.” (+keepsake)", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = true; try { window.Items.addItem(P(), "throne_sliver", 1); } catch (e) {} } },
           { label: "🌅 “Let it crumble.”", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = false; grantEmbers(2); } },
         ] },
-      { sp: "Goddess of Dawn", text: "“Broken. Scattered. Crumbled to cold iron and old intent — by <i>your</i> hand, freely chosen, which is the only unmaking that holds.<br>One splinter still glows, small enough to carry. It dreams faintly of being held. Most would call that a warning. The Hearthkeeper would call it a <i>souvenir</i>.<br><b>Take it, or let it crumble?</b>”",
+      { sp: "Vaingloria", text: "“Broken. Scattered. Crumbled to cold iron and old intent — by <i>your</i> hand, freely chosen, which is the only unmaking that holds.<br>One splinter still glows, small enough to carry. It dreams faintly of being held. Most would call that a warning. The Hearthkeeper would call it a <i>souvenir</i>.<br><b>Take it, or let it crumble?</b>”",
         opts: [
           { label: "👑 “Souvenir. Someone should remember.” (+keepsake)", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = true; try { window.Items.addItem(P(), "throne_sliver", 1); } catch (e) {} } },
           { label: "🌅 “Let it all crumble.”", next: "done", run: () => { const ff = flags(P()); ff.ending = ending; ff.endingKeep = false; grantEmbers(2); } },
@@ -1078,6 +1098,8 @@ window.MainStory = (() => {
       try { p.inDungeon = null; p.dungeonLevel = 1; G.dungeon = null; G.mobs = []; G.projectiles = []; G.shadowClones = []; G.bossSpawned = false; } catch (e) {}
       try { if (window.World && window.World.setDim) window.World.setDim("surf"); } catch (e2) {}
       try { p.dim = "surf"; } catch (e3) {}
+      // Veil up: surface ground streams in behind it, never over the old.
+      try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil("🌅 The goddess carries you home…"); } catch (eV) {}
       try { p.posByDim = p.posByDim || {}; p.posByDim.hell = p.posByDim.hell || { x: p.x, y: p.y }; } catch (e4) {}
       // initial spawn: player's recorded spawn, else 2.5,4.5
       let sx = 2.5, sy = 4.5;
@@ -1096,6 +1118,7 @@ window.MainStory = (() => {
         if (window.Game.ensureChunks) await window.Game.ensureChunks();
         if (window.Game.refreshNpcCache) await window.Game.refreshNpcCache(true);
         try { if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround(); } catch (e8) {}
+        try { if (window.Game && window.Game.setDimVeil) window.Game.setDimVeil(null); } catch (eV2) {}
         try { if (window.Items && window.Items.addItem) window.Items.addItem(p, "heavenly_sphere", 1); } catch (eg) {}
         try { p.heavenUnlocked = true; } catch (eg2) {}
         toast("🌅 The goddess sets you down where it all began — and presses a HEAVENLY SPHERE into your hand. \u201cEvery hearth that knows your name can lift you to the same ground in heaven now.\u201d", 8000);
@@ -1154,6 +1177,8 @@ window.MainStory = (() => {
   // ---------- hooks ----------
   function onDungeonEntry(baseId, level, dungeonName) {
     try {
+      // Root Hollow is a peaceful home, not a delve — never binds Echoes.
+      try { if (/_G(_L\d+)?$/.test(String(baseId || ""))) return; } catch (eG) { return; }
       const p = P(); if (!p) return;
       const ms = ensure(p);
       if (purgePlaceholders(ms)) save();
@@ -1229,8 +1254,10 @@ window.MainStory = (() => {
         if (have >= need) {
           completeActive(p, "cleared");
           sfxLevel();
-          // the shard itself is paid by the final portal, not the kill
-          toast("🌟 Delve cleared! Step through the bottom portal to daylight to claim your 🩸 Hell Fragment…", 6000);
+          // the payout itself is paid by the final portal, not the kill —
+          // mirage castles pay mythril steel, never a shard.
+          const isM = (() => { try { return /_M$/.test(String(baseId || "").replace(/_L\d+$/, "")); } catch (e) { return false; } })();
+          toast(isM ? "🌟 Delve cleared! Step through the bottom portal to daylight to claim your mythril prize…" : "🌟 Delve cleared! Step through the bottom portal to daylight to claim your 🩸 Hell Fragment…", 6000);
         }
         save();
         try { if (window.UI && window.UI.renderQuests) window.UI.renderQuests(); } catch (e) {}
@@ -1658,7 +1685,7 @@ window.MainStory = (() => {
         f.banGodDelve = false;
         startEpilogue(p);
         save();
-        try { toast("👑 Peter the Fallen has fallen — the goddess comes to carry the witnesses home.", 7000); } catch (e2) {}
+        try { toast("👑 Peter the Dejected has fallen — the goddess comes to carry the witnesses home.", 7000); } catch (e2) {}
         setTimeout(() => { try { showEpilogue(P(), hadConfront); } catch (e) {} }, 900);
       } else {
         completeChainForPeterSlain(p, true);
@@ -1667,7 +1694,7 @@ window.MainStory = (() => {
         f.banGodDelve = false;
         f.storyDone = true;
         save();
-        try { toast("👑 Peter the Fallen has fallen — your Main story closes with his. (see 🌟 Main)", 7000); } catch (e2) {}
+        try { toast("👑 Peter the Dejected has fallen — your Main story closes with his. (see 🌟 Main)", 7000); } catch (e2) {}
       }
       return true;
     } catch (e) { return false; }
@@ -1691,39 +1718,41 @@ window.MainStory = (() => {
     try { if (q && q.objective) return q.objective; } catch (e) {}
     return "Aid the realm.";
   }
-  function targetPos(q) {
-    try {
-      if (!q) return null;
-      if (q.id === "mq_hearth_spark") { const h = homeHearthPos(P()); return h ? { x: h.x, y: h.y, dungeon: false } : null; }
-      if (q.id === "mq_first_delve" && q.data && q.data.gx != null) return { x: q.data.gx, y: q.data.gy, dungeon: false };
-      if (q.id === "mq_towers") {
-        const p = P();
-        let best = null, bd = 1e18;
-        try {
-          const arr = (window.Hell && window.Hell.SURFACE_TOWERS) || [];
-          const aim = flags(p).towerAim;
-          if (aim) {
-            const want = arr.filter(t => {
-              const dx = t.x, dy = t.y;
-              if (aim === "E") return dx > 500 && Math.abs(dy) < 400;
-              if (aim === "W") return dx < -500 && Math.abs(dy) < 500;
-              if (aim === "N") return dy < -500;
-              if (aim === "S") return dy > 500;
-              return true;
-            });
-            const pool = want.length ? want : arr;
-            for (const t of pool) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < bd) { bd = d; best = t; } }
-          } else {
-            for (const t of arr) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < bd) { bd = d; best = t; } }
-          }
-          if (best) return { x: best.x, y: best.y, dungeon: false };
-        } catch (e) {}
-        return null;
-      }
-      if (q.id === "mq_heart_castle" || q.id === "mq_audience" || q.id === "mq_final_fight") return { x: 0, y: 0, dungeon: false, hell: true };
-      return null;
-    } catch (e) { return null; }
-  }
+ function targetPos(q) {
+   try {
+     if (!q) return null;
+      // dim-local targets: surf legs never mark hell/heaven ground and the
+      // hell legs never mark the surface (same numbers, separate worlds).
+      if (q.id === "mq_hearth_spark") { const h = homeHearthPos(P()); return h ? { x: h.x, y: h.y, dungeon: false, dim: "surf" } : null; }
+      if (q.id === "mq_first_delve" && q.data && q.data.gx != null) return { x: q.data.gx, y: q.data.gy, dungeon: false, dim: (q.data.dim === "hell" || q.data.dim === "heaven" || q.data.dim === "surf") ? q.data.dim : "surf" };
+     if (q.id === "mq_towers") {
+       const p = P();
+       let best = null, bd = 1e18;
+       try {
+         const arr = (window.Hell && window.Hell.SURFACE_TOWERS) || [];
+         const aim = flags(p).towerAim;
+         if (aim) {
+           const want = arr.filter(t => {
+             const dx = t.x, dy = t.y;
+             if (aim === "E") return dx > 500 && Math.abs(dy) < 400;
+             if (aim === "W") return dx < -500 && Math.abs(dy) < 500;
+             if (aim === "N") return dy < -500;
+             if (aim === "S") return dy > 500;
+             return true;
+           });
+           const pool = want.length ? want : arr;
+           for (const t of pool) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < bd) { bd = d; best = t; } }
+         } else {
+           for (const t of arr) { const d = Math.hypot(t.x - p.x, t.y - p.y); if (d < bd) { bd = d; best = t; } }
+         }
+          if (best) return { x: best.x, y: best.y, dungeon: false, dim: "surf" };
+       } catch (e) {}
+       return null;
+     }
+      if (q.id === "mq_heart_castle" || q.id === "mq_audience" || q.id === "mq_final_fight") return { x: 0, y: 0, dungeon: false, hell: true, dim: "hell" };
+     return null;
+   } catch (e) { return null; }
+ }
   function statusLine(p) {
     try {
       const ms = ensure(p); if (!ms) return "";
@@ -1744,9 +1773,8 @@ window.MainStory = (() => {
       const wrap = function (kind, tint, seed, gear, app, gen, ph) {
         if (kind === "goddess") {
           try {
-            const c = document.createElement("canvas"); c.width = 32; c.height = 40;
-            const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-            g.clearRect(0, 0, 32, 40);
+            const c = document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2);
+            const g = c.getContext("2d"); g.imageSmoothingEnabled=false;try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0, 0, 32, 40);
             const px = (gg, x, y, w, h, col) => { gg.fillStyle = col; gg.fillRect(x, y, w, h); };
             let P2 = { f: 0, moving: false, hurt: false, atk: false, atkKind: "melee", idle: 0, t: 0 };
             let A = { lx: 0, rx: 0, ld: 0, rd: 0, lax: 0, rax: 0, la: 0, ra: 0, hx: 0 }, hb = 0;

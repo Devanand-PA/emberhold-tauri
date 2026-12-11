@@ -22,7 +22,7 @@
      in commissions too (first finisher wins) via guildClaim/guildComm sync.
 */
 window.Guild = (() => {
-  const MAX_ACTIVE = 3;
+  const MAX_ACTIVE = 20;
   const BOARD_SIZE = 4;
   const BOARD_POOL = 8;
   const ROTATE_MS = 5 * 60 * 1000;
@@ -45,8 +45,8 @@ window.Guild = (() => {
   const RANK_NEED = [0, 5, 10, 30, 100, 200, 300];
 
   const GUILD_KEYS = {
-    guildhall: 1, khan_hall: 1, terrace_hall: 1, ice_hall: 1,
-    mead_hall: 1, great_hall: 1, bull_hall: 1, moss_hall: 1,
+    guildhall: 1, khan_hall: 1, terrace_hall: 1,
+    mead_hall: 1, bull_hall: 1, moss_hall: 1,
     wight_throne: 1, kobold_nook: 1, alpha_mound: 1, matriarch_perch: 1,
     orc_hall: 1, tavern_hall: 1,
   };
@@ -117,9 +117,9 @@ window.Guild = (() => {
     }
   } catch (e) {}
 
-  const APEX_KINDS = ["peak_dragon", "frostwyrm", "mire_hydra", "tempest_roc", "prism_colossus", "umbral_wyrm"];
-  const APEX_BIOME = { peak_dragon: ["mountain", "volcano"], frostwyrm: ["frostcrown"], mire_hydra: ["blightmire"], tempest_roc: ["stormcrag"], prism_colossus: ["crystal_scar"], umbral_wyrm: ["umbral_waste"] };
-  const APEX_AURA_LABEL = { peak_dragon: "❄️ hailstorm lair", frostwyrm: "❄️ whiteout lair", mire_hydra: "☠️ miasma lair", tempest_roc: "⛈️ stormwall lair", prism_colossus: "✨ soul-glare lair", umbral_wyrm: "🌑 voidchill lair" };
+  const APEX_KINDS = ["peak_dragon", "frostwyrm", "mire_hydra", "tempest_roc", "prism_colossus", "umbral_wyrm", "black_dragon", "bone_dragon", "void_dragon", "cloud_dragon", "ground_dragon"];
+  const APEX_BIOME = { peak_dragon: ["mountain", "volcano"], frostwyrm: ["frostcrown"], mire_hydra: ["blightmire"], tempest_roc: ["stormcrag"], prism_colossus: ["crystal_scar"], umbral_wyrm: ["umbral_waste"], black_dragon: ["mountain", "volcano"], bone_dragon: ["umbral_waste"], void_dragon: ["umbral_waste"], cloud_dragon: ["mountain", "stormcrag"], ground_dragon: ["wild", "plains", "desert"] };
+  const APEX_AURA_LABEL = { peak_dragon: "❄️ hailstorm lair", frostwyrm: "❄️ whiteout lair", mire_hydra: "☠️ miasma lair", tempest_roc: "⛈️ stormwall lair", prism_colossus: "✨ soul-glare lair", umbral_wyrm: "🌑 voidchill lair", black_dragon: "🖤 ironshade lair", bone_dragon: "🦴 gravechill lair", void_dragon: "🕳️ hungering void lair", cloud_dragon: "🌫️ whiteout veil lair", ground_dragon: "🌪️ sandstorm lair" };
 
   // rank gating: minRank per target. Peak-dragon-tier at Dragonbone (4),
   // hell fiends only at Oblivion (5).
@@ -131,7 +131,7 @@ window.Guild = (() => {
     cultist: 2, mummy: 2, outlaw: 2, harpy: 2, rime_wolf: 2, shiver_owl: 2, sandmaw: 2, leshy: 2, draugr: 2, kelpie: 1, nokk: 2, sobek_spawn: 2, coral_crab: 2, siren: 2, goblin_shaman: 2, troll_whelp: 2, kobold_shaman: 2,
     wraith: 2, striga: 2, naga: 2, mire_lurker: 2, gloomspinner: 2, banshee: 2, yeti: 2, stymphalian: 2, tengu_crow: 2, cyclops_whelp: 2, sphinx_cub: 2, lamassu_cub: 2, lindworm: 2, tidecaller: 2, wreck_eel: 2, dystopia: 2,
     dullahan_herald: 3, utukku: 3, gasha_skull: 3, jiangshi: 3, wyvern_fledgling: 3, hydra_spawn: 3, valkyrie_renegade: 3, oni_imp: 3, chimera_cub: 3, cinder_steed: 3, magma_tortoise: 3, magma_eel: 3, cinder_maw: 3, deepmaw: 3, abyss_serpent: 3, phoenix: 3, kitsune_trickster: 3, murderer: 3, khepri_beetle: 3, tomb_scorpion: 3, siege_ant: 3, umbral_stag: 3, yuki_onna: 2,
-    peak_dragon: 4, frostwyrm: 4, mire_hydra: 4, tempest_roc: 4, prism_colossus: 4, umbral_wyrm: 4, lesser_wyvern: 3, velociraptor: 3,
+    peak_dragon: 4, frostwyrm: 4, mire_hydra: 4, tempest_roc: 4, prism_colossus: 4, umbral_wyrm: 4, lesser_wyvern: 3, velociraptor: 3, black_dragon: 4, bone_dragon: 4, void_dragon: 4, cloud_dragon: 4, ground_dragon: 4,
     cinder_imp: 5, gore_hound: 5, obsidian_shard: 5, marrow_eater: 5, flesh_mound: 5, succubus: 5, infernal: 5, doom_lord: 5, hell_hound: 5, hell_beast: 5, ash_mother: 5, bleed_mother: 5, marrow_mage: 5, obsidian_golem: 5,
   };
   const REGULAR_SLAY = Object.keys(SLAY_MIN_RANK).filter(k => k !== "dystopia");
@@ -170,8 +170,8 @@ window.Guild = (() => {
     ember_core:       { mobs: ["phoenix", "chimera_cub", "magma_eel"], hint: "🌋 Volcano apexes carry embers — raid corpses (E)" },
     tide_pearl:       { mobs: ["kelpie", "kappa", "nokk"], hint: "🌊 Deep-water hunters carry tide pearls — raid corpses (E)" },
     holy_bead:        { mobs: ["skeleton", "draugr", "banshee", "wraith"], hint: "📿 Crypt undead carry blessed beads — raid corpses (E)" },
-    dragon_bone:      { mobs: ["peak_dragon", "lesser_wyvern", "wyvern_fledgling", "lindworm"], hint: "🐲 Only dragons carry bone — raid the kill (E)" },
-    dragon_horn:      { mobs: ["peak_dragon", "lesser_wyvern", "wyvern_fledgling", "lindworm"], hint: "🐲 Only dragons carry horn — raid the kill (E)" },
+    dragon_bone:      { mobs: ["peak_dragon", "lesser_wyvern", "wyvern_fledgling", "lindworm", "black_dragon", "bone_dragon", "void_dragon", "cloud_dragon", "ground_dragon"], hint: "🐲 Only dragons carry bone — raid the kill (E)" },
+    dragon_horn:      { mobs: ["peak_dragon", "lesser_wyvern", "wyvern_fledgling", "lindworm", "black_dragon", "bone_dragon", "void_dragon", "cloud_dragon", "ground_dragon"], hint: "🐲 Only dragons carry horn — raid the kill (E)" },
     unicorn_hair:     { mobs: ["kitsune_trickster", "puca", "gloomspinner"], hint: "🦄 The vale's shyest magic sheds it — raid corpses (E)" },
     yggdrasil_branch: { mobs: ["leshy", "satyr", "tanuki", "puca"], hint: "🌳 Old-forest wardens carry the world-tree's kin (E)" },
   };
@@ -193,20 +193,27 @@ window.Guild = (() => {
   const MOB_LABEL = (() => { try { return (window.Quests && window.Quests.MOB_LABEL) || null; } catch (e) { return null; } })() || {};
 
   function P() { try { return window.Game.G.player; } catch (e) { return null; } }
-  function ensure(p) {
-    p = p || P(); if (!p) return null;
-    if (!p.guild || typeof p.guild !== "object") p.guild = { rank: 0, completed: 0, active: [], boards: {}, seq: 1 };
-    const g = p.guild;
-    if (!(g.rank >= 0)) g.rank = 0;
-    if (!(g.completed >= 0)) g.completed = 0;
-    if (!Array.isArray(g.active)) g.active = [];
-    if (!g.boards || typeof g.boards !== "object") g.boards = {};
-    if (!(g.seq >= 1)) g.seq = 1;
-    if (!Array.isArray(g.commissions)) g.commissions = [];
-    if (!g.claims || typeof g.claims !== "object") g.claims = {};
-    try { g.rank = rankForCompleted(g.completed | 0); } catch (e) {}
-    return g;
-  }
+ function ensure(p) {
+   p = p || P(); if (!p) return null;
+   if (!p.guild || typeof p.guild !== "object") p.guild = { rank: 0, completed: 0, active: [], boards: {}, seq: 1 };
+   const g = p.guild;
+   if (!(g.rank >= 0)) g.rank = 0;
+   if (!(g.completed >= 0)) g.completed = 0;
+   if (!Array.isArray(g.active)) g.active = [];
+   if (!g.boards || typeof g.boards !== "object") g.boards = {};
+   if (!(g.seq >= 1)) g.seq = 1;
+   if (!Array.isArray(g.commissions)) g.commissions = [];
+   if (!g.claims || typeof g.claims !== "object") g.claims = {};
+   try { g.rank = rankForCompleted(g.completed | 0); } catch (e) {}
+    // dim-local migration: pre-stamp contracts read as surf (all old boards
+    // were surface boards) so foreign dims stay clean.
+    try {
+      for (const q of g.active) {
+        if (q && q.target && typeof q.target === "object" && !(q.target.dim === "hell" || q.target.dim === "heaven" || q.target.dim === "surf")) q.target.dim = "surf";
+      }
+    } catch (e) {}
+   return g;
+ }
   function save() { try { window.Game.saveGame(true); } catch (e) {} }
 
   function rankForCompleted(done) {
@@ -631,15 +638,28 @@ window.Guild = (() => {
     } catch (e) {}
     rec.offers.splice(i, 1);
     try { g.claims[o.uid] = Date.now(); } catch (e) {}
-    const reward = rewardFor(p, o.need, o.kind === "fetch" ? "fetch" : "kill", o);
-    const q = {
-      gid: "gc" + (g.seq++), kind: o.kind, title: o.title, desc: o.desc,
-      need: o.need, have: 0, itemId: o.itemId || null, mobKind: o.mobKind || null,
-      reward, boardId: bid, boardName: boardNameFor(building),
-      target: o.target || null, fetchMob: o.fetchMob || null, srcHint: o.srcHint || "",
-      minRank: o.minRank | 0,
-      acceptedAt: Date.now(), status: "active", offerUid: o.uid,
-    };
+   const reward = rewardFor(p, o.need, o.kind === "fetch" ? "fetch" : "kill", o);
+   const q = {
+     gid: "gc" + (g.seq++), kind: o.kind, title: o.title, desc: o.desc,
+     need: o.need, have: 0, itemId: o.itemId || null, mobKind: o.mobKind || null,
+     reward, boardId: bid, boardName: boardNameFor(building),
+      target: (() => {
+        // dim-local contracts: stamp the board's dimension at accept so the
+        // 🏛️ marker never leaks across surf/heaven/hell.
+        const t = o.target ? Object.assign({}, o.target) : null;
+        try {
+          if (t && !(t.dim === "hell" || t.dim === "heaven" || t.dim === "surf")) {
+            const pd = p && (p.dim === "hell" || p.dim === "heaven" || p.dim === "surf") ? p.dim : null;
+            let d = pd;
+            if (!d) { try { if (window.World && window.World.getDim) d = window.World.getDim(); } catch (e) {} }
+            t.dim = (d === "hell" || d === "heaven" || d === "surf") ? d : "surf";
+          }
+        } catch (e) { try { if (t && !t.dim) t.dim = "surf"; } catch (e2) {} }
+        return t;
+      })(), fetchMob: o.fetchMob || null, srcHint: o.srcHint || "",
+     minRank: o.minRank | 0,
+     acceptedAt: Date.now(), status: "active", offerUid: o.uid,
+   };
     g.active.push(q);
     if (q.kind === "clear") { try { spawnHouseInfestation(q); } catch (e) {} }
     // apex cull: do NOT seed a dragon elsewhere — the target already points at
@@ -715,19 +735,26 @@ window.Guild = (() => {
     const where = targetText(q);
     return where ? `${base} · ${where}` : base;
   }
-  function targetText(q) {
-    try {
-      const t = q && q.target;
-      if (!t) return "";
-      const p = P();
-      const px = (p && isFinite(p.x)) ? p.x : t.gx, py = (p && isFinite(p.y)) ? p.y : t.gy;
-      const d = Math.round(Math.hypot(t.gx - px, t.gy - py));
-      const dir = dirLabel(t.gx - px, t.gy - py);
-      if (q.kind === "clear") return `at ${(t.houseTitle || "house")} ${dir} ~${d}t`;
-      if (t.biome) return `in ${biomeLabel(t.biome)} ${dir} ~${d}t`;
-      return `${dir} ~${d}t`;
-    } catch (e) { return ""; }
-  }
+ function targetText(q) {
+   try {
+     const t = q && q.target;
+     if (!t) return "";
+     const p = P();
+      // cross-dim contracts share numbers with this world — never quote a
+      // bogus direction across worlds.
+      try {
+        const td = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+        const pd = (p && (p.dim === "hell" || p.dim === "heaven")) ? p.dim : "surf";
+        if (td !== pd) return td === "heaven" ? "in heaven 🌅 — travel there first" : td === "hell" ? "in hell 🔥 — travel there first" : "on the surface — travel there first";
+      } catch (e) {}
+     const px = (p && isFinite(p.x)) ? p.x : t.gx, py = (p && isFinite(p.y)) ? p.y : t.gy;
+     const d = Math.round(Math.hypot(t.gx - px, t.gy - py));
+     const dir = dirLabel(t.gx - px, t.gy - py);
+     if (q.kind === "clear") return `at ${(t.houseTitle || "house")} ${dir} ~${d}t`;
+     if (t.biome) return `in ${biomeLabel(t.biome)} ${dir} ~${d}t`;
+     return `${dir} ~${d}t`;
+   } catch (e) { return ""; }
+ }
 
   // kill hook: only player-faction kills within the contract grounds count
   function onKill(src, tgt) {
@@ -739,12 +766,20 @@ window.Guild = (() => {
       if (!srcIsFaction) return;
       const vx = (tgt.x != null ? tgt.x : tgt.gx), vy = (tgt.y != null ? tgt.y : tgt.gy);
       let changed = false;
-      for (const q of g.active) {
-        if (!q || q.status !== "active") continue;
-        if (q.kind !== "kill" && q.kind !== "clear") continue;
-        if ((q.have | 0) >= (q.need | 0)) { q.status = "turnin"; changed = true; continue; }
-        // ecological substitutes (daylight goblins standing in for undead, etc.)
-        // carry a questKind tag scoped to their contract via questGuild
+     for (const q of g.active) {
+       if (!q || q.status !== "active") continue;
+       if (q.kind !== "kill" && q.kind !== "clear") continue;
+       if ((q.have | 0) >= (q.need | 0)) { q.status = "turnin"; changed = true; continue; }
+        // dim-local credit — same numbers exist in every world, so a kill
+        // only counts in the contract's own dimension (the mob shares the
+        // hero's world, so the hero's dim is the kill's dim).
+        try {
+          const _td = (q.target && (q.target.dim === "hell" || q.target.dim === "heaven")) ? q.target.dim : "surf";
+          const _pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+          if (_td !== _pd) continue;
+        } catch (e) {}
+       // ecological substitutes (daylight goblins standing in for undead, etc.)
+       // carry a questKind tag scoped to their contract via questGuild
         const kindOk = tgt.kind === q.mobKind ||
           (tgt.questKind != null && tgt.questKind === q.mobKind && tgt.questGuild === q.gid);
         if (kindOk) {
@@ -902,7 +937,7 @@ window.Guild = (() => {
   }
   function commissionCostKill(mobKind, mobLv, need) {
     const xp = mobXp(mobKind);
-    const lv = Math.max(1, Math.min(70, mobLv | 0 || 1));
+    const lv = Math.max(1, Math.min(100, mobLv | 0 || 1));
     const n = Math.max(1, Math.min(20, need | 0 || 1));
     const rankGate = SLAY_MIN_RANK[mobKind] || 0;
     const cost = Math.round((60 + xp * 2.4 * (1 + lv * 0.12)) * n * (1 + rankGate * 0.12));
@@ -960,7 +995,7 @@ window.Guild = (() => {
     if (kind === "kill") {
       const mobKind = String(spec.mobKind || "goblin");
       if (!((window.CFG.MOB_TEMPLATES || {})[mobKind])) return { ok: false, msg: "Unknown beast." };
-      const mobLv = Math.max(1, Math.min(70, spec.mobLv | 0 || Math.max(1, (p.lv | 0) || 1)));
+      const mobLv = Math.max(1, Math.min(100, spec.mobLv | 0 || Math.max(1, (p.lv | 0) || 1)));
       const need = Math.max(1, Math.min(20, spec.need | 0 || 3));
       cost = commissionCostKill(mobKind, mobLv, need);
       if ((p.gold | 0) < cost) return { ok: false, msg: `Posting that cull costs ${cost}g — you carry ${p.gold | 0}g.` };
@@ -1146,8 +1181,24 @@ window.Guild = (() => {
       // fallback: relay directly if exposed
     } catch (e) {}
   }
-  function onMpClaim(uid, boardId) {
+  // board-claim senders are unprovable (the taker never proves the take),
+  // so at least bound the damage: per-sender rate cap, since a forged burst
+  // would otherwise wipe every board pin in seconds.
+  const _claimRate = new Map();
+  function onMpClaim(uid, boardId, fromHash) {
     try {
+      try {
+        const _fh = String(fromHash || "").toLowerCase();
+        if (_fh) {
+          const _now = Date.now();
+          let _arr = _claimRate.get(_fh);
+          if (!_arr) { _arr = []; _claimRate.set(_fh, _arr); }
+          while (_arr.length && _now - _arr[0] > 60000) _arr.shift();
+          if (_arr.length >= 10) return;
+          _arr.push(_now);
+          if (_claimRate.size > 40) { const _fk = _claimRate.keys().next().value; _claimRate.delete(_fk); }
+        }
+      } catch (eR) {}
       const p = P(); if (!p) return;
       const g = ensure(p); if (!g) return;
       try { g.claims[uid] = Date.now(); } catch (e) {}
@@ -1164,6 +1215,47 @@ window.Guild = (() => {
   function onMpCommNew(comm) {
     try {
       if (!comm || !comm.cid) return;
+      // forged commissions would otherwise mint arbitrary gold/XP on
+      // turn-in (rewards are minted, not poster-funded): validate the spec
+      // and RECOMPUTE the reward locally instead of trusting the sender's.
+      try {
+        if (typeof comm.cid !== "string" || !comm.cid || comm.cid.length > 128) return;
+        const _ck = comm.kind === "fetch" ? "fetch" : comm.kind === "kill" ? "kill" : null;
+        if (!_ck) return;
+        if (!comm.target || !isFinite(+comm.target.gx) || !isFinite(+comm.target.gy)) return;
+        if (Math.abs(+comm.target.gx) > 2000 || Math.abs(+comm.target.gy) > 2000) return;
+        if (_ck === "kill") {
+          const _mk = String(comm.mobKind || "");
+          try { if (!((window.CFG && window.CFG.MOB_TEMPLATES || {})[_mk])) return; } catch (e) { return; }
+          comm.mobKind = _mk.slice(0, 24);
+          comm.mobLv = Math.max(1, Math.min(100, comm.mobLv | 0 || 1));
+          comm.need = Math.max(1, Math.min(20, comm.need | 0 || 1));
+          try {
+            const _xp = (typeof mobXp === "function" ? mobXp(_mk) : 10) || 10;
+            const _rk = (typeof SLAY_MIN_RANK !== "undefined" && SLAY_MIN_RANK[comm.mobKind]) || 0;
+            const _cost = Math.max(100, Math.round((60 + _xp * 2.4 * (1 + comm.mobLv * 0.12)) * comm.need * (1 + _rk * 0.12)));
+            comm.cost = _cost;
+            try { comm.reward = { gold: commissionReward(_cost), xp: Math.max(20, Math.round((20 + 10 * comm.mobLv) * comm.need * 0.6)) }; }
+            catch (e) { comm.reward = { gold: 30, xp: 20 }; }
+          } catch (e) { comm.reward = { gold: 30, xp: 20 }; }
+        } else {
+          const _iid = String(comm.itemId || "");
+          try { if (!((window.Items && window.Items.ITEMS || {})[_iid])) return; } catch (e) { return; }
+          comm.itemId = _iid.slice(0, 40);
+          comm.need = Math.max(1, Math.min(99, comm.need | 0 || 1));
+          try {
+            const _base = Math.max(1, (typeof itemBasePrice === "function" ? itemBasePrice(comm.itemId) : 1));
+            const _cost = Math.max(80, Math.round(_base * comm.need * 2.2 + 50));
+            comm.cost = _cost;
+            try { comm.reward = { gold: commissionReward(_cost), xp: Math.max(15, Math.round(comm.need * 8 + _base * 0.2)) }; }
+            catch (e) { comm.reward = { gold: 30, xp: 15 }; }
+          } catch (e) { comm.reward = { gold: 30, xp: 15 }; }
+          if (comm.fetchMob != null) comm.fetchMob = String(comm.fetchMob).slice(0, 24);
+          if (comm.srcHint != null) comm.srcHint = String(comm.srcHint).slice(0, 140);
+        }
+        comm.title = String(comm.title || "Commissioned work").slice(0, 80);
+        comm.status = "open";
+      } catch (eV) { return; }
       const p = P(); if (!p) return;
       const g = ensure(p);
       const have = g.commissions.find(c => c && c.cid === comm.cid);
@@ -1213,7 +1305,11 @@ window.Guild = (() => {
     // the goods at a Counter even when another machine turned it in.
     try {
       if (c.kind === "fetch" && escrow && typeof escrow.itemId === "string" && escrow.itemId && !c.escrow) {
-        c.escrow = { itemId: escrow.itemId.slice(0, 40), n: Math.max(1, Math.min(99, escrow.n | 0 || 1)) };
+        // only real items become escrow — a forged id would otherwise mint
+        // uncollectable (or corrupt) goods at the Counter.
+        let _escOk = true;
+        try { if (!((window.Items && window.Items.ITEMS || {})[String(escrow.itemId)])) _escOk = false; } catch (eI) { _escOk = false; }
+        if (_escOk) c.escrow = { itemId: String(escrow.itemId).slice(0, 40), n: Math.max(1, Math.min(99, escrow.n | 0 || 1)) };
       }
     } catch (e) {}
     try { releaseNpcClaims(c.cid); } catch (e) {}
@@ -1246,6 +1342,64 @@ window.Guild = (() => {
       const p = P(); if (!p) return;
       const g = ensure(p); if (!g) return;
       let changed = false;
+      // remote commission records are re-validated like commNew (rewards
+      // recomputed, ids checked) — a forged sync must not mint either.
+      const sanitizeSyncComm = (o, done) => {
+        try {
+          if (!o || typeof o.cid !== "string" || !o.cid || o.cid.length > 128) return null;
+          const k = o.kind === "fetch" ? "fetch" : o.kind === "kill" ? "kill" : null;
+          if (!k) return null;
+          if (o.target && (!isFinite(+o.target.gx) || !isFinite(+o.target.gy) || Math.abs(+o.target.gx) > 2000 || Math.abs(+o.target.gy) > 2000)) return null;
+          const out = {
+            cid: String(o.cid).slice(0, 128), kind: k,
+            title: String(o.title || "Commission").slice(0, 80),
+            need: 1, itemId: null, mobKind: null, mobLv: null,
+            target: o.target || null,
+            fetchMob: o.fetchMob ? String(o.fetchMob).slice(0, 40) : null,
+            srcHint: o.srcHint ? String(o.srcHint).slice(0, 200) : "",
+            reward: { gold: 30, xp: 15 },
+            commissioner: String(o.commissioner || "Traveler").slice(0, 24),
+            commHash: o.commHash ? String(o.commHash).slice(0, 64) : "",
+            createdAt: o.createdAt | 0 || Date.now(), status: done ? "done" : "open",
+            accepts: [], collected: false,
+          };
+          if (k === "kill") {
+            const mk = String(o.mobKind || "");
+            try { if (!((window.CFG && window.CFG.MOB_TEMPLATES || {})[mk])) return null; } catch (e) { return null; }
+            out.mobKind = mk.slice(0, 24);
+            out.mobLv = Math.max(1, Math.min(100, o.mobLv | 0 || 1));
+            out.need = Math.max(1, Math.min(20, o.need | 0 || 1));
+            try {
+              const xp = (typeof mobXp === "function" ? mobXp(mk) : 10) || 10;
+              const rk = (typeof SLAY_MIN_RANK !== "undefined" && SLAY_MIN_RANK[mk]) || 0;
+              const cost = Math.max(100, Math.round((60 + xp * 2.4 * (1 + out.mobLv * 0.12)) * out.need * (1 + rk * 0.12)));
+              out.reward = { gold: commissionReward(cost), xp: Math.max(20, Math.round((20 + 10 * out.mobLv) * out.need * 0.6)) };
+            } catch (e) {}
+          } else {
+            const iid = String(o.itemId || "");
+            try { if (!((window.Items && window.Items.ITEMS || {})[iid])) return null; } catch (e) { return null; }
+            out.itemId = iid.slice(0, 40);
+            out.need = Math.max(1, Math.min(99, o.need | 0 || 1));
+            try {
+              const base = Math.max(1, (typeof itemBasePrice === "function" ? itemBasePrice(iid) : 1));
+              const cost = Math.max(80, Math.round(base * out.need * 2.2 + 50));
+              out.reward = { gold: commissionReward(cost), xp: Math.max(15, Math.round(out.need * 8 + base * 0.2)) };
+            } catch (e) {}
+          }
+          if (done) {
+            out.doneBy = String(o.doneBy || "another traveler").slice(0, 32);
+            out.doneAt = o.doneAt | 0 || Date.now();
+            if (k === "fetch" && o.escrow && o.escrow.itemId) {
+              try {
+                const eid = String(o.escrow.itemId);
+                if (!((window.Items && window.Items.ITEMS || {})[eid])) out.escrow = null;
+                else out.escrow = { itemId: eid.slice(0, 40), n: Math.max(1, Math.min(99, o.escrow.n | 0 || 1)) };
+              } catch (e) { out.escrow = null; }
+            } else out.escrow = null;
+          }
+          return out;
+        } catch (e) { return null; }
+      };
       const mergeAccepts = (local, remote) => {
         try {
           if (!Array.isArray(remote)) return;
@@ -1277,22 +1431,9 @@ window.Guild = (() => {
             // settled before we ever saw the posting: keep the record so the
             // board converges (commissioners collect on their own machine).
             try {
-              g.commissions.unshift({
-                cid: String(d.cid), kind: d.kind === "fetch" ? "fetch" : "kill",
-                title: String(d.title || "Commission").slice(0, 80), need: Math.max(1, Math.min(99, d.need | 0 || 1)),
-                itemId: d.itemId ? String(d.itemId).slice(0, 40) : null,
-                mobKind: d.mobKind ? String(d.mobKind).slice(0, 40) : null,
-                mobLv: d.mobLv | 0 || null, target: d.target || null,
-                fetchMob: d.fetchMob ? String(d.fetchMob).slice(0, 40) : null,
-                srcHint: d.srcHint ? String(d.srcHint).slice(0, 200) : "",
-                reward: { gold: Math.max(0, d.reward && d.reward.gold | 0 || 0), xp: Math.max(0, d.reward && d.reward.xp | 0 || 0) },
-                commissioner: String(d.commissioner || "Traveler").slice(0, 24),
-                commHash: d.commHash ? String(d.commHash).slice(0, 64) : "",
-                createdAt: d.createdAt | 0 || Date.now(), status: "done",
-                doneBy: String(d.doneBy || "another traveler").slice(0, 32), doneAt: d.doneAt | 0 || Date.now(),
-                escrow: (d.kind === "fetch" && d.escrow && d.escrow.itemId) ? { itemId: String(d.escrow.itemId).slice(0, 40), n: Math.max(1, Math.min(99, d.escrow.n | 0 || 1)) } : null,
-                accepts: [], collected: false,
-              });
+              const _sc = sanitizeSyncComm(d, true);
+              if (!_sc) continue;
+              g.commissions.unshift(_sc);
               if (g.commissions.length > 60) g.commissions.length = 60;
               changed = true;
             } catch (e) {}
@@ -1306,20 +1447,18 @@ window.Guild = (() => {
           const c = findCommission(p, cid);
           if (!c) {
             try {
-              g.commissions.unshift({
-                cid, kind: o.kind === "fetch" ? "fetch" : "kill",
-                title: String(o.title || "Commission").slice(0, 80), need: Math.max(1, Math.min(99, o.need | 0 || 1)),
-                itemId: o.itemId ? String(o.itemId).slice(0, 40) : null,
-                mobKind: o.mobKind ? String(o.mobKind).slice(0, 40) : null,
-                mobLv: o.mobLv | 0 || null, target: o.target || null,
-                fetchMob: o.fetchMob ? String(o.fetchMob).slice(0, 40) : null,
-                srcHint: o.srcHint ? String(o.srcHint).slice(0, 200) : "",
-                reward: { gold: Math.max(0, o.reward && o.reward.gold | 0 || 0), xp: Math.max(0, o.reward && o.reward.xp | 0 || 0) },
-                commissioner: String(o.commissioner || "Traveler").slice(0, 24),
-                commHash: o.commHash ? String(o.commHash).slice(0, 64) : "",
-                createdAt: o.createdAt | 0 || Date.now(), status: "open",
-                accepts: Array.isArray(o.accepts) ? o.accepts.slice(0, 12) : [], collected: false,
-              });
+              const _so = sanitizeSyncComm(o, false);
+              if (!_so) continue;
+              if (Array.isArray(o.accepts)) {
+                try {
+                  for (const _a of o.accepts.slice(0, 12)) {
+                    if (!_a) continue;
+                    if (typeof _a === "object") _so.accepts.push({ by: String(_a.by || "a traveler").slice(0, 24), hash: _a.hash ? String(_a.hash).slice(0, 64) : undefined, at: _a.at | 0 || Date.now() });
+                    else _so.accepts.push({ by: String(_a).slice(0, 24), at: Date.now() });
+                  }
+                } catch (eA) {}
+              }
+              g.commissions.unshift(_so);
               if (g.commissions.length > 60) g.commissions.length = 60;
               changed = true;
             } catch (e) {}
@@ -1487,25 +1626,33 @@ window.Guild = (() => {
       for (const q of g.active) {
         if (!q || q.status !== "active") continue;
         if (q.kind !== "kill" && q.kind !== "clear" && q.kind !== "fetch") continue;
-        // legacy fetch contracts predate grounds: backfill once from the hero's spot
-        if (q.kind === "fetch" && q.srcHint == null && q.itemId) {
-          try {
-            const fg = groundForFetchItem(p, q.itemId, p.x, p.y);
-            q.target = q.target || fg.target;
-            q.fetchMob = fg.fetchMob;
-            q.srcHint = fg.srcHint;
-            save();
-          } catch (e) {}
-        }
+       // legacy fetch contracts predate grounds: backfill once from the hero's spot
+       if (q.kind === "fetch" && q.srcHint == null && q.itemId) {
+         try {
+           const fg = groundForFetchItem(p, q.itemId, p.x, p.y);
+           q.target = q.target || fg.target;
+            try { if (q.target && !(q.target.dim === "hell" || q.target.dim === "heaven" || q.target.dim === "surf")) q.target.dim = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf"; } catch (e) {}
+           q.fetchMob = fg.fetchMob;
+           q.srcHint = fg.srcHint;
+           save();
+         } catch (e) {}
+       }
         if (q.kind === "fetch") {
           if ((fetchHave(p, q) | 0) >= (q.need | 0)) continue;
           if (!q.fetchMob) continue; // market/craft goods: nothing to mint
         } else {
           if ((q.have | 0) >= (q.need | 0)) { q.status = "turnin"; continue; }
         }
-        const t = q.target;
-        if (!t || !isFinite(t.gx) || !isFinite(t.gy)) continue;
-        if (Math.hypot(t.gx - p.x, t.gy - p.y) > 30) continue;
+       const t = q.target;
+       if (!t || !isFinite(t.gx) || !isFinite(t.gy)) continue;
+        // dim-local restock — never mint a surface contract's marks onto
+        // heaven/hell ground (same numbers, separate worlds).
+        try {
+          const _td = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+          const _pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+          if (_td !== _pd) continue;
+        } catch (e) {}
+       if (Math.hypot(t.gx - p.x, t.gy - p.y) > 30) continue;
         const wantKind = q.kind === "fetch" ? q.fetchMob : q.mobKind;
         if (!wantKind) continue; // malformed contract: nothing creditable to mint
         let alive = 0;
@@ -1532,6 +1679,8 @@ window.Guild = (() => {
         let lv = 5;
         try { lv = window.Game.overworldLevelFor(t.gx, t.gy); } catch (e) { try { lv = (p && p.lv) || 5; } catch (e2) {} }
         lv = Math.max(1, Math.min(60, Math.round(lv)));
+        // true dragons always hatch at lv 75 — even as contract marks
+        try { if (APEX_KINDS.includes(sub.kind)) lv = 75; } catch (eA) {}
         const rr = q.kind === "clear" ? 6 : 10;
         const n = Math.min(remaining, 3);
         let placed = 0;
@@ -1759,10 +1908,14 @@ window.Guild = (() => {
               // spawn one of the mark beside the adventurer (visible proof)
               try {
                 let lv = c.mobLv || 5;
+                // true dragons always hatch at lv 75 — even in scuffle theater
+                try { if (APEX_KINDS.includes(c.mobKind)) lv = 75; } catch (eA) {}
                 const m = window.Entities.makeMob(c.mobKind, lv, 60, 0);
                 m.x = (n.x || 0) + (Math.random() * 6 - 3); m.y = (n.y || 0) + (Math.random() * 6 - 3);
                 m.homeX = m.x; m.homeY = m.y; m.hp = m.maxHp; m.mp = m.maxMp;
-                try { m.hostileUntil = Date.now() + 30000; m.targetRef = n; m.aggro = true; } catch (e) {}
+              // Session clock, like every other hostileUntil: wall-clock
+              // stamps never expire on the session clock (permanent aggro).
+              try { m.hostileUntil = (window.Time ? window.Time.afterMs(30000) : performance.now() + 30000); m.targetRef = n; m.aggro = true; } catch (e) {}
                 G.mobs.push(m);
               } catch (e) {}
               // credit the adventurer's own tally (their blade does the rest)
@@ -1865,22 +2018,23 @@ window.Guild = (() => {
       } catch (e) {}
       const byName = String(sharerName || "An ally").slice(0, 24);
       const reward = rewardFor(p, need, kind === "fetch" ? "fetch" : "kill", { mobKind: mobKind || fetchMob, itemId, minRank: 0 });
-      const q = {
-        gid: "gc" + (g.seq++), kind,
-        title: String(sq.title || "Shared contract").slice(0, 48),
-        desc: `Shared by ${byName}.` + (sq.desc ? " " + String(sq.desc).slice(0, 120) : ""),
-        need, have: 0, itemId, mobKind, reward,
-        boardId: "__shared", boardName: "Shared",
-        target: {
-          gx, gy, r,
-          placeName: t.placeName ? String(t.placeName).slice(0, 48) : null,
-          houseTitle: t.houseTitle ? String(t.houseTitle).slice(0, 48) : null,
-          biome: t.biome ? String(t.biome).slice(0, 24) : null,
-        },
-        fetchMob, srcHint: sq.srcHint ? String(sq.srcHint).slice(0, 140) : "",
-        minRank: 0, acceptedAt: Date.now(), status: "active", offerUid: null,
-        sharedBy: byName,
-      };
+     const q = {
+       gid: "gc" + (g.seq++), kind,
+       title: String(sq.title || "Shared contract").slice(0, 48),
+       desc: `Shared by ${byName}.` + (sq.desc ? " " + String(sq.desc).slice(0, 120) : ""),
+       need, have: 0, itemId, mobKind, reward,
+       boardId: "__shared", boardName: "Shared",
+       target: {
+         gx, gy, r,
+         placeName: t.placeName ? String(t.placeName).slice(0, 48) : null,
+         houseTitle: t.houseTitle ? String(t.houseTitle).slice(0, 48) : null,
+         biome: t.biome ? String(t.biome).slice(0, 24) : null,
+          dim: (t.dim === "hell" || t.dim === "heaven" || t.dim === "surf") ? t.dim : "surf",
+       },
+       fetchMob, srcHint: sq.srcHint ? String(sq.srcHint).slice(0, 140) : "",
+       minRank: 0, acceptedAt: Date.now(), status: "active", offerUid: null,
+       sharedBy: byName,
+     };
       g.active.push(q);
       if (q.kind === "clear") { try { spawnHouseInfestation(q); } catch (e) {} }
       save();

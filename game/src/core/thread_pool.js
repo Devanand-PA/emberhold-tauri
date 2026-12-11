@@ -1,15 +1,24 @@
-/* Threads: Web Worker pool for heavy worldgen + perf helpers. window.Threads.
+/* Threads: Web Worker pool for heavy worldgen + global threading switch. window.Threads.
+    - MULTITHREADED (default): wilderness chunk tiles build on background
+      worker threads (cores-1, capped at 4), chunk streaming fans missing
+      chunks out with Promise.all, NPC saves batch 8-wide, world bulk-load
+      reads 4 stores at once.
+    - SINGLE-THREADED (player setting, ⚙️ Performance): ensure() fails fast
+      so every caller falls back to sync main-thread work — no workers are
+      spawned, chunk streaming installs sequentially, NPC saves and bulk-load
+      reads run one at a time. Some processors (few/fast cores, worker-spawn
+      overhead, thermal limits) load the game faster this way.
+    - The worker source below is intentionally self-contained (no window, no
+      fetch, no imports) so it works in the unsaved preview AND after saving.
    - Moves pure wilderness chunk tile generation off the main thread so walking
      never hitches while new ground is computed. Pool scales with the machine
      (cores-1, capped at 4 workers — 8 froze low-end systems); each worker builds wild-chunk
      tiles in parallel and the main thread fans missing chunks out with Promise.all.
-     Hung workers are replaced, repeated timeouts trip a 30s breaker, prefetch is idle-only.
+     Hung workers are replaced, repeated timeouts trip a 30s breaker, prefetch is movement-driven (heading + speed extend the warm ring).
    - Wired in index.html BEFORE world.js (world.js calls window.Threads at
      chunk time). If workers are unavailable it degrades to sync main-thread
      genBaseChunk — the game never depends on threads to function.
-   - The worker source below is intentionally self-contained (no window, no
-     fetch, no imports) so it works in the unsaved preview AND after saving.
-     It mirrors the pure parts of src/world.js exactly (same hash/noise,
+   - The worker source mirrors the pure parts of src/world.js exactly (same hash/noise,
      same settlement/base placement, same wilderness tile rules). Chunks that
      touch settlements, bases, roads-by-building, spawn or portals return
      {needsMain:true} and the main thread runs the full genBaseChunk.
@@ -18,18 +27,19 @@
      half-res darkness overlay, and a throttled visible-tile checksum.
 */
 window.Threads = (() => {
-  const WGEN_V = 27; // v27: birch/maple/snag/bamboo/palm surface trees — full regen
+  const WGEN_V = 43; // v43: Castles of Sin leave the overworld (Mistress courts move to hell delve last floors) — full regen
   const WORKER_SRC = `
 "use strict";
 var CHUNK = 16;
 var RS = 8, RB = 6;
-var T = {GRASS:0,TALLGRASS:1,FLOWER:2,TREE:3,PINE:4,WATER:5,DEEPWATER:6,SAND:7,PATH:8,TOWNSTONE:9,HOUSEWALL:10,ROOF:11,DOOR:12,DFLOOR:13,DWALL:14,DDOOR:15,BRIDGE:16,TORCH:17,STAIRS:18,LAVA:19,SAKURA:20,STONEWALL:21,LANTERN:22,WINDOW:23,PLANKS:24,RUBBLE:25,ICE:26,ASH:27,MOSS:28,BONE:29,CRYSTAL:30,WAX:31,FLESH:32,BLOOD:33,CLOUD:34,SHROOM:35,SPIRE:36,BIRCH:37,MAPLE:38,SNAG:39,BAMBOO:40,PALM:41};
+var WSEED = 0; // v36: world-seed salt, set per chunk message (seed 0 = legacy)
+  var T = {GRASS:0,TALLGRASS:1,FLOWER:2,TREE:3,PINE:4,WATER:5,DEEPWATER:6,SAND:7,PATH:8,TOWNSTONE:9,HOUSEWALL:10,ROOF:11,DOOR:12,DFLOOR:13,DWALL:14,DDOOR:15,BRIDGE:16,TORCH:17,STAIRS:18,LAVA:19,SAKURA:20,STONEWALL:21,LANTERN:22,WINDOW:23,PLANKS:24,RUBBLE:25,ICE:26,ASH:27,MOSS:28,BONE:29,CRYSTAL:30,WAX:31,FLESH:32,BLOOD:33,CLOUD:34,SHROOM:35,SPIRE:36,WILLOW:37,BIRCH:38,REDWOOD:39,PALM:40,FROSTPINE:41,CINDERBARK:42,BLOODTHORN:43,BONECAGE:44,GLOOMCAP:45,VERDFAN:46,DAWNOAK:47,CHOIRBLOOM:48,HARPCYPRESS:49,CLOUDBLOSSOM:50,MISTWILLOW:51,ROOT:52,SANDSTONE:53};
 var SETTLE_DEF = {village:{radius:12,npc:[2,3]},town:{radius:34,npc:[3,5]},city:{radius:75,npc:[2,3]},watergate:{radius:36,npc:[3,5]},sakura:{radius:32,npc:[3,5]},fortress:{radius:34,npc:[3,5]},desert_souk:{radius:13,npc:[2,3]},steppe_ger:{radius:12,npc:[2,3]},mesa_pueblo:{radius:13,npc:[2,3]},frost_hold:{radius:13,npc:[2,3]},trade_city:{radius:85,npc:[2,3]},port_city:{radius:80,npc:[2,3]},capital:{radius:95,npc:[2,3]}};
 var BASE_DEF = {goblin_village:{radius:14,wall:"wood",thick:1,moat:"water"},orc_stronghold:{radius:16,wall:"stone",thick:2,moat:"lava"},brigand_camp:{radius:13,wall:"wood",thick:1,moat:null},kobold_warren:{radius:11,wall:"wood",thick:1,moat:null},gnoll_den:{radius:13,wall:"wood",thick:1,moat:null},skeleton_crypt:{radius:14,wall:"stone",thick:1,moat:null},cultist_sanctum:{radius:14,wall:"stone",thick:1,moat:"lava"},haunted_barrow:{radius:13,wall:"wood",thick:1,moat:"water"},minotaur_maze:{radius:16,wall:"stone",thick:2,moat:null},serpent_temple:{radius:15,wall:"stone",thick:1,moat:"water"},harpy_roost:{radius:13,wall:"wood",thick:1,moat:null},troll_den:{radius:14,wall:"stone",thick:1,moat:null},cinder_warren:{radius:14,wall:"stone",thick:1,moat:"lava"},gore_hold:{radius:13,wall:"stone",thick:1,moat:null},obsidian_citadel:{radius:16,wall:"stone",thick:2,moat:"lava"},flesh_pit:{radius:14,wall:"wood",thick:1,moat:null},marrow_ossuary:{radius:15,wall:"stone",thick:1,moat:null},gloom_spire:{radius:14,wall:"stone",thick:2,moat:null}};
 var BASE_ROLL = [["goblin_village",0.15],["brigand_camp",0.28],["kobold_warren",0.39],["gnoll_den",0.49],["orc_stronghold",0.58],["skeleton_crypt",0.66],["cultist_sanctum",0.74],["troll_den",0.81],["haunted_barrow",0.88],["minotaur_maze",0.93],["serpent_temple",0.97],["harpy_roost",1.01]];
 var HELL_BASE_ROLL = [["cinder_warren",0.17],["gore_hold",0.34],["obsidian_citadel",0.50],["flesh_pit",0.67],["marrow_ossuary",0.84],["gloom_spire",1.01]];
 function hash2(x, y) {
-  var h = (x * 374761393 + y * 668265263) | 0;
+  var h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(WSEED | 0, 974711)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
@@ -43,20 +53,13 @@ function valueNoise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 function fbm(x, y) { return valueNoise(x, y) * 0.6 + valueNoise(x * 2.3 + 7, y * 2.3 + 3) * 0.28 + valueNoise(x * 5.1 + 13, y * 5.1 + 29) * 0.12; }
-// Mirror of World.treeKind: a second stable hash picks the species without
-// changing WHERE the biome grows trees. Keep both copies identical.
-function treeKind(gx, gy, kinds) {
-  var k = hash2(gx * 13 + 5, gy * 13 + 17);
-  return kinds[Math.min(kinds.length - 1, (k * kinds.length) | 0)];
-}
-// Mirror of CFG.TREE_TILES (worker source has no window/CFG).
-var WILD_TREE = {3:1,4:1,20:1,35:1,36:1,37:1,38:1,39:1,40:1,41:1};
 function distOrigin(gx, gy) { return Math.hypot(gx, gy); }
 function regionSettlementRaw(rx, ry) {
   var h = hash2(rx * 101 + 7, ry * 131 + 3);
   if (h < 0.35) return null;
   var t = hash2(rx * 37 + 1, ry * 53 + 9);
-  var type = t < 0.22 ? "village" : t < 0.38 ? "town" : t < 0.48 ? "desert_souk" : t < 0.56 ? "steppe_ger" : t < 0.63 ? "mesa_pueblo" : t < 0.70 ? "frost_hold" : t < 0.78 ? "watergate" : t < 0.85 ? "sakura" : t < 0.90 ? "fortress" : t < 0.94 ? "city" : t < 0.965 ? "trade_city" : t < 0.985 ? "port_city" : "capital";
+  // v32: same metro boost as the mainland (capital 1.5->5%). Keep in sync.
+  var type = t < 0.20 ? "village" : t < 0.34 ? "town" : t < 0.43 ? "desert_souk" : t < 0.50 ? "steppe_ger" : t < 0.56 ? "mesa_pueblo" : t < 0.62 ? "frost_hold" : t < 0.70 ? "watergate" : t < 0.77 ? "sakura" : t < 0.82 ? "fortress" : t < 0.88 ? "city" : t < 0.92 ? "trade_city" : t < 0.95 ? "port_city" : "capital";
   var def0 = SETTLE_DEF[type];
   var cox = 1 + ((hash2(rx * 17 + 5, ry * 29 + 11) * 6) | 0);
   var coy = 1 + ((hash2(rx * 23 + 13, ry * 41 + 7) * 6) | 0);
@@ -74,11 +77,12 @@ var METRO_TYPES = {city:1,trade_city:1,port_city:1,capital:1};
 function regionSettlement(rx, ry) {
   var s = regionSettlementRaw(rx, ry);
   if (!s || !METRO_TYPES[s.type]) return s;
+  // v32: same bigger-wins metro spacing as the mainland (deep-overlap only).
   for (var ax = rx - 2; ax <= rx + 2; ax++) for (var ay = ry - 2; ay <= ry + 2; ay++) {
     if (ax === rx && ay === ry) continue;
     var t = regionSettlementRaw(ax, ay);
     if (!t) continue;
-    if (Math.hypot(s.cx - t.cx, s.cy - t.cy) < s.radius + t.radius + 12) {
+    if (t.radius >= s.radius && Math.hypot(s.cx - t.cx, s.cy - t.cy) < s.radius + t.radius - 16) {
       return { type: "town", cx: s.cx, cy: s.cy, radius: SETTLE_DEF.town.radius };
     }
   }
@@ -145,19 +149,21 @@ function biomeAt(gx, gy) {
   var d = distOrigin(gx, gy);
   if (d < 40) return "town"; // origin hearth ground (main thread owns the details)
   if (settlementAt(gx, gy)) return "town";
-  var f = fbm(gx * 0.045, gy * 0.045);
-  var w = fbm(gx * 0.03 + 100, gy * 0.03 + 50);
-  var o = fbm(gx * 0.012 + 40, gy * 0.012 + 940);
-  var c = fbm(gx * 0.02 + 900, gy * 0.02 + 100);
-  var v = fbm(gx * 0.02 + 300, gy * 0.02 + 700);
-  var m = fbm(gx * 0.03 + 700, gy * 0.03 + 300);
-  var s = fbm(gx * 0.025 + 400, gy * 0.025 + 900);
-  var g = fbm(gx * 0.08 + 250, gy * 0.08 + 600);
-  var r = fbm(gx * 0.018 + 550, gy * 0.018 + 150);
-  var b = fbm(gx * 0.022 + 250, gy * 0.022 + 350);
-  var q = fbm(gx * 0.018 + 150, gy * 0.018 + 850);
-  var k = fbm(gx * 0.018 + 850, gy * 0.018 + 450);
-  var u = fbm(gx * 0.018 + 350, gy * 0.018 + 50);
+  // v31: desert mask halved in frequency (0.008 -> 0.004) + threshold
+  // 0.60 -> 0.58 to match the mainland. Keep in sync with world.js.
+  var f = fbm(gx * 0.015, gy * 0.015);
+  var w = fbm(gx * 0.01 + 100, gy * 0.01 + 50);
+  var o = fbm(gx * 0.004 + 40, gy * 0.004 + 940);
+  var c = fbm(gx * 0.007 + 900, gy * 0.007 + 100);
+  var v = fbm(gx * 0.007 + 300, gy * 0.007 + 700);
+  var m = fbm(gx * 0.01 + 700, gy * 0.01 + 300);
+  var s = fbm(gx * 0.004 + 400, gy * 0.004 + 900);
+  var g = fbm(gx * 0.027 + 250, gy * 0.027 + 600);
+  var r = fbm(gx * 0.006 + 550, gy * 0.006 + 150);
+  var b = fbm(gx * 0.007 + 250, gy * 0.007 + 350);
+  var q = fbm(gx * 0.006 + 150, gy * 0.006 + 850);
+  var k = fbm(gx * 0.006 + 850, gy * 0.006 + 450);
+  var u = fbm(gx * 0.006 + 350, gy * 0.006 + 50);
   if (d > 340 && u > 0.58) return "umbral_waste";
   if (d > 320 && k > 0.58) return "crystal_scar";
   if (d > 300 && q > 0.58) return "stormcrag";
@@ -167,7 +173,7 @@ function biomeAt(gx, gy) {
   if (d > 210 && m > 0.58) return "mountain";
   if (d > 170 && o > 0.60) return "ocean";
   if (d > 150 && c > 0.62) return "tundra";
-  if (d > 130 && s > 0.60) return "desert";
+  if (d > 130 && s > 0.58) return "desert";
   if (d > 100 && o > 0.56) return "sea";
   if (w > 0.68) return "lake";
   if (d > 90 && f > 0.52 && g > 0.60) return "dark_forest";
@@ -304,32 +310,31 @@ function genChunk(cx, cy) {
     var hh = hash2(gx * 5 + 1, gy * 5 + 9);
     if (centerBiome === "desert") {
       if (w > 0.72) t = hh > 0.5 ? T.DEEPWATER : T.WATER;
-      else if (hh > 0.95) t = T.PALM;
+      else if (hh > 0.95) t = hh > 0.5 ? T.PALM : T.TREE;
       else if (hh > 0.88) t = T.TALLGRASS;
       else t = T.SAND;
     } else if (centerBiome === "mountain") {
       if (w > 0.74) t = T.WATER;
-      else if (f > 0.64) t = treeKind(gx, gy, [T.PINE, T.PINE, T.PINE, T.PINE, T.PINE, T.SNAG, T.BIRCH]);
+      else if (f > 0.68) t = T.PINE;
+      else if (f > 0.64) t = hh > 0.5 ? T.PINE : T.FROSTPINE;
       else if (f > 0.52) t = T.TOWNSTONE;
       else if (hh > 0.94) t = T.FLOWER;
       else t = T.GRASS;
     } else if (centerBiome === "frostcrown") {
       if (w > 0.70) t = T.ICE;
       else if (hh > 0.985) t = T.CRYSTAL;
-      else if (f > 0.60) t = treeKind(gx, gy, [T.PINE, T.PINE, T.PINE, T.PINE, T.BIRCH, T.SNAG]);
+      else if (f > 0.60) t = hh > 0.4 ? T.FROSTPINE : T.PINE;
       else if (f > 0.50) t = T.TOWNSTONE;
       else if (hh > 0.93) t = T.FLOWER;
       else t = T.GRASS;
     } else if (centerBiome === "blightmire") {
       if (w > 0.66) t = hh > 0.5 ? T.DEEPWATER : T.WATER;
       else if (hh > 0.92) t = T.BONE;
-      else if (hh > 0.86) t = T.SNAG;
       else if (f > 0.55) t = T.TALLGRASS;
       else t = T.MOSS;
     } else if (centerBiome === "stormcrag") {
       if (w > 0.74) t = T.WATER;
       else if (hh > 0.965) t = T.CRYSTAL;
-      else if (hh > 0.94) t = T.SNAG;
       else if (f > 0.55) t = T.TOWNSTONE;
       else if (hh > 0.90) t = T.FLOWER;
       else t = T.GRASS;
@@ -348,57 +353,61 @@ function genChunk(cx, cy) {
       var lv = fbm(gx * 0.05 + 800, gy * 0.05 + 200);
       if (lv > 0.66) t = T.LAVA;
       else if (hh > 0.96) t = T.TORCH;
-      else if (hh > 0.93) t = T.SNAG;
       else if (f > 0.55) t = T.TOWNSTONE;
       else t = T.SAND;
     } else if (centerBiome === "sea") {
       if (f > 0.70) t = T.SAND;
-      else if (f > 0.66) t = T.PALM;
+      else if (f > 0.66) t = hh > 0.5 ? T.PALM : T.TREE;
       else t = w > 0.45 ? T.DEEPWATER : T.WATER;
     } else if (centerBiome === "ocean") {
       if (f > 0.76) t = T.SAND;
-      else if (f > 0.73) t = T.PALM;
+      else if (f > 0.73) t = hh > 0.5 ? T.PALM : T.TREE;
       else t = w > 0.35 ? T.DEEPWATER : T.WATER;
     } else if (centerBiome === "tundra") {
       if (w > 0.72) t = T.ICE;
-      else if (f > 0.62) t = treeKind(gx, gy, [T.PINE, T.PINE, T.PINE, T.BIRCH, T.SNAG]);
+      else if (f > 0.62) t = hh > 0.4 ? T.FROSTPINE : T.PINE;
       else if (f > 0.52) t = T.TOWNSTONE;
       else if (hh > 0.92) t = T.FLOWER;
       else t = T.GRASS;
     } else if (centerBiome === "dark_forest") {
-      if (f > 0.35) t = treeKind(gx, gy, [T.TREE, T.TREE, T.PINE, T.BIRCH, T.MAPLE, T.BAMBOO, T.SNAG]);
+      if (f > 0.45) t = hh > 0.6 ? T.TREE : hh > 0.3 ? T.REDWOOD : T.PINE;
+      else if (f > 0.35) t = hh > 0.45 ? T.TREE : T.PINE;
       else if (hh > 0.90) t = T.TALLGRASS;
       else t = T.MOSS;
     }
     else if (w > 0.70) t = hh > 0.5 ? T.DEEPWATER : T.WATER;
     else if (w > 0.64) t = (hh > 0.6) ? T.SAND : T.WATER;
     else if (centerBiome === "forest" || centerBiome === "wild") {
-      if (f > 0.62) t = treeKind(gx, gy, [T.TREE, T.TREE, T.PINE, T.BIRCH, T.MAPLE, T.BAMBOO]);
+      if (f > 0.66) t = hh > 0.55 ? T.TREE : hh > 0.25 ? T.REDWOOD : T.PINE;
+      else if (f > 0.62) t = hh > 0.6 ? T.TREE : hh > 0.35 ? T.WILLOW : hh > 0.15 ? T.BIRCH : T.PINE;
       else if (f > 0.55) t = T.TALLGRASS;
       else t = hh > 0.9 ? T.FLOWER : T.GRASS;
     } else {
-      if (f > 0.66) t = treeKind(gx, gy, [T.TREE, T.TREE, T.BIRCH, T.MAPLE]);
-      else if (f > 0.60) t = treeKind(gx, gy, [T.PINE, T.PINE, T.BIRCH]);
+      if (f > 0.68) t = T.TREE;
+      else if (f > 0.64) t = hh > 0.6 ? T.TREE : hh > 0.3 ? T.REDWOOD : T.WILLOW;
+      else if (f > 0.60) t = hh > 0.5 ? T.PINE : T.BIRCH;
       else if (hh > 0.93) t = T.FLOWER;
       else if (hh > 0.88) t = T.TALLGRASS;
       else t = T.GRASS;
     }
     var p = fbm(gx * 0.02 + 500, gy * 0.02);
     if (t !== T.WATER && t !== T.DEEPWATER && Math.abs(p - 0.5) < 0.008) t = T.PATH;
-    if ((t === T.GRASS || t === T.TALLGRASS || t === T.FLOWER || t === T.SAND || WILD_TREE[t]) && nearRoad(gx, gy)) t = T.PATH;
+    if ((t === T.GRASS || t === T.TALLGRASS || t === T.FLOWER || t === T.SAND || t === T.TREE || t === T.PINE || t === T.WILLOW || t === T.BIRCH || t === T.REDWOOD || t === T.PALM || t === T.FROSTPINE) && nearRoad(gx, gy)) t = T.PATH;
     tiles[ly * CHUNK + lx] = t;
   }
   var h = hash2(cx * 3 + 11, cy * 7 + 5);
-  var hasDungeon = dCenter > 40 && h > 0.955;
+  var hasDungeon = dCenter > 40 && h > 0.93; // v32: matches mainland 7%
   return { needsMain: false, tiles: tiles, biome: centerBiome, hasDungeon: hasDungeon };
 }
 self.onmessage = function(e) {
   var m = e.data || {};
   if (m.op === "chunk") {
+    try { WSEED = (m.seed >>> 0) || 0; } catch (eS) { WSEED = 0; }
     var r;
     try { r = genChunk(m.cx | 0, m.cy | 0); }
     catch (err) { self.postMessage({ id: m.id, ok: false, error: String((err && err.message) || err) }); return; }
     r.id = m.id; r.ok = true; r.v = ${WGEN_V};
+    try { r.seed = WSEED >>> 0; } catch (e3) {}
     // echo prefetch routing so late arrivals (after the 6s timer) still
     // land in the tile cache via the onMsg fallback path.
     try { if (m._prefetch) r._prefetch = 1; if (m._cx != null) r._cx = m._cx; if (m._cy != null) r._cy = m._cy; } catch (e2) {}
@@ -422,17 +431,65 @@ self.onmessage = function(e) {
   // instead of stalling every chunk 1.5s), and prefetch backpressure.
   let pool = [], seq = 0, ready = false;
   let workerUrl = null;
+  // Single-threaded mode (player setting, all worlds): when on, ensure()
+  // fails fast so every caller falls back to sync main-thread genBaseChunk —
+  // no workers are spawned and none are woken. Some CPUs (few/fast cores,
+  // worker-spawn overhead, thermal limits) stream new ground faster this way.
+  const SINGLE_KEY = "emberhold-singlethread-v1";
+  function isSingleThreaded() {
+    try {
+      const v = localStorage.getItem(SINGLE_KEY);
+      return v === "1" || v === "on" || v === "true";
+    } catch (e) { return false; }
+  }
+  function shutdown() {
+    try {
+      for (const rec of pool) {
+        try { if (rec && rec.w) { try { rec.w.onmessage = null; } catch (e2) { } try { rec.w.onerror = null; } catch (e3) { } try { rec.w.terminate(); } catch (e4) { } } } catch (e) { }
+        try { if (rec) rec.alive = false; } catch (e2) { }
+      }
+    } catch (e) { }
+    pool = [];
+    ready = false;
+    // fail outstanding calls so they fall back to sync gen instead of
+    // hanging on dead workers (callChunk timeouts would cover this anyway).
+    try {
+      for (const [id, p] of pending) {
+        try { pending.delete(id); } catch (e) { }
+        try { if (p && p.timer) clearTimeout(p.timer); } catch (e2) { }
+        try { if (p && p.reject) p.reject(new Error("threads-disabled")); } catch (e3) { }
+      }
+    } catch (e) { }
+  }
+  function setSingleThreaded(on) {
+    on = !!on;
+    try { localStorage.setItem(SINGLE_KEY, on ? "1" : "0"); } catch (e) { }
+    if (on) shutdown();
+    // turning back on is lazy: the next ensure() respawns the pool.
+    return on;
+  }
+  // v36: active world-seed salt for worker bakes. tileCache is keyed by
+  // chunk only, so a seed change must drop it — stale-salt wild tiles must
+  // never serve a new-seed world.
+  let curSeed = 0;
+  function setSeed(s) {
+    s = (s >>> 0) || 0;
+    if (s === curSeed) return s;
+    curSeed = s;
+    try { tileCache.clear(); } catch (e) {}
+    return curSeed;
+  }
   // circuit breaker: consecutive worker timeouts/failures. While open,
   // genChunkTiles fails fast so the main thread uses sync gen instead of
   // stalling 1.5s per chunk behind hung workers.
   let consecFail = 0, cooldownUntil = 0;
-  const FAIL_OPEN_AT = 5, COOLDOWN_MS = 30000;
+  const FAIL_OPEN_AT = 12, COOLDOWN_MS = 8000;
   // prefetch backpressure: skip when the pool is already busy.
-  const MAX_PENDING_TOTAL = 32, MAX_QUEUED_PER_WORKER = 3;
+  const MAX_PENDING_TOTAL = 48, MAX_QUEUED_PER_WORKER = 3;
   const pending = new Map();
-  const tileCache = new Map(); // "cx,cy" -> {tiles, biome, hasDungeon}
+  const tileCache = new Map(); // "cx,cy" -> {tiles, biome, hasDungeon, seed}
   const stats = { tasks: 0, hits: 0, needsMain: 0, fallback: 0, cached: 0, timeouts: 0, workerRestarts: 0, breakerTrips: 0, prefetchSkip: 0 };
-  const MAX_CACHE = 96;
+  const MAX_CACHE = 256;
 
   function supported() {
     try {
@@ -487,6 +544,7 @@ self.onmessage = function(e) {
     return false;
   }
   function ensure(n) {
+    if (isSingleThreaded()) return false;
     if (ready) return true;
     if (!supported()) return false;
     if (breakerOpen()) return false;
@@ -516,12 +574,14 @@ self.onmessage = function(e) {
     if (!p) {
       // prefetch late-arrival (arrived after its 6s timer gave up): stash
       // in cache. The worker echoes the _prefetch tag + coords we sent.
-      if (m.ok && !m.needsMain && m.tiles && (m._prefetch || m._cx != null)) {
+      // v36: only cache same-seed tiles — a late arrival from the previous
+      // world must never warm the new world's cache.
+      if (m.ok && !m.needsMain && m.tiles && (m._prefetch || m._cx != null) && ((m.seed >>> 0) || 0) === (curSeed >>> 0)) {
         try {
           const k = m._cx + "," + m._cy;
           if (String(k).indexOf("undefined") < 0 && String(k).indexOf("null") < 0) {
             if (tileCache.size >= MAX_CACHE) { const fk = tileCache.keys().next().value; tileCache.delete(fk); }
-            if (m.tiles.length === 256) tileCache.set(k, { tiles: m.tiles, biome: m.biome, hasDungeon: m.hasDungeon });
+            if (m.tiles.length === 256) tileCache.set(k, { tiles: m.tiles, biome: m.biome, hasDungeon: m.hasDungeon, seed: curSeed >>> 0 });
           }
         } catch (e2) { }
       }
@@ -530,6 +590,9 @@ self.onmessage = function(e) {
     pending.delete(m.id);
     try { clearTimeout(p.timer); } catch (e2) { }
     try { if (p.worker) p.worker.queued = Math.max(0, (p.worker.queued | 0) - 1); } catch (e3) { }
+    // v36: a reply baked under an old seed is stale — fail it so the caller
+    // falls back to a fresh-seed bake instead of serving wrong-salt ground.
+    try { if (m.ok && !m.needsMain && m.tiles && ((m.seed >>> 0) || 0) !== ((p.seed >>> 0) || 0)) { noteFail(); p.reject(new Error("seed-changed")); return; } } catch (eS) {}
     if (m.ok) noteOk();
     if (m.ok) p.resolve(m);
     else { noteFail(); p.reject(new Error(String(m.error || "worker-fail"))); }
@@ -547,13 +610,14 @@ self.onmessage = function(e) {
     if (!allowBusy && (best.queued | 0) >= MAX_QUEUED_PER_WORKER) return null;
     return best;
   }
-  function callChunk(cx, cy, timeoutMs) {
+  function callChunk(cx, cy, timeoutMs, seed) {
     return new Promise((resolve, reject) => {
       if (!ensure()) { reject(new Error("no-threads")); return; }
       if (breakerOpen()) { reject(new Error("threads-cooldown")); return; }
       const rec = pickWorker(false);
       if (!rec) { reject(new Error("workers-busy")); return; }
       const id = ++seq;
+      const useSeed = (seed == null ? curSeed : seed) >>> 0;
       const timer = setTimeout(() => {
         if (pending.has(id)) {
           const p = pending.get(id);
@@ -569,9 +633,9 @@ self.onmessage = function(e) {
         }
       }, timeoutMs || 1500);
       rec.queued = (rec.queued | 0) + 1;
-      pending.set(id, { resolve, reject, timer, worker: rec });
+      pending.set(id, { resolve, reject, timer, worker: rec, seed: useSeed });
       stats.tasks++;
-      try { rec.w.postMessage({ id, op: "chunk", cx, cy }); }
+      try { rec.w.postMessage({ id, op: "chunk", cx, cy, seed: useSeed }); }
       catch (e) {
         pending.delete(id);
         try { clearTimeout(timer); } catch (e2) { }
@@ -582,49 +646,90 @@ self.onmessage = function(e) {
       }
     });
   }
-  async function genChunkTiles(cx, cy, timeoutMs) {
-    const r = await callChunk(cx, cy, timeoutMs);
+  async function genChunkTiles(cx, cy, timeoutMs, seed) {
+    // v36: an explicit seed wins; otherwise the active world seed salts it.
+    const useSeed = (seed == null ? curSeed : seed) >>> 0;
+    const r = await callChunk(cx, cy, timeoutMs, useSeed);
     if (!r || r.needsMain) { stats.needsMain++; return r; }
     // sanity: exact shape the main thread expects
     if (!r.tiles || r.tiles.length !== 256) { stats.fallback++; throw new Error("bad-tiles"); }
     stats.hits++;
     return r;
   }
-  function takeCached(cx, cy) {
+  function takeCached(cx, cy, seed) {
     const k = cx + "," + cy;
     const r = tileCache.get(k);
-    if (r) { tileCache.delete(k); stats.cached++; }
-    return r || null;
+    if (!r) return null;
+    // v36: cached wild tiles are salt-stamped — only serve same-seed hits.
+    const want = (seed == null ? curSeed : seed) >>> 0;
+    const got = (r.seed == null ? want : (r.seed >>> 0));
+    if (got !== want) { try { tileCache.delete(k); } catch (e) {} return null; }
+    tileCache.delete(k); stats.cached++;
+    return r;
   }
-  // Fire-and-forget ring prefetch around the player chunk: warms tileCache
-  // with worker-built wilderness tiles while the player walks. Main-thread
+  // Movement-driven ring prefetch around the player chunk: warms tileCache
+  // with worker-built wilderness tiles ahead of motion. Main-thread
   // chunks (settlements) resolve to needsMain and are simply not cached.
-  function prefetch(cx, cy) {
+  // (dx, dy) is the live heading (unit-ish); extra extends the ring up to
+  // +10 chunks ahead of speed, mirroring the streaming lookahead.
+  // Candidates sort ahead-first so the ground about to be stepped on
+  // always wins the round; pool backpressure (pending cap, per-worker
+  // queue cap, breaker) still sheds load behind a jam instead of piling
+  // onto it.
+  function prefetch(cx, cy, dx, dy, extra) {
     try {
       if (!ensure()) return;
       if (breakerOpen()) return;
       // backpressure: never pile prefetch behind a busy pool — the real
       // chunk path (callChunk) must win every race. If the pool is already
       // saturated or too many replies are outstanding, skip this round
-      // entirely; the next 0.5s tick will try again.
+      // entirely; the next stream tick will try again.
       if (pending.size >= MAX_PENDING_TOTAL) { try { stats.prefetchSkip++; } catch (e) { } return; }
+      let ndx = +dx || 0, ndy = +dy || 0;
+      const dl = Math.hypot(ndx, ndy);
+      if (dl > 0.01) { ndx /= dl; ndy /= dl; } else { ndx = 0; ndy = 0; }
+      const extraClamped = Math.max(0, Math.min(10, extra | 0));
+      const R = 3 + extraClamped;
+      const cands = [];
+      for (let dy2 = -R; dy2 <= R; dy2++) for (let dx2 = -R; dx2 <= R; dx2++) {
+        const cheb = Math.max(Math.abs(dx2), Math.abs(dy2));
+        if (cheb <= 2) continue; // resident set streams via ensureChunks
+        // ultra-speed corridor: at high LOOK the square ring explodes
+        // (17x17=289 candidates) while feet only need the ahead corridor.
+        // Keep sides narrow (<=2) and behind short so the bake budget goes
+        // where the next seconds of travel actually land.
+        if (extraClamped > 5 && dl > 0.01) {
+          const ahead = dx2 * ndx + dy2 * ndy;
+          const side = Math.abs(dx2 * ndy - dy2 * ndx);
+          if (side > 2) continue;
+          if (ahead < -2 || ahead > 2 + extraClamped) continue;
+        }
+        const k = (cx + dx2) + "," + (cy + dy2);
+        if (tileCache.has(k)) continue;
+        cands.push({ dx: dx2, dy: dy2, k, ahead: dx2 * ndx + dy2 * ndy, cheb });
+      }
+      // ahead-first, then nearest: the ground about to be stepped on warms first
+      cands.sort((a, b) => (b.ahead - a.ahead) || (a.cheb - b.cheb));
+      const cap = 10 + (R > 3 ? 4 : 0) + (R > 8 ? 6 : 0);
       let queued = 0;
-      // 8 outer-ring tiles, not 16: half the worker load for the same
-      // one-step lookahead (the 3x3 resident set is never prefetched).
-      // stopOuter: the inner `break` below must stop the whole ring, not
-      // just the current row — otherwise one busy worker costs up to 5
+      // stopOuter: the `break` below must stop the whole ring, not just the
+      // current candidate — otherwise one busy worker costs many
       // skip-counts per round and the accounting reads as a storm.
       let stopOuter = false;
-      for (let dy = -2; dy <= 2 && queued < 8 && !stopOuter; dy++) for (let dx = -2; dx <= 2 && queued < 8; dx++) {
-        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) continue;
-        const k = (cx + dx) + "," + (cy + dy);
-        if (tileCache.has(k)) continue;
+      // ultra-speed headroom: when the corridor is long the pool needs two
+      // deep of prefetch to keep the bake ahead of 50+ tiles/s feet. At
+      // cruise speed the old strict cap (1) still applies.
+      const preQCap = R > 8 ? 2 : 1;
+      for (const cd of cands) {
+        if (queued >= cap || stopOuter) break;
+        const dx = cd.dx, dy = cd.dy;
+        const k = cd.k;
         const rec = pickWorker(true);
-        // prefetch is strictly idle-only: if even the least-busy worker
-        // already has one chunk queued, stop. Real chunk requests (callChunk)
-        // allow deeper queues — prefetch must never steal their headroom or
-        // deepen a backlog behind a jam (that storm pinned all cores).
-        if (!rec || (rec.queued | 0) >= 1) { try { stats.prefetchSkip++; } catch (e) { } stopOuter = true; break; }
+        // prefetch stays queue-light: if even the least-busy
+        // worker already has preQCap chunks queued, stop. Real chunk requests
+        // (callChunk) allow deeper queues — prefetch must never steal their
+        // headroom or deepen a backlog behind a jam (that storm pinned all cores).
+        if (!rec || (rec.queued | 0) >= preQCap) { try { stats.prefetchSkip++; } catch (e) { } stopOuter = true; break; }
         const id = ++seq;
         const px = cx + dx, py = cy + dy;
         rec.queued = (rec.queued | 0) + 1;
@@ -650,14 +755,15 @@ self.onmessage = function(e) {
           if (m && m.ok && !m.needsMain && m.tiles && m.tiles.length === 256) {
             try {
               if (tileCache.size >= MAX_CACHE) { const fk = tileCache.keys().next().value; tileCache.delete(fk); }
-              tileCache.set(px + "," + py, { tiles: m.tiles, biome: m.biome, hasDungeon: m.hasDungeon });
+              tileCache.set(px + "," + py, { tiles: m.tiles, biome: m.biome, hasDungeon: m.hasDungeon, seed: curSeed >>> 0 });
             } catch (e) { }
           }
           try { origRes(m); } catch (e) { }
         };
         // tag + coords ride on the worker message so a reply that arrives
         // after its timer still lands in cache via the onMsg fallback.
-        try { rec.w.postMessage({ id, op: "chunk", cx: px, cy: py, _prefetch: 1, _cx: px, _cy: py }); queued++; }
+        // v36: prefetch carries the live seed so late arrivals self-filter.
+        try { rec.w.postMessage({ id, op: "chunk", cx: px, cy: py, seed: curSeed >>> 0, _prefetch: 1, _cx: px, _cy: py }); queued++; }
         catch (e) {
           pending.delete(id);
           try { rec.queued = Math.max(0, (rec.queued | 0) - 1); } catch (e2) { }
@@ -670,7 +776,9 @@ self.onmessage = function(e) {
   function threadStats() {
     let queued = 0;
     try { for (const p of pending.values()) queued++; } catch (e) { }
-    return { ready, workers: pool.length, pending: queued, breakerOpen: breakerOpen(), ...stats, cachedNow: tileCache.size, wgen: WGEN_V };
+    let single = false;
+    try { single = isSingleThreaded(); } catch (e) { }
+    return { ready: ready && !single, workers: single ? 0 : pool.length, pending: queued, breakerOpen: breakerOpen(), singleThreaded: single, ...stats, cachedNow: tileCache.size, wgen: WGEN_V, seed: curSeed >>> 0 };
   }
-  return { ensure, supported, genChunkTiles, takeCached, prefetch, noteHit, noteNeedsMain, stats: threadStats };
+  return { ensure, supported, genChunkTiles, takeCached, prefetch, noteHit, noteNeedsMain, setSeed, isSingleThreaded, setSingleThreaded, shutdown, stats: threadStats };
 })();

@@ -4,7 +4,7 @@
  * detailed face (lash/iris/pupil/catchlight/blush/mouth), texture rows,
  * jewelry/weapons, pose-aware via Anim.normP/limb/hbob/seg/quad/flap.
  * Kinds: rusalka, satyr, skeleton, sphinx_cub, tanuki, tide_turtle,
- * umbral_stag, umbral_wyrm, velociraptor, yeti, yuki_onna.
+ * umbral_stag, velociraptor, yeti, yuki_onna.
  * Passes goddess + peter_the_fallen through (reference bar, never repainted).
  */
 (function(){
@@ -451,47 +451,6 @@ D.umbral_stag = (g,tint,ph)=>{
   px(g,12,24,3,3,glowD); px(g,13,25,1,1,"#fff");
 };
 
-/* ============ 8. UMBRAL WYRM v7.1 — void dragon (goddess bar, bright sail) ============ */
-D.umbral_wyrm = (g,tint,ph)=>{
-  const P=P_of(ph), hb=Hb_of(P);
-  const body=tint&&tint!=="#ffffff"?tint:"#3a2a5a";
-  const dk=shade(body,-10), deep="#0c0618", lite="#9a7ae8", pale="#c8b8ff", star="#ffffff";
-  const horn="#e8e0d0", hornD="#9a968a";
-  const gold="#ffd93d";
-  auraShadow(g,hb,"rgba(140,110,255,0.30)","rgba(138,122,232,0.14)");
-  spark(g,[3,14,star],[28,10,"#fff"],[26,33,pale]);
-  const WA=Wflap(P), w0=Sg(P,0,1), w1=Sg(P,2,1);
-  // wings: broad sails + violet rims + stars + claws (drawn wide)
-  for(const s of [-1,1]){
-    g.save(); g.translate(s<0?11:21,24); g.rotate(s<0?WA:-WA); g.translate(s<0?-11:-21,-24);
-    g.fillStyle=s<0?"#3a2a6a":"#3a2a6a";
-    g.beginPath(); if(s<0){ g.moveTo(11,24); g.lineTo(1,4); g.lineTo(3,12); g.lineTo(6,10); g.lineTo(8,18); } else { g.moveTo(21,24); g.lineTo(31,4); g.lineTo(29,12); g.lineTo(26,10); g.lineTo(24,18); } g.fill();
-    g.restore();
-    px(g,s<0?2:27,6,3,8,lite); px(g,s<0?2:27,6,3,1,"#fff");
-    px(g,s<0?1:28,4,2,2,horn); px(g,s<0?1:28,4,1,1,"#fff");
-    px(g,s<0?4:26,9,1,2,"#fff"); px(g,s<0?6:24,13,1,1,pale);
-  }
-  g.fillStyle="rgba(154,122,232,0.35)"; g.beginPath(); g.arc(6,10,4,0,7); g.fill(); g.beginPath(); g.arc(26,10,4,0,7); g.fill();
-  // body coils brighter + starfield
-  px(g,6+w0,28,19,6,"#2a1e4a"); px(g,6+w0,28,19,1,lite); px(g,6+w0,28,19,1,"#fff"); px(g,6+w0,32,19,2,deep);
-  for(let x=7;x<23;x+=3){ px(g,x+w0,29,2,2,"#4a3a7a"); px(g,x+w0,29,1,1,lite); }
-  px(g,8+w0,29,2,2,pale); px(g,8+w0,29,1,1,"#fff"); px(g,13+w0,30,2,2,star); px(g,14+w0,30,1,1,"#7a5ad0"); px(g,18+w0,29,2,2,pale); px(g,19+w0,29,1,1,"#fff");
-  px(g,20+w1,15,7,14,"#2a1e4a"); px(g,20+w1,15,2,14,deep); px(g,25+w1,15,2,14,deep);
-  px(g,20+w1,15,7,1,lite); px(g,20+w1,15,7,1,"#fff"); px(g,20+w1,25,7,2,deep);
-  px(g,21+w1,18,1,4,star); px(g,23+w1,22,1,2,pale); px(g,22+w1,20,1,1,"#fff");
-  px(g,19+w1,16,2,5,lite); px(g,19+w1,16,2,1,"#fff");
-  // head: larger + brow + big glowing eye + jaw
-  px(g,17+w1,7+hb,11,8,"#4a3a7a"); px(g,17+w1,7+hb,11,2,lite); px(g,17+w1,7+hb,11,1,"#fff"); px(g,17+w1,13+hb,11,2,deep);
-  px(g,17+w1,7+hb,2,8,deep); px(g,26+w1,7+hb,2,8,deep);
-  px(g,13+w1,4+hb,4,3,horn); px(g,13+w1,4+hb,4,1,"#fff"); px(g,24+w1,3+hb,4,3,horn); px(g,24+w1,3+hb,4,1,"#fff");
-  px(g,19+w1,8+hb,6,5,"#0a0618"); px(g,19+w1,8+hb,6,1,lite);
-  px(g,20+w1,9+hb,4,3,"#ffffff"); px(g,21+w1,10+hb,2,2,"#0c0618"); px(g,20+w1,9+hb,1,1,"#fff"); px(g,23+w1,9+hb,1,1,pale);
-  px(g,21+w1,10+hb,1,1,"#b06aff");
-  if(!P.atk){ px(g,19+w1,13+hb,7,2,deep); px(g,20+w1,13+hb,1,2,horn); px(g,24+w1,13+hb,1,2,horn); }
-  else{ px(g,19+w1,13+hb,3,4,deep); px(g,23+w1,13+hb,3,4,deep); px(g,20+w1,14+hb,1,3,horn); px(g,24+w1,14+hb,1,3,horn); px(g,21+w1,15+hb,3,1,"#ff4a6a"); }
-  px(g,18+w1,15+hb,2,2,pale); px(g,27+w1,15+hb,2,2,pale);
-  px(g,15+w1,25+hb,2,2,gold); px(g,15+w1,25+hb,1,1,"#fff");
-};
 function Wflap(P){ try{ return (window.Anim&&window.Anim.flap?window.Anim.flap(P):0); }catch(e){ return 0; } }
 
 /* ============ 9. VELOCIRAPTOR v7 — pack hunter (goddess bar) ============ */
@@ -608,6 +567,9 @@ D.yuki_onna = (g,tint,ph)=>{
   px(g,11,16,2,13,dk); px(g,19,16,2,13,deep);
   px(g,13,17,1,11,"rgba(120,160,200,0.45)"); px(g,15,17,1,11,"rgba(255,255,255,0.6)"); px(g,17,17,1,11,"rgba(120,160,200,0.45)");
   px(g,13,19,2,2,"#bfe8ff"); px(g,17,19,2,2,"#bfe8ff"); px(g,13,19,1,1,"#fff"); px(g,15,22,2,2,obi); px(g,15,22,1,1,obiL);
+  px(g,12,18,3,2,lite); px(g,17,18,3,2,lite); // bust swells
+  px(g,12,20,3,1,dk); px(g,17,20,3,1,dk); // underbust
+  px(g,15,18,2,2,"rgba(120,160,200,0.5)"); // cleavage
   px(g,11,22,10,2,obi); px(g,11,22,10,1,obiL); px(g,11,23,10,1,obiD);
   px(g,14,22,4,2,gold); px(g,15,23,2,1,obiD); px(g,14,22,1,1,goldL);
   px(g,11,16,10,2,"#f2f6ff"); px(g,12,16,8,1,"#d9e8f8");
@@ -650,8 +612,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     const ck="R11|"+kind+"|"+(tint||"#fff")+"|"+gen+bk;
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
-    const c=document.createElement("canvas"); c.width=32; c.height=40; const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;
-    g2.clearRect(0,0,32,40);
+    const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); const g2=c.getContext("2d"); g2.imageSmoothingEnabled=false;try{g2.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g2.clearRect(0,0,32,40);
     try{ D[kind](g2,tint||"#fff",P); }catch(e){}
     let out=c; try{ out=window.Sprites.genderFX(c,gen); }catch(e){}
     try{ cache.set(ck,out); if(cache.size>700) cache.delete(cache.keys().next().value); }catch(e){}

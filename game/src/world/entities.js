@@ -30,7 +30,7 @@ window.Entities = (() => {
     try {
       const b = (window.Appearance && window.Appearance.RACE_BONUS && window.Appearance.RACE_BONUS[race]) || {};
       const out = {};
-      for (const k of STAT_KEYS) out[k] = b[k] | 0;
+      for (const k of STAT_KEYS) out[k] = toStatInt(b[k], 0);
       return out;
     } catch (e) { const o = {}; for (const k of STAT_KEYS) o[k] = 0; return o; }
   }
@@ -60,12 +60,21 @@ window.Entities = (() => {
         // from agility over to intellect. (Saves that already migrated to the
         // {luk:4,int:3} era carry a snapshot and take the generic diff path.)
         if (!snap && want === "grenouille") {
-          p.stats.agi = Math.max(1, ((typeof p.stats.agi === "number" ? p.stats.agi : 5) | 0) - 1);
-          p.stats.int = Math.max(1, ((typeof p.stats.int === "number" ? p.stats.int : 5) | 0) + 1);
+          p.stats.agi = Math.max(1, toStatInt(p.stats.agi, 5) - 1);
+          p.stats.int = Math.max(1, toStatInt(p.stats.int, 5) + 1);
+        } else if (!snap && want === "kinnatma") {
+          // Kinnatma definition changed (was {luk:4,for:3}; now
+          // {str:2,int:2,end:2,for:2,cha:-1}): migrate the baked spread.
+          p.stats.luk = Math.max(1, toStatInt(p.stats.luk, 5) - 4);
+          p.stats.for = Math.max(1, toStatInt(p.stats.for, 5) - 1);
+          p.stats.str = Math.max(1, toStatInt(p.stats.str, 5) + 2);
+          p.stats.int = Math.max(1, toStatInt(p.stats.int, 5) + 2);
+          p.stats.end = Math.max(1, toStatInt(p.stats.end, 5) + 2);
+          p.stats.cha = Math.max(1, toStatInt(p.stats.cha, 5) - 1);
         } else if (snap) {
           for (const k of STAT_KEYS) {
-            const diff = (nb[k] | 0) - ((snap[k] | 0) || 0);
-            if (diff) p.stats[k] = Math.max(1, ((typeof p.stats[k] === "number" ? p.stats[k] : 5) | 0) + diff);
+            const diff = toStatInt(nb[k], 0) - toStatInt(snap[k], 0);
+            if (diff) p.stats[k] = Math.max(1, toStatInt(p.stats[k], 5) + diff);
           }
         }
         p.race = want; p.raceBonusApplied = true; p.raceBonus = nb;
@@ -73,15 +82,204 @@ window.Entities = (() => {
       }
       const nb = raceBonus(want), ob = snap || (have ? raceBonus(have) : null);
       for (const k of STAT_KEYS) {
-        const cur = (typeof p.stats[k] === "number" ? p.stats[k] : 5) | 0;
-        p.stats[k] = Math.max(1, cur + (nb[k] | 0) - (ob ? (ob[k] | 0) : 0));
+        const cur = toStatInt(p.stats[k], 5);
+        p.stats[k] = Math.max(1, cur + toStatInt(nb[k], 0) - (ob ? toStatInt(ob[k], 0) : 0));
       }
       p.race = want; p.raceBonusApplied = true; p.raceBonus = nb;
     } catch (e) { }
     return p;
   }
+  // ---- NPC racial bonuses (Jan 2027) ----
+  // Appearance races used to live on heroes only: NPCs rolled a look but
+  // their stat blocks ignored it. syncNpcRace bakes the look's bonus into
+  // the NPC's body idempotently, so party members, NPCs and slaves all carry
+  // their race — and civilized demons / angels carry their role heritage on
+  // top of it (see Races.HERITAGE_STATS). Two layers, two snapshots:
+  //   p.race/raceBonus (via syncRace): the ATTRIBUTE body (5s + race points),
+  //     driving Luck/Charm systems (crit/dodge chorus, usaghito voices).
+ //   p.raceDelta: DERIVED deltas (atk/def/HP/...) in hero-formula parity
+ //     (str +10 atk/pt, end +10 def +10 stamina +10 HP/pt, agi +0.05 spd/pt,
+  //     int +10 matk/pt, for +10 MP/pt — SDEF falls back to DEF for NPCs),
+  //     folded into the base* fields
+ //     so gear recalc + level-ups preserve them, never stack them.
+ //   p.heritage/heritageDelta: role body (% of base, scales with level) +
+ //     the signature passive (lives in Races, read live from the role).
+  const NPC_RACE_DERIVED = ["maxHp", "maxMp", "atk", "matk", "def", "spd", "maxStamina"];
+  function npcRaceDeltaFromBonus(b) {
+    const d = { maxHp: 0, maxMp: 0, atk: 0, matk: 0, def: 0, spd: 0, maxStamina: 0 };
+    try {
+      b = b || {};
+      // NPC attribute layers ride the SAME tiered formula as heroes:
+      // over = racial bonus points, tier = floor(over/10)+1, unbounded.
+      // Small racial bonuses (<=10) sit in tier 1, so live bodies are unchanged;
+      // billion-point bodies keep climbing tiers exactly like a hero's.
+      d.atk = scaledFlat(toStatInt(b.str, 0), 10);
+      d.def = scaledFlat(toStatInt(b.end, 0), 10);
+      d.maxStamina = scaledFlat(toStatInt(b.end, 0), 10);
+      d.maxHp = scaledFlat(toStatInt(b.end, 0), 10);
+      d.spd = +((toStatInt(b.agi, 0) * 0.05).toFixed(3));
+      d.matk = scaledFlat(toStatInt(b.int, 0), 10);
+      d.maxMp = scaledFlat(toStatInt(b.for, 0), 10);
+      // cha/luk grant no flat derived stats — they flow through the
+      // stats-based voices (usaghito chorus, crit/dodge) instead.
+    } catch (e) { }
+    return d;
+  }
+  // Old-save migration: every persisted entity carries its own MATK/SDEF now
+  // (matk = atk, sdef = def — exactly the old fallback values, so behavior is
+  // bit-for-bit identical). Run once on load/contact; every later read uses
+  // the stats directly with no cross-stat fallback.
+  function backfillCombatStats(ent) {
+    try {
+      if (!ent || typeof ent !== "object") return ent;
+      if (typeof ent.matk !== "number" || !(ent.matk >= 0)) ent.matk = (typeof ent.atk === "number" ? ent.atk : 8);
+      if (typeof ent.sdef !== "number" || !(ent.sdef >= 0)) ent.sdef = (typeof ent.def === "number" ? ent.def : 0);
+    } catch (e) {}
+    return ent;
+  }
+  function npcHeritageDelta(npc) {
+    const d = { maxHpPct: 0, maxMpPct: 0, atkPct: 0, matkPct: 0, defPct: 0, spd: 0, maxStaminaPct: 0 };
+    try {
+      const H = (window.Races && window.Races.HERITAGE_STATS) || {};
+      let role = null;
+      try { role = (npc && typeof npc.role === "string") ? npc.role : null; } catch (e) { }
+      const t = (role && H[role]) || null;
+      if (!t) return d;
+      for (const k of ["maxHpPct", "maxMpPct", "atkPct", "matkPct", "defPct", "maxStaminaPct"]) {
+        const v = +t[k];
+        if (isFinite(v) && v !== 0) d[k] = v;
+      }
+      const sf = +t.spd;
+      if (isFinite(sf) && sf !== 0) d.spd = sf;
+    } catch (e) { }
+    return d;
+  }
+  function npcDeltaSame(a, b) {
+    try {
+      for (const k of NPC_RACE_DERIVED) if (((a && a[k]) || 0) !== ((b && b[k]) || 0)) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  function syncNpcRace(npc) {
+    // Returns true when it changed the body (callers save then).
+    try {
+      if (!npc || typeof npc !== "object" || npc.kind === "player" || npc.role === "mob") return false;
+      // 1) attribute body: appearance race -> stats (idempotent via syncRace)
+      // births pre-stamp npc.race from the look WITHOUT baking anything —
+      // that stamp would make syncRace subtract the bonus as "already
+      // applied", so clear unearned stamps (no snapshot) before it runs
+      try {
+        if (npc && (npc.raceBonus == null || typeof npc.raceBonus !== "object") && !npc.raceBonusApplied) {
+          try { delete npc.race; } catch (e2) {}
+        }
+      } catch (e) { }
+      try { syncRace(npc); } catch (e) { }
+     // 2) derived deltas need a base to fold into (ensureNpcLoadout snapshots
+     // it; replicas without one display host numbers and stay untouched)
+     if (npc.baseMaxHp == null) return false;
+      // old saves predate baseSdef: it mirrors baseDef (the old sdef=def
+      // fallback, so identical behavior), then rides every def adjustment
+      // below exactly like baseDef does.
+      try { if (typeof npc.baseSdef !== "number") npc.baseSdef = (typeof npc.baseDef === "number" ? npc.baseDef : 0); } catch (e) {}
+      let wantRace = "human";
+      try {
+        if (npc.appearance && typeof npc.appearance === "object" && window.Appearance) {
+          npc.appearance = window.Appearance.sanitize(npc.appearance, npc.role || "villager");
+          if (npc.appearance.race) wantRace = npc.appearance.race;
+        } else if (typeof npc.race === "string" && npc.race) wantRace = npc.race;
+      } catch (e) { }
+      const nb = npcRaceDeltaFromBonus(raceBonus(wantRace));
+      const prev = (npc.raceDelta && typeof npc.raceDelta === "object") ? npc.raceDelta : null;
+      const hd = npcHeritageDelta(npc);
+      const hprev = (npc.heritageDelta && typeof npc.heritageDelta === "object") ? npc.heritageDelta : null;
+      const hrole = (window.Races && window.Races.heritageOf) ? window.Races.heritageOf(npc) : null;
+      const raceChanged = !prev || !npcDeltaSame(prev, nb);
+      const herChanged = (npc.heritage || null) !== (hrole || null) ||
+        !hprev || hprev.maxHpPct !== hd.maxHpPct || hprev.maxMpPct !== hd.maxMpPct ||
+        hprev.atkPct !== hd.atkPct || hprev.matkPct !== hd.matkPct ||
+        hprev.defPct !== hd.defPct || hprev.maxStaminaPct !== hd.maxStaminaPct || (hprev.spd || 0) !== (hd.spd || 0);
+      if (!raceChanged && !herChanged) return false;
+      const sub = (base, delta) => Math.max(0, Math.round((+base || 0) - (+delta || 0)));
+      // strip the old layers off the base, then fold the new ones in
+      if (prev) {
+        npc.baseMaxHp = sub(npc.baseMaxHp, prev.maxHp);
+        npc.baseMaxMp = sub(npc.baseMaxMp, prev.maxMp);
+        npc.baseAtk = sub(npc.baseAtk, prev.atk);
+        npc.baseMatk = sub(npc.baseMatk, prev.matk);
+        npc.baseDef = sub(npc.baseDef, prev.def);
+        try { npc.baseSdef = sub(npc.baseSdef, prev.def); } catch (e) {}
+        npc.baseSpd = Math.max(1.5, (+npc.baseSpd || 3) - (+prev.spd || 0));
+        npc.baseMaxStamina = sub((npc.baseMaxStamina != null ? npc.baseMaxStamina : 100), prev.maxStamina);
+      }
+      if (hprev) {
+        const unpct = (base, frac) => Math.max(0, Math.round((+base || 0) / (1 + (+frac || 0))));
+        npc.baseMaxHp = unpct(npc.baseMaxHp, hprev.maxHpPct);
+        npc.baseMaxMp = unpct(npc.baseMaxMp, hprev.maxMpPct);
+        npc.baseAtk = unpct(npc.baseAtk, hprev.atkPct);
+        npc.baseMatk = unpct(npc.baseMatk, hprev.matkPct);
+        npc.baseDef = unpct(npc.baseDef, hprev.defPct);
+        try { npc.baseSdef = unpct(npc.baseSdef, hprev.defPct); } catch (e) {}
+        npc.baseMaxStamina = unpct((npc.baseMaxStamina != null ? npc.baseMaxStamina : 100), hprev.maxStaminaPct);
+        npc.baseSpd = Math.max(1.5, (+npc.baseSpd || 3) - (+hprev.spd || 0));
+      }
+      const add = (base, delta) => Math.max(0, Math.round((+base || 0) + (+delta || 0)));
+      npc.baseMaxHp = add(npc.baseMaxHp, nb.maxHp);
+      npc.baseMaxMp = add(npc.baseMaxMp, nb.maxMp);
+      npc.baseAtk = add(npc.baseAtk, nb.atk);
+      npc.baseMatk = add(npc.baseMatk, nb.matk);
+      npc.baseDef = add(npc.baseDef, nb.def);
+      try { npc.baseSdef = add(npc.baseSdef, nb.def); } catch (e) {}
+      npc.baseSpd = Math.max(1.5, (+npc.baseSpd || 3) + (+nb.spd || 0));
+      if (npc.baseMaxStamina != null) npc.baseMaxStamina = add(npc.baseMaxStamina, nb.maxStamina);
+      const addpct = (base, frac) => Math.max(0, Math.round((+base || 0) * (1 + (+frac || 0))));
+      npc.baseMaxHp = addpct(npc.baseMaxHp, hd.maxHpPct);
+      npc.baseMaxMp = addpct(npc.baseMaxMp, hd.maxMpPct);
+      npc.baseAtk = addpct(npc.baseAtk, hd.atkPct);
+      npc.baseMatk = addpct(npc.baseMatk, hd.matkPct);
+      npc.baseDef = addpct(npc.baseDef, hd.defPct);
+      try { npc.baseSdef = addpct(npc.baseSdef, hd.defPct); } catch (e) {}
+      if (npc.baseMaxStamina != null) npc.baseMaxStamina = addpct(npc.baseMaxStamina, hd.maxStaminaPct);
+      npc.baseSpd = Math.max(1.5, (+npc.baseSpd || 3) + (+hd.spd || 0));
+      npc.raceDelta = nb;
+      npc.heritageDelta = hd;
+      npc.heritage = hrole || null;
+      // keep HP/MP/stamina ratios, never resurrect the dead
+      try {
+        if (window.Items && window.Items.recalcNpc) window.Items.recalcNpc(npc);
+        else {
+          npc.maxHp = Math.max(1, Math.round(npc.baseMaxHp));
+          npc.maxMp = Math.max(0, Math.round(npc.baseMaxMp));
+          npc.atk = Math.max(1, Math.round(npc.baseAtk));
+          npc.matk = Math.max(1, Math.round(npc.baseMatk));
+          npc.def = Math.max(0, Math.round(npc.baseDef));
+          try { if (typeof npc.baseSdef === "number") npc.sdef = Math.max(0, Math.round(npc.baseSdef)); } catch (e) {}
+          npc.spd = Math.max(1.5, +npc.baseSpd || 3);
+          if (typeof npc.hp === "number") npc.hp = Math.min(npc.maxHp, Math.max(0, npc.hp));
+          if (typeof npc.mp === "number") npc.mp = Math.min(npc.maxMp, Math.max(0, npc.mp));
+        }
+      } catch (e) { }
+      return true;
+    } catch (e) { return false; }
+  }
+  // Whoever rebuilds an NPC's base* from a race-free stat block must drop
+  // the applied-layer snapshots first (see Items.npcLevelUp) — otherwise
+  // syncNpcRace trusts them and the race silently washes out.
+  function invalidateNpcRace(npc) {
+    try {
+      if (!npc || typeof npc !== "object") return npc;
+      try { delete npc.raceDelta; } catch (e) { }
+      try { delete npc.heritageDelta; } catch (e) { }
+    } catch (e) { }
+    return npc;
+  }
   // Make sure a player object has every progression field (also migrates old saves).
   function ensureProgression(p) {
+    if (p && p._coliseum) return p; // coliseum: pinned builds are immutable
+    // Circle-enchanted gear (ids like base__bite_m) lives in ITEMS only at
+    // runtime — reloads evaporate the defs, leaving ghost stacks the browser
+    // hides and the attack sync unwields. Rebuild them from the id BEFORE
+    // anything below reads equipment/hotbar (the sync runs in this same pass).
+    try { if (window.Shops && window.Shops.restoreCircleProducts) window.Shops.restoreCircleProducts(p); } catch (e) { }
     // heroes predate sexes: existing worlds default male, new heroes pick
     try {
       if (!normalizeGender(p.gender)) p.gender = "male";
@@ -128,7 +326,7 @@ window.Entities = (() => {
             }
           } catch (e) { }
           try {
-            for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+            for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
               if (p.equipment && p.equipment[slot] === k) {
                 p.equipmentUp = (p.equipmentUp && typeof p.equipmentUp === "object") ? p.equipmentUp : {};
                 if (((p.equipmentUp[slot] | 0) || 0) < v) p.equipmentUp[slot] = v;
@@ -141,22 +339,28 @@ window.Entities = (() => {
         p.gearUp = {};
       } catch (e) { }
     }
-    // sanitize per-copy identity: stack up 0-5, nick a short string, worn
-    // pointers for slots that exist. Junk is trimmed, gear is never dropped.
+    // sanitize per-copy identity: stack up 0-5, sin 0-5, nick a short string,
+    // worn pointers for slots that exist. Junk is trimmed, gear is never dropped.
     try {
+      const clampSinE = (u) => { u = (u | 0) || 0; return u < 0 ? 0 : u > 5 ? 5 : u; };
       for (const s of (p.inventory || [])) {
         if (!s || typeof s !== "object") continue;
         const u = (s.up | 0) || 0;
         if (u !== 0) s.up = u < 0 ? 0 : u > 5 ? 5 : u; else try { delete s.up; } catch (e2) { }
+        const sn = (s.sin | 0) || 0;
+        if (sn !== 0) s.sin = clampSinE(sn); else try { delete s.sin; } catch (e2) { }
         let nk = "";
         try { nk = String(s.nick == null ? "" : s.nick).trim().replace(/\s+/g, " ").slice(0, 24); } catch (e2) { nk = ""; }
         if (nk) s.nick = nk; else try { delete s.nick; } catch (e2) { }
       }
       if (!p.equipmentUp || typeof p.equipmentUp !== "object") p.equipmentUp = {};
       if (!p.equipmentNick || typeof p.equipmentNick !== "object") p.equipmentNick = {};
-      for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+      if (!p.equipmentSin || typeof p.equipmentSin !== "object") p.equipmentSin = {};
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
         const u = (p.equipmentUp[slot] | 0) || 0;
         p.equipmentUp[slot] = u < 0 ? 0 : u > 5 ? 5 : u;
+        const sn2 = (p.equipmentSin[slot] | 0) || 0;
+        p.equipmentSin[slot] = sn2 < 0 ? 0 : sn2 > 5 ? 5 : sn2;
         let nk = "";
         try { nk = String(p.equipmentNick[slot] == null ? "" : p.equipmentNick[slot]).trim().replace(/\s+/g, " ").slice(0, 24); } catch (e2) { nk = ""; }
         p.equipmentNick[slot] = nk;
@@ -197,6 +401,45 @@ window.Entities = (() => {
         }
         if (refundN > 0) {
           try { if (window.UI && window.UI.toast) window.UI.toast(`💫 Refunded ${refundN} useless rank${refundN === 1 ? "" : "s"} (${refundT.join(", ")}) — spend them in Character (C).`, 5000); } catch (e) { }
+        }
+      }
+    } catch (e) { }
+    // ---- guard-shell refit (robe <-> habitus swap): ranks follow their craft ----
+    // Evocation moved to robes (offensive, earns by dealing spell damage) and
+    // Wardweave to habitus (defensive, earns by taking hits). Old ranks ride
+    // along to the same node ids in the other tree (maxes are identical, so
+    // nothing overflows); shared nodes (ambush_ward, mirror_temper) stay put.
+    // Idempotent: source ids are gone after the first pass, toast fires once.
+    try {
+      if (p && p.kind === "player" && p.weaponPerks && (p.weaponPerks.robe || p.weaponPerks.habitus)) {
+        const R2H = ["wardweave", "spellward", "deep_font", "mindveil", "archward"];
+        const H2R = ["prayer_weave", "empowered", "litany", "clarity", "seraph_voice"];
+        const nodeMax = (tid, nid) => {
+          try {
+            const def = skillTreeDef(tid);
+            const n = def && def.nodes.filter(x => x.id === nid)[0];
+            return (n && n.max) | 0 || 99;
+          } catch (e) { return 99; }
+        };
+        let moved = 0;
+        const mv = (from, to, ids) => {
+          const a = p.weaponPerks[from], b = p.weaponPerks[to];
+          if (!a || !b) return;
+          for (const id of ids) {
+            const r = (a[id] | 0) || 0;
+            if (r > 0) {
+              try { delete a[id]; } catch (e) { }
+              b[id] = Math.min(((b[id] | 0) || 0) + r, nodeMax(to, id));
+              moved += r;
+            }
+          }
+        };
+        p.weaponPerks.robe = p.weaponPerks.robe || {};
+        p.weaponPerks.habitus = p.weaponPerks.habitus || {};
+        mv("robe", "habitus", R2H);
+        mv("habitus", "robe", H2R);
+        if (moved > 0) {
+          try { if (window.UI && window.UI.toast) window.UI.toast(`🔄 Shell refit: Evocation now burns in robes, Wardweave endures in habitus — ${moved} rank${moved === 1 ? "" : "s"} followed their craft.`, 5000); } catch (e) { }
         }
       }
     } catch (e) { }
@@ -265,7 +508,7 @@ window.Entities = (() => {
     // genders: saves before sexes roll stable male/female for old tames
     try { for (const t of (p.tames || [])) if (t && !normalizeGender(t.gender)) t.gender = rollGender(t.kind, t.id || (t.kind + ":" + (t.name || ""))); } catch (e) { }
     if (p.techFocus && (typeof p.techFocus !== "object" || typeof p.techFocus.releaseAt !== "number")) p.techFocus = null;
-    // ---- bestiary archive (monster compendium, browsed at Beast Lodge buildings) ----
+    // ---- bestiary archive (monster compendium, browsed at Hatchery buildings) ----
     // p.bestiary.seen: kinds ever encountered (sighting pass, tames, kills).
     // p.bestiary.slain: kinds -> lifetime kill count (player-faction kills).
     // Old saves start blank and fill in as the hero meets beasts.
@@ -291,6 +534,10 @@ window.Entities = (() => {
     // v16 hell progression: distinct delve fragments, sphere key, entry flags.
     if (!p.hellFragments || typeof p.hellFragments !== "object" || Array.isArray(p.hellFragments)) p.hellFragments = {};
     else for (const k of Object.keys(p.hellFragments)) if (!k || typeof k !== "string") delete p.hellFragments[k];
+    // sin progression: distinct hell-delve fragments (hell delves pay sin,
+    // surface delves pay hell). Mirrors the hell ledger shape exactly.
+    if (!p.sinFragments || typeof p.sinFragments !== "object" || Array.isArray(p.sinFragments)) p.sinFragments = {};
+    else for (const k of Object.keys(p.sinFragments)) if (!k || typeof k !== "string") delete p.sinFragments[k];
     if (typeof p.hellUnlocked !== "boolean") p.hellUnlocked = !!p.hellUnlocked;
     if (typeof p.hellTowersUnlocked !== "boolean") p.hellTowersUnlocked = !!p.hellTowersUnlocked;
     if (typeof p.hellEntered !== "boolean") p.hellEntered = !!p.hellEntered;
@@ -318,8 +565,8 @@ window.Entities = (() => {
         const n0 = (window.CFG && window.CFG.HOTBAR_SIZE) || 10;
         p.hotbar = new Array(n0).fill(null);
         try { if (window.Items && window.Items.addItem && window.Items.countItem && window.Items.countItem(p, "rusted_sword") < 1) window.Items.addItem(p, "rusted_sword", 1); } catch (e) { }
-        if (!p.equipment || typeof p.equipment !== "object") p.equipment = { weapon: null, armor: null, trinket: null, shield: null };
-        else for (const s of ["weapon", "armor", "trinket", "shield"]) if (!(s in p.equipment)) p.equipment[s] = null;
+        if (!p.equipment || typeof p.equipment !== "object") p.equipment = { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+        else for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) if (!(s in p.equipment)) p.equipment[s] = null;
         if (!p.equipment.weapon) p.equipment.weapon = "rusted_sword";
         p.hotbar[0] = { kind: "item", id: "rusted_sword" };
         if (Array.isArray(p.abilities) && p.abilities.includes("fireball") && AB()["fireball"]) p.hotbar[1] = { kind: "ability", id: "fireball" };
@@ -372,8 +619,8 @@ window.Entities = (() => {
         }
       } catch (e) {}
     }
-    if (!p.equipment) p.equipment = { weapon: null, armor: null, trinket: null, shield: null };
-    else for (const s of ["weapon", "armor", "trinket", "shield"]) if (!(s in p.equipment)) p.equipment[s] = null;
+    if (!p.equipment) p.equipment = { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+    else for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) if (!(s in p.equipment)) p.equipment[s] = null;
     if (!Array.isArray(p.inventory)) p.inventory = [];
     // Slash + Quick Shot are fully retired — melee is a real weapon swing and
     // archers loose real arrows now. Strip both, clear their binds, and turn
@@ -462,8 +709,9 @@ window.Entities = (() => {
         if (typeof t.mp !== "number") t.mp = t.maxMp;
         if (typeof t.atk !== "number") t.atk = 8;
         if (typeof t.def !== "number") t.def = 2;
-        if (typeof t.matk !== "number") t.matk = (typeof t.atk === "number" ? t.atk : 8);
-        if (typeof t.sdef !== "number") t.sdef = (typeof t.def === "number" ? t.def : 0);
+        // old saves predate MATK/SDEF: backfill once (matk=atk, sdef=def —
+        // the old fallback values, so identical behavior), then direct.
+        try { backfillCombatStats(t); } catch (e) {}
         if (typeof t.spd !== "number") t.spd = 3;
         try { if (t && t.kind && !t.isTame && window.CFG && window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[t.kind]) t.isTame = true; } catch (ee) {}
         if (typeof t.stabled !== "boolean") t.stabled = !!t.stabled;
@@ -490,8 +738,8 @@ window.Entities = (() => {
         if (!t.name) { try { const tpl = (window.CFG.MOB_TEMPLATES || {})[t.kind]; t.name = (tpl && tpl.name) || t.kind; } catch (e2) { t.name = t.kind; } }
         if (typeof t.breeding !== "boolean") t.breeding = !!t.breeding;
         if (t.breeding) { t.stabled = false; t.inParty = false; }
-        if (!t.equipment || typeof t.equipment !== "object") t.equipment = { weapon: null, armor: null, trinket: null, shield: null };
-        else for (const s of ["weapon", "armor", "trinket", "shield"]) if (!(s in t.equipment)) t.equipment[s] = null;
+        if (!t.equipment || typeof t.equipment !== "object") t.equipment = { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+        else for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) if (!(s in t.equipment)) t.equipment[s] = null;
         // old-save tames predate war-gear: fit the steel + plate their arts need
         try {
           const hasTech = Array.isArray(t.abilities) && t.abilities.some(a => { try { return window.CFG.ABILITIES[a] && window.CFG.ABILITIES[a].kind === "technique"; } catch (e2) { return false; } });
@@ -539,7 +787,7 @@ window.Entities = (() => {
         }
       }
     } catch (e) { }
-    // ---- beast-lodge breeding jobs (timed hand-over, per settlement) ----
+    // ---- hatchery breeding jobs (timed hand-over, per settlement) ----
     // p.breedJobs: [{id,aId,bId,bestiaryKey,bestiaryName,startAt,readyAt,cost}]
     // Parents carry breeding=true + breedingJobId while lodged; offspring are
     // minted on collect (see makeBreedOffspring) so old saves need no shape.
@@ -692,22 +940,37 @@ window.Entities = (() => {
         }
       } catch (e) {}
     } catch (e2) {}
+    // retired dawnstone shards (removed from the game): purge leftover
+    // stacks + hotbar binds from the hero and their tames.
+    try {
+      const holders = [p].concat((Array.isArray(p.tames) ? p.tames : []).filter(h => h && typeof h === "object"));
+      for (const h of holders) {
+        if (Array.isArray(h.inventory) && h.inventory.some(s => s && s.id === "dawnstone_shard")) {
+          h.inventory = h.inventory.filter(s => s && s.id !== "dawnstone_shard");
+        }
+        if (Array.isArray(h.hotbar) && h.hotbar.some(b => b && b.id === "dawnstone_shard")) {
+          h.hotbar = h.hotbar.filter(b => !b || b.id !== "dawnstone_shard");
+        }
+      }
+    } catch (eShard) {}
     recalcDerived(p, true); return p;
   }
   function equipBonuses(p) {
     const out = { atk: 0, matk: 0, def: 0, sdef: 0, maxHp: 0, maxMp: 0, maxStamina: 0, spd: 0 };
     try {
       if (!window.Items || !p.equipment) return out;
-      for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
         const id = p.equipment[slot];
         const it = id && window.Items.ITEMS[id];
         // gear upgrades: the hero's smith/arcane/altar/dojo work boosts every
-        // flat stat the piece grants (+50% of base per level, 5 max). Work is
-        // per COPY — the worn copy's own levels count (see equipmentUp).
+        // flat stat the piece grants (+50% of base per level, 5 max), and hell
+        // sin work multiplies it again (2x..6x). Work is
+        // per COPY — the worn copy's own levels count (see equipmentUp/Sin).
         // Trinkets have no upgrade venue and always count unboosted.
         let upMult = 1;
         if (slot !== "trinket" && window.Items && window.Items.gearSlotMult) {
           try { upMult = window.Items.gearSlotMult(p, slot) || 1; } catch (e) { upMult = 1; }
+          try { if (window.Items.gearSinSlotMult) upMult *= (window.Items.gearSinSlotMult(p, slot) || 1); } catch (e2) { }
         }
         if (it && it.bonus) for (const k of Object.keys(out)) if (it.bonus[k]) out[k] += it.bonus[k] * upMult;
         // legacy armor DEF also guards against spells (keeps old armor useful
@@ -722,16 +985,22 @@ window.Entities = (() => {
           if (wrank(p, "shield", "aegis") > 0) { out.def += 2; out.sdef += 2; }
         }
       } catch (e2) { }
-      // Guard shells: Stoneskin / Wardweave ranks harden the worn shell.
+      // Guard shells: Stoneskin / Zephyr / Wardweave ranks harden the worn
+      // shell, Evocation ranks sharpen it (robes are the offensive caster
+      // shell, habitus the defensive one — the spell mirror of kasaya vs
+      // armor; light garb splits the middle).
       try {
         if (p && p.kind === "player") {
           out.def += armorDefBonus(p) || 0;
-          out.sdef += robeSdefBonus(p) || 0;
+          out.sdef += habitusSdefBonus(p) || 0;
+          out.def += lightDefBonus(p) || 0;
+          out.sdef += lightSdefBonus(p) || 0;
+          try { out.spd += lightSpdBonus(p) || 0; } catch (eSpd) { }
           out.maxHp += armorHpBonus(p) || 0;
+          try { out.maxHp += lightHpBonus(p) || 0; } catch (eLh) { }
           out.maxMp += robeMpBonus(p) || 0;
           out.matk += robeMatkBonus(p) || 0;
           out.atk += kasayaAtkBonus(p) || 0;
-          out.matk += habitusMatkBonus(p) || 0;
           out.maxMp += habitusMpBonus(p) || 0;
           out.maxStamina += kasayaStaminaBonus(p) || 0;
         }
@@ -740,22 +1009,66 @@ window.Entities = (() => {
     return out;
   }
  // Recompute derived stats from level + attributes + equipment. Keeps current hp/mp/stamina (clamped).
- // Stat formulas (doubled per-point boosts — the lines below are the
- // authority; the older per-spec draft above them is retired):
-  //  STR +10 phys dmg (ATK), +1% melee dmg, +1% flurry dmg per pt
-   //  END +10 phys DEF, +10 max stamina, +0.25 flat stamina regen per pt
-   //  FOR +10 max HP, +10 spell defence, +0.25 flat HP regen per pt
-   //  INT +10 MATK, +10 max MP, +0.25 flat MP regen per pt (+1% spell dmg per pt via magicDmgMult)
-  //  CHA +5 ATK/MATK/DEF/SDEF to party members + tamed beasts, +4% loyalty per pt
-  //  LUK +2% crit, crits +10% dmg, +0.5% dodge per pt
-  //  AGI +0.05 move speed, +0.5% weapon & flurry speed per pt
+  // Recompute derived stats from level + attributes + equipment. Keeps current hp/mp/stamina (clamped).
+  // Escalating tiers (unbounded, pure formula — no caps, no tables):
+  //   over = stat - 5 (invested points; can be billions — never truncated)
+  //   tier(over) = floor(max(0, over) / 10) + 1  (points 0-9 ride tier 1, 10-19 tier 2, ...)
+  //   marginal gain of point number (over+1) = per * tier(over)
+  //   total bonus = per * units(over),
+  //     units(over) = 10*full*(full+1)/2 + rem*(full+1),
+  //     full = floor(over/10), rem = over - full*10.
+  // Stat coverage (the lines below + charm/regen helpers are the authority):
+  //  STR: ATK scales (melee % + stamina regen stay linear per pt)
+  //  END: DEF + max stamina + max HP scale
+  //  INT: MATK scales (spell % + MP regen stay linear per pt)
+  //  FOR: SDEF + max MP + HP regen scale
+  //  CHA: every charm boost scales (party +1s, loyalty, XP, tame, stealth)
+  //  LUK/AGI stay linear per pt (dodge caps at 33% total).
+  // Negative/zero over stays linear (over * per). NPC racial layers use the
+  // exact same helpers (see npcRaceDeltaFromBonus), so both sides ride one formula.
+  // Coerce any numeric stat (even billions) without 32-bit truncation:
+  // bitwise |0 wraps past 2^31, so billions would go negative — Math.floor keeps them.
+  function toStatInt(v, fallback) {
+    try {
+      const n = Math.floor(Number(v));
+      if (!Number.isFinite(n)) return fallback;
+      return n;
+    } catch (e) { return fallback; }
+  }
+  function statOverOf(statVal) { return toStatInt(statVal, 5) - 5; }
+  function statTierFor(over) {
+    try {
+      const o = Math.floor(Number(over));
+      if (!Number.isFinite(o) || o <= 0) return 1;
+      return Math.floor(o / 10) + 1;
+    } catch (e) { return 1; }
+  }
+  function statTierUnits(over) {
+    try {
+      let o = Math.floor(Number(over));
+      if (!Number.isFinite(o)) return 0;
+      if (o <= 0) return o;
+      const full = Math.floor(o / 10), rem = o - full * 10;
+      return 5 * full * (full + 1) + rem * (full + 1);
+    } catch (e) { return 0; }
+  }
+  function scaledFlat(over, per) {
+    try {
+      const p = Number(per) || 0;
+      let o = Math.floor(Number(over));
+      if (!Number.isFinite(o)) return 0;
+      if (o <= 0) return o * p;
+      return statTierUnits(o) * p;
+    } catch (e) { return 0; }
+  }
   function maxStaminaFor(p) {
     try {
-      const end = ((p && p.stats && p.stats.end) | 0) || 5;
-      return Math.max(20, Math.round(100 + (end - 5) * 10));
+      const end = toStatInt(p && p.stats && p.stats.end, 5);
+        return Math.max(20, Math.round(100 + scaledFlat(end - 5, 10)));
     } catch (e) { return 100; }
   }
   function recalcDerived(p, keepCurrent = true) {
+    if (p && p._coliseum) return p; // coliseum: pinned builds are immutable
     ensureProgression(p);
     const s = p.stats;
     const hp = p.hp, mp = p.mp, st = p.stamina;
@@ -764,15 +1077,15 @@ window.Entities = (() => {
     const baseHp = 40, baseMp = 20;
     const baseAtk = 8, baseMatk = 8, baseDef = 3, baseSdef = 3;
     const baseSpd = 3.4;
-    const eq = equipBonuses(p);
-    p.maxHp = Math.max(1, Math.round(baseHp + (s.for - 5) * 10 + (eq.maxHp || 0)));
-    p.maxMp = Math.max(0, Math.round(baseMp + (s.int - 5) * 10 + (eq.maxMp || 0)));
-    p.atk = Math.max(1, Math.round(baseAtk + (s.str - 5) * 10 + (eq.atk || 0)));
+   const eq = equipBonuses(p);
+    p.maxHp = Math.max(1, Math.round(baseHp + scaledFlat(s.end - 5, 10) + (eq.maxHp || 0)));
+    p.maxMp = Math.max(0, Math.round(baseMp + scaledFlat(s.for - 5, 10) + (eq.maxMp || 0)));
+    p.atk = Math.max(1, Math.round(baseAtk + scaledFlat(s.str - 5, 10) + (eq.atk || 0)));
     // MATK mirrors ATK for magic: INT + gear, mitigated by SDEF instead of DEF.
-    p.matk = Math.max(1, Math.round(baseMatk + (s.int - 5) * 10 + (eq.matk || 0)));
-    p.def = Math.max(0, Math.round(baseDef + (s.end - 5) * 10 + (eq.def || 0)));
-    p.sdef = Math.max(0, Math.round(baseSdef + (s.for - 5) * 10 + (eq.sdef || 0)));
-    let spdBonus = (eq.spd || 0);
+    p.matk = Math.max(1, Math.round(baseMatk + scaledFlat(s.int - 5, 10) + (eq.matk || 0)));
+    p.def = Math.max(0, Math.round(baseDef + scaledFlat(s.end - 5, 10) + (eq.def || 0)));
+    p.sdef = Math.max(0, Math.round(baseSdef + scaledFlat(s.for - 5, 10) + (eq.sdef || 0)));
+   let spdBonus = (eq.spd || 0);
     // Fleetfoot: faster feet while a dagger is wielded
     try {
       if (p.kind === "player" && wieldedFamily(p) === "dagger") spdBonus += baseSpd * 0.04 * wrank(p, "dagger", "fleet");
@@ -781,7 +1094,7 @@ window.Entities = (() => {
     p.maxStamina = Math.max(20, maxStaminaFor(p) + (eq.maxStamina || 0));
     if (typeof p.stamina !== "number" || !(p.stamina >= 0)) p.stamina = p.maxStamina;
     p.stamina = Math.max(0, Math.min(p.maxStamina, p.stamina));
-    if (typeof p.sdef !== "number" || !(p.sdef >= 0)) p.sdef = Math.max(0, Math.round(baseSdef + (s.for - 5) * 10 + (eq.sdef || 0)));
+    if (typeof p.sdef !== "number" || !(p.sdef >= 0)) p.sdef = Math.max(0, Math.round(baseSdef + scaledFlat(s.for - 5, 10) + (eq.sdef || 0)));
     if (keepCurrent) {
       if (typeof hp === "number") p.hp = Math.min(p.maxHp, Math.max(0, hp));
       if (typeof mp === "number") p.mp = Math.min(p.maxMp, Math.max(0, mp));
@@ -830,29 +1143,34 @@ window.Entities = (() => {
   function isCivDemonRole(role) {
     try { return ((window.CFG && window.CFG.CIV_DEMON_ROLES) || []).indexOf(role) >= 0; } catch (e) { return false; }
   }
+  function isMistressRole(role) {
+    try { return typeof role === "string" && role.indexOf("mistress of ") === 0; } catch (e) { return false; }
+  }
   function celestialMult(role) {
-    if (isAngelRole(role)) return { hp: 1.45, mp: 1.4, atk: 1.3, matk: 1.3, def: 1.3 };
-    if (isCivDemonRole(role)) return { hp: 1.4, mp: 1.3, atk: 1.25, matk: 1.25, def: 1.25 };
+    if (isAngelRole(role)) return { hp: 1.45, mp: 1.4, atk: 1.3, matk: 1.3, def: 1.3, sdef: 1.3 };
+    if (isCivDemonRole(role)) return { hp: 1.4, mp: 1.3, atk: 1.25, matk: 1.25, def: 1.25, sdef: 1.25 };
     return null;
   }
   function roleMult(role) {
     let base;
     switch (role) {
-      case "warrior": case "guard": return withCelestial(role, { hp: 1.35, mp: 0.7, atk: 1.25, matk: 0.8, def: 1.3 });
-      case "mage": case "scholar": return withCelestial(role, { hp: 0.8, mp: 1.6, atk: 1.3, matk: 1.6, def: 0.8 });
-      case "healer": return withCelestial(role, { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0 });
-      case "rogue": case "hunter": case "ninja": case "thief": return withCelestial(role, { hp: 0.95, mp: 0.9, atk: 1.1, matk: 0.9, def: 0.9 });
-      case "seraph_guard": case "angel_guard": case "hell_guard": base = { hp: 1.35, mp: 0.8, atk: 1.25, matk: 0.9, def: 1.3 }; break;
-      case "dawn_angel": case "scroll_angel": base = { hp: 1.0, mp: 1.5, atk: 1.0, matk: 1.5, def: 1.0 }; break;
-      case "choir_angel": case "angel_priest": case "hell_priest": base = { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0 }; break;
-      case "civilized_succubus": base = { hp: 0.9, mp: 1.4, atk: 1.0, matk: 1.4, def: 0.9 }; break;
-      case "civilized_infernal": case "civilized_doom": base = { hp: 1.3, mp: 0.8, atk: 1.2, matk: 0.9, def: 1.25 }; break;
-      case "civilized_hellbeast": base = { hp: 1.1, mp: 0.8, atk: 1.2, matk: 0.8, def: 1.1 }; break;
-      case "angel_merchant": case "hell_merchant": base = { hp: 1.0, mp: 1.1, atk: 1.0, matk: 1.0, def: 1.0 }; break;
-      case "runesmith": case "tidewarden": base = { hp: 0.9, mp: 1.4, atk: 1.1, matk: 1.4, def: 0.9 }; break;
-      case "priest": case "cleric": case "highpriest": case "mesa_shaman": case "frost_skald": base = { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0 }; break;
-      case "knight": case "samurai": case "marshal": base = { hp: 1.3, mp: 0.8, atk: 1.2, matk: 0.85, def: 1.25 }; break;
-      default: base = { hp: 1, mp: 1, atk: 1, matk: 1, def: 1 };
+      case "warrior": case "guard": return withCelestial(role, { hp: 1.35, mp: 0.7, atk: 1.25, matk: 0.8, def: 1.3, sdef: 1.3 });
+      case "mage": case "scholar": return withCelestial(role, { hp: 0.8, mp: 1.6, atk: 1.3, matk: 1.6, def: 0.8, sdef: 0.8 });
+      case "healer": return withCelestial(role, { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0, sdef: 1.0 });
+      case "rogue": case "hunter": case "ninja": case "thief": return withCelestial(role, { hp: 0.95, mp: 0.9, atk: 1.1, matk: 0.9, def: 0.9, sdef: 0.9 });
+      case "seraph_guard": case "angel_guard": case "hell_guard": base = { hp: 1.35, mp: 0.8, atk: 1.25, matk: 0.9, def: 1.3, sdef: 1.3 }; break;
+      case "dawn_angel": case "scroll_angel": base = { hp: 1.0, mp: 1.5, atk: 1.0, matk: 1.5, def: 1.0, sdef: 1.0 }; break;
+      case "choir_angel": case "angel_priest": case "hell_priest": base = { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0, sdef: 1.0 }; break;
+      case "civilized_succubus": base = { hp: 0.9, mp: 1.4, atk: 1.0, matk: 1.4, def: 0.9, sdef: 0.9 }; break;
+      case "mistress of pride": case "mistress of envy": case "mistress of greed": case "mistress of gluttony": case "mistress of lust": case "mistress of sloth": case "mistress of wrath": base = { hp: 0.9, mp: 1.4, atk: 1.0, matk: 1.4, def: 0.9, sdef: 0.9 }; break;
+      case "civilized_infernal": case "civilized_doom": base = { hp: 1.3, mp: 0.8, atk: 1.2, matk: 0.9, def: 1.25, sdef: 1.25 }; break;
+      case "civilized_hellbeast": base = { hp: 1.1, mp: 0.8, atk: 1.2, matk: 0.8, def: 1.1, sdef: 1.1 }; break;
+      case "angel_merchant": case "hell_merchant": base = { hp: 1.0, mp: 1.1, atk: 1.0, matk: 1.0, def: 1.0, sdef: 1.0 }; break;
+      case "runesmith": case "tidewarden": base = { hp: 0.9, mp: 1.4, atk: 1.1, matk: 1.4, def: 0.9, sdef: 0.9 }; break;
+      case "priest": case "cleric": case "highpriest": case "mesa_shaman": case "frost_skald": base = { hp: 1.0, mp: 1.5, atk: 0.85, matk: 1.5, def: 1.0, sdef: 1.0 }; break;
+      case "knight": case "samurai": case "marshal": base = { hp: 1.3, mp: 0.8, atk: 1.2, matk: 0.85, def: 1.25, sdef: 1.25 }; break;
+      case "maid": base = { hp: 0.95, mp: 1.2, atk: 1.05, matk: 1.1, def: 0.9, sdef: 0.9 }; break;
+      default: base = { hp: 1, mp: 1, atk: 1, matk: 1, def: 1, sdef: 1 };
     }
     return withCelestial(role, base);
   }
@@ -860,7 +1178,7 @@ window.Entities = (() => {
     try {
       const c = celestialMult(role);
       if (!c) return m;
-      return { hp: m.hp * c.hp, mp: m.mp * c.mp, atk: m.atk * c.atk, matk: (m.matk != null ? m.matk : m.atk) * c.matk, def: m.def * c.def };
+      return { hp: m.hp * c.hp, mp: m.mp * c.mp, atk: m.atk * c.atk, matk: m.matk * c.matk, def: m.def * c.def, sdef: m.sdef * c.sdef };
     } catch (e) { return m; }
   }
   // ---- how an NPC fights shapes the body it grows ----
@@ -901,10 +1219,10 @@ window.Entities = (() => {
       else if (/angel|seraph|choir|scroll/.test(R)) {
         if (/guard/.test(R)) { physical = 0.75; tanky = 0.5; caster = 0.25; }
         else { caster = 0.7; physical = 0.2; tanky = 0.2; }
-      } else if (/infernal|doom|hellbeast|succubus|hell_/.test(R)) {
+      } else if (/infernal|doom|hellbeast|succubus|hell_|mistress/.test(R)) {
         if (/priest/.test(R)) { caster = 0.6; physical = 0.15; }
         else if (/guard/.test(R)) { physical = 0.75; tanky = 0.45; }
-        else if (/succubus/.test(R)) { caster = 0.65; speedy = 0.25; }
+        else if (/succubus|mistress/.test(R)) { caster = 0.65; speedy = 0.25; }
         else { physical = 0.6; tanky = 0.3; }
       }
       const AB = (window.CFG && window.CFG.ABILITIES) || {};
@@ -936,11 +1254,60 @@ window.Entities = (() => {
       return { caster, physical, tanky, speedy };
     } catch (e) { return { caster: 0.2, physical: 0.4, tanky: 0.2, speedy: 0.15 }; }
   }
+  // ---- NPC power-law growth (v299): bodies ride lv^1.3, celestials lv^1.5 ----
+  // Normal folk climb as level^1.3, civilized demons + angels as level^1.5.
+  // Level 1 is exactly the old body (SN == 0), so early towns and old saves
+  // backfill identically — the curve only bends upward from there.
+  // Damage stats are anchored to warlord tiers: a lv100 guard lands on the
+  // tier-2 warlord average at 125 (ATK 701 / MATK 900 / DEF 366 / MP 3156)
+  // and a lv100 dawn-angel on the tier-4 average at 125 (ATK 1667 / MATK
+  // 2408 / DEF 3357 / MP ~95k). Style still bends each body (steel leans
+  // ATK, spells MATK, plate DEF), so those are the reference-role landings;
+  // other roles land nearby in proportion to their own rates (clamped).
+  // HP deliberately does NOT chase sponge parity (a tier-2 lord carries
+  // ~4M HP — handing that to a lv3 villager would make kill contracts and
+  // revealed doppelgangers unkillable): bodies run 100x (normal) / 400x
+  // (celestial) at 100 — ~7x/35x tougher than the old curve, mortal all
+  // the way up. SPD + stamina keep their old curves (see below).
+  const NPC_POW_NORM = 1.3, NPC_POW_CELEST = 1.5;
+  const NPC_SN100_NORM = Math.pow(100, NPC_POW_NORM) - 1;
+  const NPC_SN100_CELEST = Math.pow(100, NPC_POW_CELEST) - 1;
+  // per-stat target multiples at lv100 for the reference roles
+  // (guard -> tier-2 avg @125; dawn-angel -> tier-4 avg @125; HP capped)
+  const NPC_T_NORM = { hp: 100, mp: 225.4, atk: 70.1, matk: 150, def: 91.5 };
+  const NPC_T_CELEST = { hp: 400, mp: 2278, atk: 166.7, matk: 150.5, def: 839.25 };
+  function npcIsCelestial(role) {
+    try { return isAngelRole(role) || isCivDemonRole(role); } catch (e) { return false; }
+  }
+  function npcRatesFor(style) {
+    return {
+      hp: 0.022 * (1 + 0.45 * style.tanky + 0.15 * style.physical),
+      mp: 0.020 * (1 + 0.90 * style.caster),
+      atk: 0.018 * (1 + 0.85 * style.physical),
+      matk: 0.018 * (1 + 1.00 * style.caster),
+      def: 0.015 * (1 + 0.70 * style.tanky),
+    };
+  }
+  let _npcRefNorm = null, _npcRefCel = null;
+  function npcRefRatesNorm() {
+    if (!_npcRefNorm) {
+      try { _npcRefNorm = npcRatesFor(npcStyleFor("guard", ((window.CFG && window.CFG.ROLE_KIT && window.CFG.ROLE_KIT.guard) || []), null, null)); }
+      catch (e) { _npcRefNorm = { hp: 0.03144, mp: 0.02504, atk: 0.0333, matk: 0.02304, def: 0.02151 }; }
+    }
+    return _npcRefNorm;
+  }
+  function npcRefRatesCel() {
+    if (!_npcRefCel) {
+      try { _npcRefCel = npcRatesFor(npcStyleFor("dawn_angel", ((window.CFG && window.CFG.ROLE_KIT && window.CFG.ROLE_KIT.dawn_angel) || []), null, null)); }
+      catch (e) { _npcRefCel = { hp: 0.02563, mp: 0.038, atk: 0.0229, matk: 0.036, def: 0.01773 }; }
+    }
+    return _npcRefCel;
+  }
   function makeNpcStatBlock(lv, role, dist, opts) {
     const m = roleMult(role);
     // Role shapes the body AND level grows it: frontier folk are tougher than
-    // villagers (same accelerating curve family as mobs, gentler rates, caps
-    // binding at 100). Level 1 is exactly the old body, so early towns and
+    // villagers (power-law curve family now, caps open past 100 for
+    // exceptional spawns). Level 1 is exactly the old body, so early towns and
     // old saves backfill identically — higher levels climb from there.
     // Fight style bends the RATES (see npcStyleFor): steel leans ATK+stamina,
     // spells lean MATK+mana, plate leans DEF+HP, light garb leans speed. The
@@ -954,28 +1321,35 @@ window.Entities = (() => {
       style = npcStyleFor(role, abs, o.weapon || o.weaponFam || null, o.armor || o.armorTrack || null);
     } catch (e2) { style = null; }
     if (!style) style = { caster: 0.2, physical: 0.4, tanky: 0.2, speedy: 0.15 };
-    const lf = mobLevelFactor(lv);
-    const L100 = mobLevelFactor(100);
-    const g2 = (r) => Math.min(1 + r * L100, 1 + r * lf);
+    const cel = npcIsCelestial(role);
+    const SN = Math.pow(lv, cel ? NPC_POW_CELEST : NPC_POW_NORM) - 1;
+    const SN100 = cel ? NPC_SN100_CELEST : NPC_SN100_NORM;
+    const rAll = npcRatesFor(style);
+    const refAll = cel ? npcRefRatesCel() : npcRefRatesNorm();
+    const TT = cel ? NPC_T_CELEST : NPC_T_NORM;
+    const gg = (stat) => {
+      const rr = rAll[stat] || 0.02, rf = (refAll && refAll[stat]) || rr;
+      const scale = Math.max(0.25, Math.min(3, rr / rf));
+      return 1 + (TT[stat] - 1) * (SN / SN100) * scale;
+    };
     const s = baseStats(1, 1);
-    const rHp = 0.022 * (1 + 0.45 * style.tanky + 0.15 * style.physical);
-    const rMp = 0.020 * (1 + 0.90 * style.caster);
-    const rAtk = 0.018 * (1 + 0.85 * style.physical);
-    const rMatk = 0.018 * (1 + 1.00 * style.caster);
-    const rDef = 0.015 * (1 + 0.70 * style.tanky);
+    // stamina + SPD keep their old curves (pools, not power stats)
+    const lf = mobLevelFactor(lv);
     const rStam = 0.015 + 0.012 * style.physical + 0.004 * style.tanky;
     const stamMax = Math.max(100, Math.round(100 * Math.min(4, 1 + rStam * lf)));
     let spd = s.spd;
     try { spd = Math.round((s.spd + Math.min(1.0, 0.008 * lv * style.speedy)) * 10) / 10; } catch (e3) { }
     return {
       lv, xp: 0,
-      maxHp: Math.max(1, Math.round(s.maxHp * m.hp * g2(rHp))),
-      maxMp: Math.max(0, Math.round(s.maxMp * m.mp * g2(rMp))),
-      atk: Math.max(1, Math.round(s.atk * m.atk * g2(rAtk))),
-      matk: Math.max(1, Math.round(s.matk * (m.matk != null ? m.matk : m.atk) * g2(rMatk))),
-      def: Math.max(0, Math.round(s.def * m.def * g2(rDef))),
-      // no sdef: combatSdef falls back to DEF + gear for NPCs without sdef,
-      // so spell defence tracks physical defence automatically
+      maxHp: Math.max(1, Math.round(s.maxHp * m.hp * gg("hp"))),
+      maxMp: Math.max(0, Math.round(s.maxMp * m.mp * gg("mp"))),
+      atk: Math.max(1, Math.round(s.atk * m.atk * gg("atk"))),
+      matk: Math.max(1, Math.round(s.matk * m.matk * gg("matk"))),
+      def: Math.max(0, Math.round(s.def * m.def * gg("def"))),
+      // every NPC carries its own spell defence now (same body as DEF —
+      // tune m.sdef per role to part them); combatSdef still adds worn
+      // gear on top, exactly as before.
+      sdef: Math.max(0, Math.round(s.sdef * m.sdef * gg("def"))),
       spd: spd,
       maxStamina: stamMax, stamina: stamMax,
     };
@@ -1008,7 +1382,7 @@ window.Entities = (() => {
       if (maxTier < 2) return [];
       const has = new Set(have || []);
       const R = String(role || "");
-      const casterLean = /mage|scholar|runesmith|tidewarden|succubus|scroll|dawn_angel/.test(R) || /healer|priest|cleric|highpriest|shaman|skald|choir/.test(R);
+      const casterLean = /mage|scholar|runesmith|tidewarden|succubus|mistress|scroll|dawn_angel/.test(R) || /healer|priest|cleric|highpriest|shaman|skald|choir/.test(R);
       const martial = /warrior|guard|knight|samurai|marshal|rogue|ninja|thief|hunter|adventurer|monarch|seraph|infernal|doom|hellbeast/.test(R);
       const mender = /healer|priest|cleric|highpriest|shaman|skald|choir|herbalist/.test(R);
       const T2_ATK = ["lightning", "glacier", "thunder_hex", "smite", "tideburst", "wind_cutter", "whirlpool", "line_of_fire", "icicle_line", "toxic_stab", "tamisra", "life_drain", "immolate", "tornado"];
@@ -1100,6 +1474,43 @@ window.Entities = (() => {
       return npc;
     } catch (e) { return npc; }
   }
+  // ---- Hell-tower shin mages: same role/kits/schedule/trade as any mage,
+  // but a far hotter body — especially MATK. Idempotent via
+  // npc.towerMageBulk: level-ups rebuild the base curve from scratch, so
+  // Items.npcLevelUp resets the flag and re-applies (see its tail).
+  const TOWER_MAGE_BULK = { hp: 2.2, mp: 2.6, atk: 2.0, matk: 4.0, def: 2.0, sdef: 2.2, spd: 0.3 };
+  function applyTowerMageBulk(npc, refill) {
+    try {
+      if (!npc || !npc.towerMage || npc.towerMageBulk) return npc;
+      // base fields always exist after ensureNpcLoadout, but tolerate callers
+      // that skipped it (old-scratch records) by snapshotting first.
+      try {
+        if ((npc.baseMaxHp == null || npc.baseMatk == null) && window.Items && window.Items.ensureNpcLoadout) {
+          window.Items.ensureNpcLoadout(npc);
+        }
+      } catch (e) { }
+      const mult = (v, m) => Math.max(1, Math.round((+v || 0) * m));
+      if (npc.baseMaxHp == null) npc.baseMaxHp = Math.max(1, npc.maxHp | 0 || 40);
+      if (npc.baseMaxMp == null) npc.baseMaxMp = Math.max(0, npc.maxMp | 0 || 0);
+      if (npc.baseAtk == null) npc.baseAtk = Math.max(1, npc.atk | 0 || 1);
+      if (npc.baseMatk == null) npc.baseMatk = Math.max(1, npc.matk | 0 || 1);
+      if (npc.baseDef == null) npc.baseDef = Math.max(0, npc.def | 0 || 0);
+      if (npc.baseSdef == null) npc.baseSdef = Math.max(0, (typeof npc.sdef === "number" ? npc.sdef : npc.def) | 0 || 0);
+      npc.baseMaxHp = mult(npc.baseMaxHp, TOWER_MAGE_BULK.hp);
+      npc.baseMaxMp = mult(npc.baseMaxMp, TOWER_MAGE_BULK.mp);
+      npc.baseAtk = mult(npc.baseAtk, TOWER_MAGE_BULK.atk);
+      npc.baseMatk = mult(npc.baseMatk, TOWER_MAGE_BULK.matk);
+      npc.baseDef = mult(npc.baseDef, TOWER_MAGE_BULK.def);
+      npc.baseSdef = mult(npc.baseSdef, TOWER_MAGE_BULK.sdef);
+      if (typeof npc.baseSpd === "number") npc.baseSpd = +((+npc.baseSpd) + TOWER_MAGE_BULK.spd).toFixed(2);
+      npc.towerMageBulk = 1;
+      try { if (window.Items && window.Items.recalcNpc) window.Items.recalcNpc(npc); } catch (e) { }
+      if (refill) {
+        try { npc.hp = npc.maxHp; npc.mp = npc.maxMp; if (npc.maxStamina) npc.stamina = npc.maxStamina; } catch (e) { }
+      }
+      return npc;
+    } catch (e) { return npc; }
+  }
   // Level-appropriate kit top-up for a spawn or a level-up: bonus spells by
   // tier (never cataclysms for surf/hell folk), one art matching the main
   // weapon, the angel guarantee, and an MP pool that can actually cast it.
@@ -1122,6 +1533,9 @@ window.Entities = (() => {
           if (!wf && /hunter|rogue|samurai|adventurer/.test(String(npc.role || ""))) wf = "bow";
           else if (!wf) wf = "sword";
         } catch (e2) { wf = "sword"; }
+        // tower shin mages are pure casters (oblivion focus, never steel):
+        // force the focus line so no physical weapon art ever joins the kit.
+        try { if (npc && npc.towerMage) wf = "focus"; } catch (e3) { }
         const art = wf_skip_angel_arts ? null : npcArtFor(wf, npc.lv || 1, false);
         if (art && !npc.abilities.includes(art)) {
           const tier = spellTierOf(art) || 0;
@@ -1195,7 +1609,15 @@ window.Entities = (() => {
     // bulk below carries boss identity instead.
     let bossTier = 0;
     try { bossTier = isBoss ? (((window.CFG.BOSS_MIN_EFF || {})[kind] | 0) || 1) : 0; } catch (e) { bossTier = isBoss ? 1 : 0; }
-    const tierG = isBoss ? 0.15 * (1 + Math.max(0, bossTier - 1) * 0.35) : 1;
+    let tierG = isBoss ? 0.15 * (1 + Math.max(0, bossTier - 1) * 0.35) : 1;
+    // v299: tiers 6-8 compound harder still (x1.7), so the deep horrors keep
+    // beating the Threshold's quadratic even at the 125 cap. Peter/goddess
+    // (12) and the marrow sovereign (10) are untouched — already above all.
+    try { if (isBoss && bossTier >= 6 && bossTier <= 8) tierG *= 1.7; } catch (e) { }
+    // v299: the Threshold Devourer hits 3x harder than its old tier-1 rate —
+    // its claws/hexes stay Maul-grade at every level (the sponge itself is
+    // quadratic on top — see makeMob/wildBody).
+    try { if (isBoss && kind === "portal_devourer") tierG = 0.45; } catch (e) { }
     const s = a.strength + (isBoss ? 0.25 : 0);
     // Per-stat growth rates: the template is the level-1 body; gains keep
     // the same proportions but get bigger with level via mobLevelFactor.
@@ -1234,13 +1656,76 @@ window.Entities = (() => {
       isBoss: isBoss,
     };
   }
-  function mobScaledStat(base, rate, lf, cap) {
-    base = base | 0;
-    if (!(base > 0)) return 0;
-    const mult = Math.min(cap, 1 + rate * lf);
-    return Math.max(1, Math.round(base * mult));
+ function mobScaledStat(base, rate, lf, cap) {
+   base = base | 0;
+   if (!(base > 0)) return 0;
+   const mult = Math.min(cap, 1 + rate * lf);
+   return Math.max(1, Math.round(base * mult));
+ }
+  // ---- ordinary-mob + hell-fiend + apex bulk (Dec 2026) ----
+  // Bosses carry kind-tier bulk (BOSS_TIER_BULK) and are untouched here.
+  // Ordinary wilds used to ride growth alone, so a lv12 hero one-shot lv40
+  // mobs: gear + stat points outran their HP by ~40x at high levels.
+  // They now carry a level-scaled bulk that sleeps through the early game
+  // (lv<=15 identical) and climbs after: ~1.7x HP at 20, ~4.5x at 40,
+  // ~7.3x at 60, ~12.9x at 100 (ATK/MATK gentler, DEF/SDEF between).
+  // Hell fiends (demon-flagged non-bosses) fight at tier-3 warlord bulk
+  // instead — same table the spawner and codex already read for bosses.
+  // Dragons and other high-level horrors fight at tier-5 warlord bulk once
+  // grown (lv>=50): true dragons anywhere (surface apex, hell roosts,
+  // heaven mists) plus apex-listed / high-XP (150+, the game's own
+  // apex-horror line) surface and dungeon wilds. The lv50 gate keeps common
+  // low-level drakes (fledglings, lindworms) and mid-depth dungeon horrors
+  // huntable — tier-5 bulk wakes where the highlands and deep delves live.
+  // Heaven's serene wilds and civilized kinds never take it (docile
+  // healers, not walls). Bosses never reach here.
+  function mobBulk(kind, lv, isBossKind, t) {
+    try {
+      if (isBossKind) return { hp: 1, mp: 1, atk: 1, matk: 1, def: 1, sdef: 1, xp: 1 };
+      const L = Math.max(1, Math.round(lv || 1));
+      let TB = null;
+      try { TB = (window.CFG && window.CFG.BOSS_TIER_BULK) || null; } catch (e2) { TB = null; }
+      const tierB = (n) => {
+        const hpB = (TB && TB.HP && TB.HP[n] != null) ? TB.HP[n] : (n === 5 ? 4750 : 475);
+        const atkB = (TB && TB.ATK && TB.ATK[n] != null) ? TB.ATK[n] : 1.65;
+        const matkB = (TB && TB.MATK && TB.MATK[n] != null) ? TB.MATK[n] : 1.67;
+        const defB = (TB && TB.DEF && TB.DEF[n] != null) ? TB.DEF[n] : 2.2;
+        return { hp: hpB, mp: 1 + (n - 1) * 0.15, atk: atkB, matk: matkB, def: defB, sdef: defB, xp: 1 + (n - 1) * 0.25 };
+      };
+      // dragons outrank everything (hell-roost dragons upgrade past tier-3)
+      try {
+        if (L >= 50 && isDragonKind(kind)) return tierB(5);
+      } catch (e) { }
+      try {
+        if (t && t.demon) return tierB(3);
+      } catch (e) { }
+      try {
+        if (L >= 50 && t && !t.heavenMech && !t.heavenBoss && !t.civilized) {
+          const xp = (t.xp | 0) || 0;
+          let apexListed = false;
+          try { apexListed = !!(window.CFG && window.CFG.APEX_BULK && window.CFG.APEX_BULK[kind]); } catch (eA) { }
+          let apexXp = 150;
+          try {
+            const PA = (window.CFG && window.CFG.MOB_ARSENAL) || {};
+            if (PA.APEX_XP != null) apexXp = PA.APEX_XP;
+          } catch (eP) { }
+          if (apexListed || xp >= apexXp) return tierB(5);
+        }
+      } catch (e) { }
+      const over = Math.max(0, L - 15);
+      if (!(over > 0)) return { hp: 1, mp: 1, atk: 1, matk: 1, def: 1, sdef: 1, xp: 1 };
+      return {
+        hp: 1 + over * 0.14,
+        mp: 1 + over * 0.03,
+        atk: 1 + over * 0.03,
+        matk: 1 + over * 0.03,
+        def: 1 + over * 0.05,
+        sdef: 1 + over * 0.05,
+        xp: 1 + over * 0.02,
+      };
+    } catch (e) { return { hp: 1, mp: 1, atk: 1, matk: 1, def: 1, sdef: 1, xp: 1 }; }
   }
-  function makeMob(kind, lv, dist = 50, depth = 0) {
+ function makeMob(kind, lv, dist = 50, depth = 0) {
     const t = window.CFG.MOB_TEMPLATES[kind] || window.CFG.MOB_TEMPLATES.slime;
     // level cap 100 for ordinary mobs; mythic bosses may rise to 125 (ancient ground)
     const isBossKind = !!(t.boss || (window.CFG.BOSS_KINDS && window.CFG.BOSS_KINDS.includes(kind)));
@@ -1254,26 +1739,29 @@ window.Entities = (() => {
     // with the old curve so deep/high-level kills fund the stat points that
     // answer that toughness. Boss KIND tiers apply below (a warlord is a
     // tougher body than its foot soldiers, on top of its own growth).
-    const g = mobGrowth(kind, t);
-    const lf = mobLevelFactor(lv);
-    const n = Math.max(0, (lv | 0) - 1);
-    const xpMult = (1 + dist / 110 + depth * 0.45) * (1 + (lv - 1) * 0.22);
-    const stamMax = Math.max(20, Math.round(100 * Math.min(g.stamCap != null ? g.stamCap : (isBossKind ? 30 : 10), 1 + g.stam * lf)));
-    const mob = {
-      id: "m_" + Math.random().toString(36).slice(2, 9), kind, name: t.name, role: "mob",
-      tint: t.tint, lv, xp: 0, xpReward: Math.round(t.xp * xpMult),
-      maxHp: mobScaledStat(t.hp, g.hp, lf, g.hpCap),
-      maxMp: mobScaledStat(t.mp, g.mp, lf, g.mpCap != null ? g.mpCap : g.hpCap),
-     atk: mobScaledStat(t.atk, g.atk, lf, g.atkCap),
-     // spell power: casters grow this faster than their claws (see
-      // abilityDmg — mob spells ride matk, physical rides atk). matk/sdef
-      // are independent template stats now: a kind may set its own matk
-      // (spell power) and sdef (spell defence) bases; when omitted they
-      // default to atk/def exactly as before.
-      matk: mobScaledStat(t.matk != null ? t.matk : t.atk, g.matk, lf, g.matkCap != null ? g.matkCap : g.atkCap),
-     def: mobScaledStat(t.def, g.def, lf, g.defCap != null ? g.defCap : g.atkCap),
-      sdef: mobScaledStat(t.sdef != null ? t.sdef : t.def, g.sdef, lf, g.sdefCap != null ? g.sdefCap : g.atkCap),
-      spd: Math.round(((t.spd || 3) + Math.min(g.spdCap, g.spdRate * n * (1 + n / 60))) * 10) / 10,
+   const g = mobGrowth(kind, t);
+   const lf = mobLevelFactor(lv);
+   const n = Math.max(0, (lv | 0) - 1);
+   const xpMult = (1 + dist / 110 + depth * 0.45) * (1 + (lv - 1) * 0.22);
+   const stamMax = Math.max(20, Math.round(100 * Math.min(g.stamCap != null ? g.stamCap : (isBossKind ? 30 : 10), 1 + g.stam * lf)));
+    // Templates missing matk/sdef (hell/heaven wilds + warlords) fall back to
+    // atk/def — the same fallback old saves backfill to — so spells have a
+    // body to ride and spell defence is never 0.
+    const tMatk = (t.matk != null ? t.matk : t.atk) | 0;
+    const tSdef = (t.sdef != null ? t.sdef : t.def) | 0;
+   const mob = {
+     id: "m_" + Math.random().toString(36).slice(2, 9), kind, name: t.name, role: "mob",
+     tint: t.tint, lv, xp: 0, xpReward: Math.round(t.xp * xpMult),
+     maxHp: mobScaledStat(t.hp, g.hp, lf, g.hpCap),
+     maxMp: mobScaledStat(t.mp, g.mp, lf, g.mpCap != null ? g.mpCap : g.hpCap),
+    atk: mobScaledStat(t.atk, g.atk, lf, g.atkCap),
+      // spell power: casters grow this faster than their claws (see
+      // abilityDmg — mob spells ride matk, physical rides atk). matk and
+      // sdef fall back to atk/def when the template omits them.
+      matk: mobScaledStat(tMatk, g.matk, lf, g.matkCap != null ? g.matkCap : g.atkCap),
+    def: mobScaledStat(t.def, g.def, lf, g.defCap != null ? g.defCap : g.atkCap),
+      sdef: mobScaledStat(tSdef, g.sdef, lf, g.sdefCap != null ? g.sdefCap : g.atkCap),
+     spd: Math.round(((t.spd || 3) + Math.min(g.spdCap, g.spdRate * n * (1 + n / 60))) * 10) / 10,
       // stamina pools grow too (bosses sprint/flurry/parry off them); the
       // field must exist so the guard never routes a mob through the player
       // derived-stat sheet
@@ -1291,10 +1779,9 @@ window.Entities = (() => {
     // from CFG.BOSS_TIER_BULK (v252 fit to the distribution table): low tiers
     // pool UP, hell tiers pool down, Peter/goddess (12) pool modestly — the
     // old 100x band and the v251 HP_T are both gone; the table IS the bulk
-   // now. Bulwark: each warlord's spell defence (sdef) runs a little off
-   // its physical DEF per BOSS_BULWARK (frail side ~15% lower), so SDEF
-    // inherits the DEF band automatically — unless the template sets its own
-    // sdef, which takes manual control and skips the bulwark derivation.
+   // now. SDEF is its own baked stat: every template row carries sdef
+    // (warlord rows bake band x frail), so every spawn reads it directly —
+    // no derivation off DEF anywhere.
    if (isBossKind) {
       try {
         const tier = (window.CFG.BOSS_MIN_EFF && window.CFG.BOSS_MIN_EFF[kind]) || 1;
@@ -1302,9 +1789,8 @@ window.Entities = (() => {
         // v252 tier bulk (fit to the boss distribution table) — per-tier
         // multipliers from CFG.BOSS_TIER_BULK. HP carries tier identity
         // (low tiers pool up, hell tiers pool DOWN vs the old 100x band);
-        // ATK/MATK climb gently, DEF is flat per band. SDEF follows DEF via
-        // bulwark below (no explicit sdef), so it inherits the DEF band
-        // automatically.
+        // ATK/MATK climb gently, DEF is flat per band. SDEF arrives baked
+        // in the template row (band x frail), so it needs no bulk here.
         const TB = (window.CFG && window.CFG.BOSS_TIER_BULK) || null;
         const hpB = (TB && TB.HP[tier] != null) ? TB.HP[tier] : 12.5;
         const atkB = (TB && TB.ATK[tier] != null) ? TB.ATK[tier] : (1 + t * 0.08);
@@ -1312,24 +1798,51 @@ window.Entities = (() => {
         const defB = (TB && TB.DEF[tier] != null) ? TB.DEF[tier] : (tier <= 2 ? 2.5 : tier >= 12 ? 3.4 : 3.0);
         mob.maxHp = Math.round(mob.maxHp * hpB * ((((window.CFG && window.CFG.BOSS_HP_TRIM) || {})[kind]) || 1));
         mob.atk = Math.round(mob.atk * atkB);
-        mob.matk = Math.round((mob.matk || mob.atk) * matkB);
+        mob.matk = Math.round(mob.matk * matkB);
         mob.def = Math.round(mob.def * defB);
         mob.maxMp = Math.round(mob.maxMp * (1 + t * 0.15));
         mob.xpReward = Math.round(mob.xpReward * (1 + t * 0.25));
-        try {
-          // explicit template sdef = manual control (bulwark yields); without
-          // one the bulwark derivation below is bit-for-bit what it always was
-          const _tpl = ((window.CFG && window.CFG.MOB_TEMPLATES) || {})[mob.kind] || {};
-          if (_tpl.sdef == null) {
-          const prof = (window.CFG.BOSS_BULWARK || {})[kind] || {};
-          mob.sdef = Math.max(0, Math.round(mob.def * (prof.frail === "mag" ? 0.85 : 1.15)));
-          }
-        } catch (e2) { }
       } catch (e) { }
     }
-    // Individual deviation (Dec 2026): every wild/dungeon spawn rolls its
-    // own body — same kind + level are siblings, not clones. Slight, so the
-    // template stays honest: HP/MP/ATK ±~8%, DEF/SDEF ±1, SPD ±0.2, XP ±10%.
+    // v299: the Threshold Devourer bulks QUADRATICALLY past level 70 — its
+    // HP/MP ride 1 + 0.018*(lv-70)^2 over the grown body (~55x at the 125
+    // cap: high-tier-4/low-tier-5-grade sponge, a league below boosted
+    // tier 6-8). The quadratic sleeps under 70 so early lying gates + low
+    // floors gate almost like before (only the gentle 3x rate lift); portal
+    // traps turn monstrous where the delves do. (Claws ride the 3x tierG
+    // above instead — sponge grows, one-shots don't.)
+   try {
+     if (kind === "portal_devourer") {
+       const over = Math.max(0, lv - 70);
+       if (over > 0) {
+         const q = 1 + 0.018 * over * over;
+         mob.maxHp = Math.round(mob.maxHp * q);
+         mob.maxMp = Math.round(mob.maxMp * q);
+       }
+     }
+   } catch (e) { }
+    // Ordinary-mob + hell-fiend + apex bulk (Dec 2026): bosses already carry
+    // their kind-tier bulk above and skip this. Ordinary wilds scale with
+    // level (sleeps at lv<=15); hell fiends ride tier-3 warlord bulk;
+    // grown (lv>=50) dragons and other high-level horrors ride tier-5
+    // (see mobBulk).
+    try {
+      if (!isBossKind) {
+        const b = mobBulk(kind, lv, false, t);
+        if (b && (b.hp !== 1 || b.atk !== 1 || b.def !== 1 || b.xp !== 1)) {
+          mob.maxHp = Math.max(1, Math.round(mob.maxHp * (b.hp || 1)));
+          mob.maxMp = Math.max(0, Math.round(mob.maxMp * (b.mp || 1)));
+          mob.atk = Math.max(1, Math.round(mob.atk * (b.atk || 1)));
+          mob.matk = Math.max(1, Math.round((mob.matk || mob.atk) * (b.matk || 1)));
+          mob.def = Math.max(0, Math.round(mob.def * (b.def || 1)));
+          mob.sdef = Math.max(0, Math.round(mob.sdef * (b.sdef || 1)));
+          mob.xpReward = Math.max(1, Math.round(mob.xpReward * (b.xp || 1)));
+        }
+      }
+    } catch (e) { }
+   // Individual deviation (Dec 2026): every wild/dungeon spawn rolls its
+   // own body — same kind + level are siblings, not clones. Slight, so the
+   // template stays honest: HP/MP/ATK ±~8%, DEF/SDEF ±1, SPD ±0.2, XP ±10%.
     // Tames copy the mob they were caught from (see makeTameFromMob), so no
     // two wolves are alike — which is what makes same-kind breeding worth
     // doing (combine a high-HP wolf with a high-ATK one).
@@ -1407,7 +1920,7 @@ window.Entities = (() => {
  // No cap — the spawn loadout below is where the 12-pick limit lives. Bosses:
  // template signatures + every pooled spell/tech at/below their depth tier.
   // Ordinary mobs: signatures + body pool, seasoned killers (xp>=100) + war
-  // spins (tornado) + T1-2 arts, apex horrors (xp>=150) + cataclysms + T3 arts —
+  // spins (tornado) + T1-2 arts, apex dragons (xp>=150) + cataclysms + T3 arts —
   // all of it under the level + kind-power spell ceiling (mobSpellMaxTier):
   // under lv 15 hedge only, under lv 40 battle, lv 40+ up to the kind's cap,
   // and weak kinds (xp<40) never rise above hedge. Bosses ignore the ceiling.
@@ -1416,7 +1929,7 @@ window.Entities = (() => {
   // with its template signatures (fire bosses breathe fire, water bosses the
   // deep, holy bosses the light). Support/buffs (heal/cleanse/panacea/shield/
   // warcries/weapon blessings) stay universal; signatures always stay.
-  // Peter the Fallen is the one exception — he fields the entire pool.
+  // Peter the Dejected is the one exception — he fields the entire pool.
   function bossSignatureElements(kind) {
     try {
       const T = (window.CFG.MOB_TEMPLATES || {})[kind] || {};
@@ -1452,7 +1965,8 @@ window.Entities = (() => {
  // Spell ceiling for a wild mob (bosses exempt): the LOWER of the level
   // tier (under LV_BASIC hedge only, under LV_WAR battle, LV_WAR+ uncapped)
   // and the kind tier (template XP: XP_MID+ battle, POWER_XP+ war,
-  // APEX_XP+ cataclysms; weaker kinds cap at hedge whatever their level).
+  // APEX_XP+ cataclysms — dragons only; weaker kinds cap at hedge whatever
+  // their level, other apex regulars at war).
   function mobSpellMaxTier(kind, lv) {
     try {
       const T = ((window.CFG && window.CFG.MOB_TEMPLATES) || {})[kind] || {};
@@ -1467,7 +1981,13 @@ window.Entities = (() => {
       const L = Math.max(1, lv | 0 || 1);
       const levelTier = L >= LV_W ? 4 : L >= LV_B ? 2 : 1;
       const kindTier = xp >= APEX ? 4 : xp >= POWER ? 3 : xp >= XM ? 2 : 1;
-      return Math.min(levelTier, kindTier);
+      const tier = Math.min(levelTier, kindTier);
+      // bosses keep their depth-tiered ceiling; only dragons may field T4.
+      try {
+        const isBoss = !!(T.boss || (window.CFG.BOSS_KINDS || []).indexOf(kind) >= 0);
+        if (!isBoss && !isDragonKind(kind)) return Math.min(3, tier);
+      } catch (eB) {}
+      return tier;
     } catch (e) { return 1; }
   }
   // ---- martial vs caster: only lore-sensible kinds cast attack magic ----
@@ -1499,6 +2019,20 @@ window.Entities = (() => {
     "bile_spitter", "organ_swarm", "gullet_worm", "muscle_brute",
     "pulse_mass", "demon_warden",
   ]);
+  // Draconic kinds — the ONLY regular mobs allowed a cataclysm, each its
+  // element's own (see thematicCataclysm): the apex dragon roster (peak,
+  // frost, mire, roc, colossus, umbral + second-wave + dawn) and the lesser
+  // drakes. Bosses are unaffected (warlords keep their template kits +
+  // depth-tiered arsenals, dragon or not).
+  const DRAGON_KINDS = new Set([
+    "peak_dragon", "frostwyrm", "mire_hydra", "tempest_roc",
+    "prism_colossus", "umbral_wyrm", "black_dragon", "bone_dragon",
+    "void_dragon", "cloud_dragon", "ground_dragon", "divine_dragon",
+    "lesser_wyvern", "wyvern_fledgling", "lindworm", "hydra_spawn",
+  ]);
+  function isDragonKind(kind) {
+    try { return DRAGON_KINDS.has(kind); } catch (e) { return false; }
+  }
   function isSpellcasterKind(kind) {
     try {
       const T = ((window.CFG && window.CFG.MOB_TEMPLATES) || {})[kind] || {};
@@ -1628,22 +2162,53 @@ window.Entities = (() => {
           for (const a of Object.keys(ST)) { try { if (ST[a] === 3 && AB[a] && (AB[a].kind === "projectile" || AB[a].kind === "aoe")) add(a); } catch (e2) { } }
           for (const a of Object.keys(TT)) { try { if (TT[a] <= 2) add(a); } catch (e2) { } }
         }
-        if (xp >= APEX) {
+        if (xp >= APEX && isDragonKind(kind)) {
           for (const a of Object.keys(ST)) { try { if (ST[a] === 4) add(a); } catch (e2) { } }
           for (const a of Object.keys(TT)) { try { if (TT[a] === 3) add(a); } catch (e2) { } }
         }
-        return { spells, techs, maxTier: xp >= APEX ? 4 : xp >= POWER ? 3 : 1, isBoss: false };
+        return { spells, techs, maxTier: (xp >= APEX && isDragonKind(kind)) ? 4 : xp >= POWER ? 3 : 1, isBoss: false };
       }
       return { spells, techs, maxTier: 1, isBoss: false };
     } catch (e) { return { spells: [], techs: [], maxTier: 1, isBoss: false }; }
   }
- // Thematic cataclysm for an apex non-boss: match its existing element when
- // it has one (fire seas get skyfire, deep water gets the wave), else roll.
- function thematicCataclysm(t, poolSpells) {
+ // Fixed sky per drake — each dragon fields exactly its own cataclysm
+ // (fire drakes skyfire, ice drakes the whiteout, the hydra the wave, the
+ // storm bird the hurricane, crystal the prison, void/umbral the hole,
+ // the burrower an eruption, dawn the burning light).
+ const DRAGON_CATACLYSM = {
+   peak_dragon: "meteorfall", frostwyrm: "whiteout", mire_hydra: "tidal_wave",
+   tempest_roc: "hurricane", prism_colossus: "crystal_prison",
+   umbral_wyrm: "void_hole", black_dragon: "meteorfall",
+   bone_dragon: "crystal_prison", void_dragon: "void_hole",
+   cloud_dragon: "whiteout", ground_dragon: "raging_volcano",
+   divine_dragon: "burning_light", lesser_wyvern: "meteorfall",
+   wyvern_fledgling: "meteorfall", lindworm: "barbed_plague",
+   hydra_spawn: "tidal_wave",
+ };
+ // Thematic cataclysm for an apex DRAGON (non-boss): its fixed sky above,
+ // else match its signature element (steel skipped — a frost wyrm's
+ // whirlwind must not conjure a hurricane), else roll.
+ function thematicCataclysm(t, poolSpells, kind) {
    try {
      const AB = window.CFG.ABILITIES || {};
+     // fixed sky first — exact, no rolls.
+     try {
+       const fixed = (typeof DRAGON_CATACLYSM !== "undefined" && kind) ? DRAGON_CATACLYSM[kind] : null;
+       if (fixed && AB[fixed]) return fixed;
+     } catch (eF) {}
      const els = new Set();
-     for (const a of (poolSpells || [])) { const ab = AB[a]; if (ab && ab.element) els.add(ab.element); }
+     // steel isn't breath: skip weapon-arts when reading the dragon's own
+     // element (a frost wyrm's whirlwind must not conjure a hurricane).
+     try {
+       for (const a of ((t && t.abilities) || [])) {
+         const ab = AB[a];
+         if (!ab || ab.kind === "technique" || ab.kind === "shallow") continue;
+         if (ab.element) els.add(ab.element);
+       }
+     } catch (eS) {}
+     if (!els.size) {
+       for (const a of (poolSpells || [])) { const ab = AB[a]; if (ab && ab.element) els.add(ab.element); }
+     }
       const byEl = { fire: ["meteorfall", "raging_volcano"], water: ["tidal_wave", "primordial_sea"], ice: ["whiteout", "crystal_prison"], electric: ["energy_beam"], physical: ["hurricane", "storm_of_blades"], holy: ["burning_light", "void_hole", "blood_hole"], nature: ["barbed_plague", "blood_hole"] };
       const keys = ["fire", "water", "ice", "electric", "physical", "holy", "nature"].filter(e => els.has(e));
       const opts = [];
@@ -1681,7 +2246,7 @@ window.Entities = (() => {
   // up to 12 from their (uncapped) movepool: at least 3 of the highest-tier
   // SPELLS they can field (shortfall cascades a tier down) plus at least 2
   // TECHNIQUES (shortfall substitutes another high-tier spell, per spec);
-  // powerful mobs guarantee war-magic (tornado, lv 15+), apex horrors a
+  // powerful mobs guarantee war-magic (tornado, lv 15+), apex dragons a
   // cataclysm (lv 40+ apex only) + an art.
   function augmentMobSpells(mob, t, isBossKind) {
     const pool = movepoolFor(mob.kind);
@@ -1836,7 +2401,9 @@ window.Entities = (() => {
       const bodyPool = bodyPoolFor((t && t.body) || "");
       const countAttacks = () => mob.abilities.filter(a => { const ab = window.CFG.ABILITIES[a]; return ab && (ab.kind === "projectile" || ab.kind === "aoe"); }).length;
       let guard = 0;
-      if (casterSpawn) while (countAttacks() < targetAttacks && guard++ < 10) {
+      // cap the kit BEFORE pushing (a signature-heavy drake must not blow
+      // past 7 here — its own cataclysm still has to fit below).
+      if (casterSpawn) while (countAttacks() < targetAttacks && mob.abilities.length < 7 && guard++ < 10) {
         const pick = bodyPool[(Math.random() * bodyPool.length) | 0];
         if (!pick || mob.abilities.includes(pick)) continue;
         const ab = window.CFG.ABILITIES[pick];
@@ -1848,7 +2415,8 @@ window.Entities = (() => {
       }
       // power bands (never mimics), all under the spell ceiling:
       // war-magic for seasoned killers (lv 15+), a thematic cataclysm + an
-      // art for apex horrors (lv 40+ apex only)
+      // art for apex DRAGONS (lv 40+ apex only — other regular mobs never
+      // touch cataclysms, whatever their power)
       try {
         if (!isMimicKindLocal(mob.kind)) {
           const xp = (t && t.xp | 0) || 0;
@@ -1860,9 +2428,11 @@ window.Entities = (() => {
             const mLv = Math.max(1, mob.lv | 0 || 1);
             if (mLv >= 10) { for (const s of martialShallowsFor(mob.kind, t)) { if (mob.abilities.length >= 7) break; if (!has(s)) mob.abilities.push(s); } }
           }
-          if (xp >= APEX && maxTier >= 4 && casterSpawn) {
-            if (!mob.abilities.some(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "cataclysm"; }) && mob.abilities.length < 7)
-              mob.abilities.push(thematicCataclysm(t, mob.abilities));
+          if (xp >= APEX && maxTier >= 4 && casterSpawn && isDragonKind(mob.kind)) {
+            // a dragon always flies its own sky: the grant may push a full
+            // kit to 8 so a signature-heavy drake (black) isn't skipped.
+            if (!mob.abilities.some(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "cataclysm"; }) && mob.abilities.length < 8)
+              mob.abilities.push(thematicCataclysm(t, mob.abilities, mob.kind));
             const techs = (pool.techs || []).filter(a => !has(a) && window.CFG.ABILITIES[a] && window.CFG.ABILITIES[a].kind === "technique");
             // apex horror leads with its deepest art (cascade down if none)
             techs.sort((a, b) => spellTierOf(b) - spellTierOf(a));
@@ -2031,14 +2601,14 @@ window.Entities = (() => {
   const MOB_ARMOR_TRACKS = {
     robe: ["cloth_robe", "mage_robe", "archmage_robe", "tideward_robe", "holy_vestments", "wyrmshroud_robe"],
     habitus: ["novice_habit", "canon_habit", "canon_habit", "vesper_habit", "vesper_habit", "seraph_habit"],
-    light: ["leather_armor", "leather_armor", "wayfarer_garb", "wayfarer_garb", "shadowweave_garb", "shadowweave_garb"],
+    light: ["leather_armor", "wayfarer_garb", "ranger_garb", "shadowweave_garb", "shadowweave_garb", "dragonscale_vest"],
     heavy: ["leather_armor", "iron_armor", "steel_plate", "mythril_plate", "mythril_plate", "dragonbone_plate"],
     kasaya: ["patched_kasaya", "ironthread_kasaya", "ironthread_kasaya", "sunsilk_kasaya", "sunsilk_kasaya", "dragonhide_kasaya"],
   };
   // Which armor track a kind wears: battle-casters robe, restorative
   // chanters habitus, martial-form fighters kasaya, speedsters leather,
-  // everything else plate. Devotion = caster-leaning with a restorative
-  // rite (heal/panacea/revive/cleanse) at least matching its attack magic;
+  // everything else plate. Habitus = restorative-rite chanters (heal/
+  // panacea/revive/cleanse at least matching their attack magic);
   // Ascetic = a whirlwind / iron-palm form in the base kit (warlords wear
   // the gi whatever their bulk, rank-and-file only while still light).
   function mobArmorTrack(kind, Tpl) {
@@ -2131,7 +2701,9 @@ window.Entities = (() => {
   // returns {leveled:boolean, newAbilities:[], statPoints, skillPoints}
   // NOTE (per-tree skill points): level-ups grant stat points only. Skill
   // points are earned per tree by USING that tree (hits, casts, parries...),
-  // so skills grow with practice, not with levels. skillPoints stays 0 here
+  // so skills grow with practice, not with levels. The first point in any
+  // tree is cheapest; each further point in that tree needs more (see TREE_EARN).
+  // skillPoints stays 0 here
   // to keep the call shape; p.skillPoints is a legacy pool for old saves.
   function gainXp(ent, amount) {
     ent.xp += amount;
@@ -2194,8 +2766,9 @@ window.Entities = (() => {
   // scale with Strength like the old weapon spells did
   const PHYSICAL = new Set(["strike", "whirlwind", "bowshot"]);
   // ---------- technique weapon requirement + spell tiers ----------
-  // Every technique demands its weapon family as the default weapon
+  // Every deep-art technique demands its weapon family as the default weapon
   // (default weapon slot / equipment.weapon; "unarmed" = bare fists).
+  // Shallow arts need no weapon at all (any build casts any of them).
   function techWeaponFam(techId) {
     try {
       // thrown arts need no weapon wielded — the star leaves from the hand
@@ -2275,6 +2848,9 @@ window.Entities = (() => {
       const ab = window.CFG && window.CFG.ABILITIES ? window.CFG.ABILITIES[abId] : null;
       if (!ab) return 0;
       if (ab.kind === "technique" || ab.kind === "shallow") return 0;
+      // Explicit per-spell override (cleanse 0.75s, panacea 1.0s): reads
+      // before the depth scale so the value stays put whatever the chain does.
+      if (ab.chan > 0) return ab.chan;
       const depth = spellAncestors(abId).length;
       if (depth <= 0) return 0;
       if (ab.kind !== "projectile" && ab.kind !== "support" && ab.kind !== "cataclysm") return 0;
@@ -2282,6 +2858,27 @@ window.Entities = (() => {
       if (depth === 2) return 2.0;
       return 2.5;
     } catch (e) { return 0; }
+  }
+  // Flow ranks gather power faster: −15% channel time per rank (capped at
+  // 3 ranks' worth, never below 0.4s). Summed across the spell's lineage
+  // like Surge, so a Glacier inherits its Frostbite Flow. Mobs and allies
+  // read zero Flow (getPerks is hero-only), so wild channels never shorten.
+  function effectiveChannelTime(caster, abId) {
+    try {
+      const base = spellChannelTime(abId);
+      if (!(base > 0)) return 0;
+      let flow = 0;
+      try { flow = getPerks(caster, abId).flow | 0; } catch (e) { flow = 0; }
+      if (flow > 3) flow = 3;
+      let t = base;
+      if (flow > 0) t = Math.max(0.4, t * (1 - 0.15 * flow));
+      // Agility: -0.05% channel time per pt (same curve as weapon speed).
+      // Explicitly NOT cooldown — cooldowns ignore Agility now.
+      try { t *= agiChannelMult(caster); } catch (e) { }
+      return Math.max(0.4, t);
+    } catch (e) {
+      try { return spellChannelTime(abId) || 0; } catch (e2) { return 0; }
+    }
   }
   // Disciples of Shadow: clone count / lifetime / damage from the art's own
   // ranks. Count: 2 base, +1 with Mastery, +1 at Surge 3 (max 4).
@@ -2305,14 +2902,14 @@ window.Entities = (() => {
   // Summed ranks across self + all ancestors (mastery ORs: any mastered tier counts).
   function effectiveSpellPerks(caster, abId) {
     try {
-      if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0 };
-      let pot = 0, eff = 0, sur = 0, mas = 0;
+      if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0, flow: 0 };
+      let pot = 0, eff = 0, sur = 0, mas = 0, flo = 0;
       for (const id of spellLineage(abId)) {
         const q = caster.spellPerks[id] || {};
-        pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0);
+        pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0); flo += (q.flow | 0);
         if ((q.mastery | 0) > 0) mas = 1;
       }
-      return { potency: pot, efficiency: eff, mastery: mas, surge: sur };
+      return { potency: pot, efficiency: eff, mastery: mas, surge: sur, flow: flo };
     } catch (e) { return { potency: 0, efficiency: 0, mastery: 0, surge: 0 }; }
   }
   // Strength of the wielded default weapon for a technique: weapon-tree damage
@@ -2350,9 +2947,9 @@ window.Entities = (() => {
   // Mastery ORs: any mastered tree in the web counts as mastered.
   function effectiveTechPerks(caster, abId) {
     try {
-      if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0 };
+      if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0, flow: 0 };
       const own = caster.spellPerks[abId] || {};
-      let pot = (own.potency | 0), eff = (own.efficiency | 0), sur = (own.surge | 0), mas = ((own.mastery | 0) > 0) ? 1 : 0;
+      let pot = (own.potency | 0), eff = (own.efficiency | 0), sur = (own.surge | 0), mas = ((own.mastery | 0) > 0) ? 1 : 0, flo = (own.flow | 0);
       const seen = {};
       seen[abId] = true;
       try {
@@ -2361,7 +2958,7 @@ window.Entities = (() => {
             if (seen[lid]) continue;
             seen[lid] = true;
             const q = caster.spellPerks[lid] || {};
-            pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0);
+            pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0); flo += (q.flow | 0);
             if ((q.mastery | 0) > 0) mas = 1;
           }
         }
@@ -2371,11 +2968,11 @@ window.Entities = (() => {
           if (seen[sid]) continue;
           seen[sid] = true;
           const q = caster.spellPerks[sid] || {};
-          pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0);
+          pot += (q.potency | 0); eff += (q.efficiency | 0); sur += (q.surge | 0); flo += (q.flow | 0);
           if ((q.mastery | 0) > 0) mas = 1;
         }
       } catch (e3) { }
-      return { potency: pot, efficiency: eff, mastery: mas, surge: sur };
+      return { potency: pot, efficiency: eff, mastery: mas, surge: sur, flow: flo };
     } catch (e) { return { potency: 0, efficiency: 0, mastery: 0, surge: 0 }; }
   }
   function techWeaponScale(caster, techId) {
@@ -2384,7 +2981,11 @@ window.Entities = (() => {
       if (!fams.length || !caster) return 1;
       let wield = null;
       try { wield = wieldedFamily(caster); } catch (e) { return 1; }
-      if (fams.indexOf(wield) < 0) return 1;
+      // Shallow arts need no weapon: every listed tree sharpens the art
+      // whatever is wielded. Deep arts still demand their family.
+      let shallow = false;
+      try { shallow = !!(window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES[techId] && window.CFG.ABILITIES[techId].kind === "shallow"); } catch (e) { }
+      if (!shallow && fams.indexOf(wield) < 0) return 1;
       // every listed weapon tree sharpens the art at once (Faux Chop gains
       // axe + sword + dagger ranks together); tier still rides the wielded steel.
       let m = 1;
@@ -2415,60 +3016,60 @@ window.Entities = (() => {
         if ((Array.isArray(si) && si.length) || (Array.isArray(hi) && hi.length)) return effectiveTechPerks(caster, abId);
       }
     } catch (e) { }
-    if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0 };
+    if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0, flow: 0 };
     const q = caster.spellPerks[abId] || {};
     return {
       potency: Math.min(5, q.potency | 0),
       efficiency: Math.min(3, q.efficiency | 0),
       mastery: Math.min(1, q.mastery | 0),
       surge: Math.min(3, q.surge | 0),
+      flow: Math.min(3, q.flow | 0),
     };
   }
   function getOwnPerks(caster, abId) {
-    if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0 };
+    if (!caster || caster.kind !== "player" || !caster.spellPerks) return { potency: 0, efficiency: 0, mastery: 0, surge: 0, flow: 0 };
     const q = caster.spellPerks[abId] || {};
     return {
       potency: Math.min(5, q.potency | 0),
       efficiency: Math.min(3, q.efficiency | 0),
       mastery: Math.min(1, q.mastery | 0),
       surge: Math.min(3, q.surge | 0),
+      flow: Math.min(3, q.flow | 0),
     };
   }
   function hasMastery(caster, abId) { return getPerks(caster, abId).mastery > 0; }
   function strOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.str) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.str, 5) - 5); } catch (e) { return 0; }
   }
   function intOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.int) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.int, 5) - 5); } catch (e) { return 0; }
   }
   function lukOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.luk) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.luk, 5) - 5); } catch (e) { return 0; }
   }
   function agiOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.agi) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.agi, 5) - 5); } catch (e) { return 0; }
   }
   function endOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.end) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.end, 5) - 5); } catch (e) { return 0; }
   }
   function forOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.for) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.for, 5) - 5); } catch (e) { return 0; }
   }
   // +1% melee damage per STR point (chop no longer scales)
   function meleeDmgMult(p) {
     try {
       if (!p || p.kind !== "player" || !p.stats) return 1;
       let m = 1 + strOver(p) * 0.01;
-      try { if (p.buffs && p.buffs.drugRageUntil && performance.now() < p.buffs.drugRageUntil) m *= 1.6; } catch (e) { }
+      try { if (p.buffs && p.buffs.drugRageUntil && window.Time.liveMs(p.buffs.drugRageUntil, 180000)) m *= 1.6; } catch (e) { }
       try { m *= kasayaPhysMult(p) || 1; } catch (e) { }
       return m;
     } catch (e) { return 1; }
   }
-  // +1% flurry damage per STR point (sprint-flurry swings, wave-ride swings, viper flurry)
+  // Flurry damage bonus retired: STR now grants stamina regen instead of
+  // flurry damage. Kept for compatibility — always 1 so old callers don't double-count.
   function flurryDmgMult(p) {
-    try {
-      if (!p || p.kind !== "player" || !p.stats) return 1;
-      return 1 + strOver(p) * 0.01;
-    } catch (e) { return 1; }
+    return 1;
   }
   // +1% spell damage per INT point — the magic mirror of meleeDmgMult.
   // Spells ride MATK flat (INT + gear) the way strikes ride ATK flat,
@@ -2477,17 +3078,25 @@ window.Entities = (() => {
     try {
       if (!p || p.kind !== "player" || !p.stats) return 1;
       let m = 1 + intOver(p) * 0.01;
-      try { if (p.buffs && p.buffs.drugMindUntil && performance.now() < p.buffs.drugMindUntil) m *= 1.6; } catch (e) { }
-      try { m *= habitusSpellMult(p) || 1; } catch (e) { }
+      try { if (p.buffs && p.buffs.drugMindUntil && window.Time.liveMs(p.buffs.drugMindUntil, 180000)) m *= 1.6; } catch (e) { }
+      try { m *= robeSpellMult(p) || 1; } catch (e) { }
       return m;
     } catch (e) { return 1; }
   }
-  // +0.25 flat stamina regen per END point over 5 (raw stamina/s stacking
-  // on top of the 5/s base rate in game.js)
+  // +0.1% of max stamina regen per STR point over 5 (stacks on top of the
+  // 5/s base rate in game.js: total = 5 + maxStamina * 0.001 * STRover)
   function staminaRegenBonus(p) {
     try {
       if (!p || p.kind !== "player" || !p.stats) return 0;
-      let b = endOver(p) * 0.25;
+      const over = strOver(p);
+      if (!(over > 0)) {
+        let b0 = 0;
+        try { b0 += kasayaRegenBonus(p) || 0; } catch (e) { }
+        try { b0 += kasayaItemRegen(p) || 0; } catch (e) { }
+        return b0;
+      }
+      const maxS = (p && p.maxStamina) || 100;
+      let b = maxS * 0.001 * over;
       try { b += kasayaRegenBonus(p) || 0; } catch (e) { }
       try { b += kasayaItemRegen(p) || 0; } catch (e) { }
       return b;
@@ -2495,24 +3104,29 @@ window.Entities = (() => {
   }
   // Deprecated alias — always 1 so any stale caller doesn't double-apply.
   function staminaRegenMult(p) { return 1; }
-  // +0.25 flat HP regen per FOR point over 5 (raw HP/s stacking on top of
-  // the 5/s base rate in game.js)
-  function hpRegenBonus(p) {
-    try {
-      if (!p || p.kind !== "player" || !p.stats) return 0;
-      let b = forOver(p) * 0.25;
-      try { b += armorRegenBonus(p) || 0; } catch (e) { }
-      return b;
-    } catch (e) { return 0; }
-  }
+ // +0.1% of max HP regen per FOR point over 5 (stacks on top of the
+  // 5/s base rate in game.js: total = 5 + maxHp * 0.001 * tieredFORunits.
+  // FOR HP regen tiers up like other flat FOR boosts (first 10 at 1x, next at 2x, ...).
+ function hpRegenBonus(p) {
+   try {
+     if (!p || p.kind !== "player" || !p.stats) return 0;
+     const over = forOver(p);
+     const maxH = (p && p.maxHp) || 40;
+      let b = (over > 0) ? maxH * 0.001 * statTierUnits(over) : 0;
+     try { b += armorRegenBonus(p) || 0; } catch (e) { }
+     return b;
+   } catch (e) { return 0; }
+ }
   // Deprecated alias — always 1 so any stale caller doesn't double-apply.
   function hpRegenMult(p) { return 1; }
-  // +0.25 flat MP regen per INT point over 5 (raw MP/s stacking on top of
-  // the 5/s base rate in game.js)
+  // +0.1% of max MP regen per INT point over 5 (stacks on top of the
+  // 5/s base rate in game.js: total = 5 + maxMp * 0.001 * INTover)
   function mpRegenBonus(p) {
     try {
       if (!p || p.kind !== "player" || !p.stats) return 0;
-      let b = intOver(p) * 0.25;
+      const over = intOver(p);
+      const maxM = (p && p.maxMp) || 20;
+      let b = (over > 0) ? maxM * 0.001 * over : 0;
       try { b += robeRegenBonus(p) || 0; } catch (e) { }
       try { b += habitusRegenBonus(p) || 0; } catch (e) { }
       try { b += habitusItemRegen(p) || 0; } catch (e) { }
@@ -2521,11 +3135,21 @@ window.Entities = (() => {
   }
   // Deprecated alias — always 1 so any stale caller doesn't double-apply.
   function mpRegenMult(p) { return 1; }
-  // +0.5% weapon & flurry speed per AGI point: cooldown multiplier (<1 = faster)
+  // +0.05% weapon & flurry speed per AGI point: cooldown multiplier (<1 = faster).
+  // Spell cooldowns NO LONGER read this — only swing/flurry cadence does.
+  // Spell channeling reads agiChannelMult (same 0.05% curve) instead.
   function agiCdMult(p) {
     try {
       if (!p || p.kind !== "player" || !p.stats) return 1;
-      return 1 / (1 + agiOver(p) * 0.005);
+      return 1 / (1 + agiOver(p) * 0.0005);
+    } catch (e) { return 1; }
+  }
+  // -0.05% spell channel time per AGI point (not cooldown): same 0.05%
+  // curve as weapon speed, applied in effectiveChannelTime only.
+  function agiChannelMult(p) {
+    try {
+      if (!p || p.kind !== "player" || !p.stats) return 1;
+      return 1 / (1 + agiOver(p) * 0.0005);
     } catch (e) { return 1; }
   }
   // Deprecated: INT now lives in MATK flat (recalcDerived), like STR in ATK.
@@ -2551,7 +3175,7 @@ window.Entities = (() => {
     }
     // wand / staff trees amplify while their focus is wielded
     try {
-      const fam = wieldedFamily(caster);
+      const fam = focusKind(caster);
       if (fam === "wand") m *= wandPowerMult(caster);
       else if (fam === "staff") m *= staffPowerMult(caster);
     } catch (e) { }
@@ -2575,31 +3199,40 @@ window.Entities = (() => {
     return Math.max(0.2, m);
   }
   // Shared mana-discount math (efficiency ranks + wand discounts). The
-  // listed base IS the spell's MP cost; techniques pay 1.5x as STAMINA
-  // instead of mana.
+  // listed base IS the spell's MP cost; Deep Arts additionally pay their
+  // own listed stamina (effectiveStamCost), independently like Shallow Arts.
   function abilityCostBase(caster, abId) {
     const ab = AB()[abId]; if (!ab) return null;
     if (!ab.mp) return null;
     const q = getPerks(caster, abId);
     let cost = ab.mp * (1 - 0.1 * q.efficiency);
     // (INT spell-cost reduction retired: INT now gives MP regen instead)
-    // wand tree discounts while a wand is wielded
-    try { if (wieldedFamily(caster) === "wand") cost *= wandCostMult(caster); } catch (e) { }
+    // wand tree discounts while a wand sits in the focus slot
+    try { if (focusKind(caster) === "wand") cost *= wandCostMult(caster); } catch (e) { }
     // wands discount (first wand in hotbar order; holy bead loves holy magic)
     try {
       if (window.Items && window.Items.wandManaMult) cost *= window.Items.wandManaMult(caster, abId);
     } catch (e) { }
     return { ab, cost };
   }
-  // Spells cost their listed base MP (discounts only). Techniques never
-  // pay mana through this path (they use effectiveStamCost instead).
+  // Spells cost their listed base MP (discounts only) — and so does the
+  // mana half of a Deep Art or shallow art.
   function effectiveMpCost(caster, abId) {
     const r = abilityCostBase(caster, abId);
     if (!r) return 0;
     return Math.max(1, Math.round(r.cost));
   }
-  // Techniques run on stamina: 1.5x their (undoubled) mana requirement.
+  // Deep Arts with their own listed stamina pay it (Efficiency-discounted),
+  // independently of their mana half. Anything without one keeps the legacy
+  // 1.5x-mana stamina rate.
   function effectiveStamCost(caster, abId) {
+    try {
+      const ab0 = AB()[abId];
+      if (ab0 && ab0.kind === "technique" && ab0.st) {
+        const q0 = getPerks(caster, abId);
+        return Math.max(1, Math.round(ab0.st * (1 - 0.1 * q0.efficiency)));
+      }
+    } catch (e) { }
     const r = abilityCostBase(caster, abId);
     if (!r) return 0;
     return Math.max(1, Math.round(r.cost * 1.5));
@@ -2614,7 +3247,7 @@ window.Entities = (() => {
       const effM = 1 - 0.1 * (q.efficiency | 0);
       let mp = Math.max(0, (ab.mp | 0) || 0) * effM;
       let st = Math.max(0, (ab.st | 0) || 0) * effM;
-      try { if (wieldedFamily(caster) === "wand") mp *= wandCostMult(caster); } catch (e) { }
+      try { if (focusKind(caster) === "wand") mp *= wandCostMult(caster); } catch (e) { }
       try { if (window.Items && window.Items.wandManaMult) mp *= window.Items.wandManaMult(caster, abId); } catch (e) { }
       return { ab, mp, st };
     } catch (e) { return null; }
@@ -2655,23 +3288,39 @@ window.Entities = (() => {
     const q = getPerks(caster, abId);
     let m = 1 - 0.08 * (q.surge | 0);
     if (q.mastery) m *= 0.8;
+    // Agility no longer shortens cooldowns — it quickens weapon/flurry
+    // cadence (agiCdMult at swing sites) and spell channeling
+    // (agiChannelMult in effectiveChannelTime) instead.
     // Quicken shortens every cooldown while a wand is wielded
-    try { if (wieldedFamily(caster) === "wand") m *= 1 - 0.06 * wrank(caster, "wand", "quicken"); } catch (e) { }
+    try { if (focusKind(caster) === "wand") m *= 1 - 0.06 * wrank(caster, "wand", "quicken"); } catch (e) { }
+    // Kinnatma Spirit Mend defiance: stirred spirit casts faster (+10% per stack, 10x, +100% max)
+    try { if (window.Races && window.Races.kinnaSurgeMult) { const km = window.Races.kinnaSurgeMult(caster) || 1; if (km > 1) m /= km; } } catch (eK) { }
+    // Kinnatma Spirit Mend swiftness: shallow + deep arts recharge 2x
+    try {
+      const abK = AB()[abId];
+      if (abK && (abK.kind === "shallow" || abK.kind === "technique") && window.Races && window.Races.raceOf && window.Races.raceOf(caster) === "kinnatma") m *= 0.5;
+    } catch (eK2) { }
     return ab.cd * Math.max(0.3, m);
   }
-  // internal melee vehicle (replaces the retired Slash spell): base ATK x1.25,
-  // Strength-scaled (+5 ATK in recalc + 0.5%/pt here), ring-matched,
+  // internal melee vehicle (replaces the retired Slash spell): base ATK x2.5,
+  // Strength-scaled (+10 ATK in recalc + 1%/pt here via meleeDmgMult), ring-matched,
   // armor-mitigated — the weapon trees and meleeMult layer on top in
   // combatDmg just like before. Physical hits mitigate with DEF.
+  // Wild things hit WAY harder bare-handed: mob/boss strikes ride a 5x ATK
+  // base (heroes, NPCs and tamed/party allies stay 2.5x) — claws and blades
+  // should feel dangerous even before the weapon mult lands on top.
   function strikeDmg(caster, target) {
     try {
       let strM = 1;
       try { strM = meleeDmgMult(caster); } catch (e) { }
       let ring = 1;
       try { if (window.Items && window.Items.ringMult) ring = window.Items.ringMult(caster, "physical"); } catch (e) { }
-      const raw = Math.max(1, caster.atk) * 1.25 * strM * ring;
-      const tdef = target ? ((target.sdef != null && target.def != null && target.sdef !== target.def) ? target.def : (target.def || 0)) : 0;
-      return finishHit(raw, tdef);
+      let base = 2.5;
+      try { if (caster && caster.role === "mob" && !caster.isTame && !caster.inParty) base = 5.0; } catch (e) { }
+    const raw = Math.max(1, caster.atk) * base * strM * ring;
+    // physical hits mitigate with DEF (every entity carries its own DEF now)
+    const tdef = target ? ((target.def || 0)) : 0;
+    return finishHit(raw, tdef);
     } catch (e) { return 5; }
   }
   function abilityDmg(caster, abId, target) {
@@ -2685,9 +3334,10 @@ window.Entities = (() => {
       try { const k3 = window.CFG && window.CFG.ABILITIES[abId] && window.CFG.ABILITIES[abId].kind; tech3 = (k3 === "technique" || k3 === "shallow"); } catch (e3) { }
       isMagic = !PHYSICAL.has(abId) && !tech3;
     } catch (e) { isMagic = false; }
-    let base = isMagic ? (caster.matk != null ? caster.matk : caster.atk) : caster.atk;
-    // old saves / proxies without matk fall back to atk so nothing hits for 1
-    if (!(base > 0)) base = caster.atk || 8;
+    // ATK vs MATK: every caster carries both stats now (old saves backfill on
+    // load: matk=atk — the old fallback value, so identical behavior).
+    let base = isMagic ? caster.matk : caster.atk;
+    if (!(base > 0)) base = isMagic ? 8 : (caster.atk || 8);
     const atk = base * (caster.buffs.atkUpUntil && performance.now() < caster.buffs.atkUpUntil ? 1.3 : 1);
     let power = ab.power;
     // Smite is ruinous vs the unholy — undead and demons alike
@@ -2702,32 +3352,54 @@ window.Entities = (() => {
       let tech2 = false;
       try { const k2 = window.CFG && window.CFG.ABILITIES[abId] && window.CFG.ABILITIES[abId].kind; tech2 = (k2 === "technique" || k2 === "shallow"); } catch (e2) { }
       if (PHYSICAL.has(abId) || tech2) tdef = (target && target.def) || 0;
-      else tdef = (target && (target.sdef != null ? target.sdef : target.def)) || 0;
+      else tdef = (target && target.sdef) || 0;
     } catch (e) { tdef = (target && target.def) || 0; }
     return finishHit(raw, tdef);
   }
   // ---------- luck/agility/charm/fortitude ----------
-  // Luck dodge/crit read the EFFECTIVE Luck (own + Usaghito Lucky Chorus).
-  // Heroes always use it; party members / tames dodge + crit only while the
-  // chorus reaches them (nearby usaghito), using the singer's Luck.
+  // Luck dodge/crit read the EFFECTIVE Luck (own Luck-over + 10% of the best
+  // nearby usaghito singer's on top — the chorus never overwrites your own).
+  // Heroes always use it; party members / tames add the singer's tenth to
+  // their own Luck while the chorus reaches them.
   function dodgeChance(ent) {
     if (!ent) return 0;
     const isHero = ent.kind === "player";
     const isAlly = !!(ent.inParty || ent.isTame);
-    if (!isHero && !isAlly) return 0;
+    // racial bodies dodge for whoever wears them: heroes, allies — and NPCs
+    // of every allegiance (wild mobs never carry a race and stay at 0)
+    const isRacedNpc = !!(ent.role && ent.role !== "mob");
+    if (!isHero && !isAlly && !isRacedNpc) return 0;
     let over = 0;
     try {
       if (window.Races && window.Races.effectiveLukOver) over = window.Races.effectiveLukOver(ent) || 0;
       else if (ent.stats) over = Math.max(0, ((ent.stats.luk | 0) || 5) - 5);
     } catch (e) { over = 0; }
+    if (!isHero && !isAlly && !(over > 0)) {
+      // hostile townsfolk dodge on their own racial body (heritage + own Luck
+      // from race stats) — but no chorus reaches out here, so enemy Luck stays a whisper
+      try {
+        if (window.Races && window.Races.heritageDodgeBonus) {
+          const hb = window.Races.heritageDodgeBonus(ent) || 0;
+          const db = (window.Races.demonDodgeBonus ? window.Races.demonDodgeBonus(ent) : 0) || 0;
+          const ab = (window.Races.angelDodgeBonus ? window.Races.angelDodgeBonus(ent) : 0) || 0;
+          if (hb > 0 || db > 0 || ab > 0) return Math.min(0.33, hb + db + ab);
+        }
+      } catch (e) {}
+      return 0;
+    }
     if (!isHero && !(over > 0)) return 0;
-    // Luck: +0.5% dodge per point, capped at 95% (was 50%/40%).
-    let d = Math.min(0.95, Math.max(0, over * 0.005));
-    try { if (ent.buffs && ent.buffs.drugShadeUntil && performance.now() < ent.buffs.drugShadeUntil) d += 0.25; } catch (e) { }
+    // Luck: +0.1% dodge per point, capped at 33% total.
+    let d = Math.min(0.33, Math.max(0, over * 0.001));
+    // heritage voices (succubus allure, angel feathers) stack on top
+    try { if (window.Races && window.Races.heritageDodgeBonus) d += window.Races.heritageDodgeBonus(ent) || 0; } catch (e) {}
+    // demon + angel blood voices (succubus allure, choir grace) stack the same way
+    try { if (window.Races && window.Races.demonDodgeBonus) d += window.Races.demonDodgeBonus(ent) || 0; } catch (e) {}
+    try { if (window.Races && window.Races.angelDodgeBonus) d += window.Races.angelDodgeBonus(ent) || 0; } catch (e) {}
+    try { if (ent.buffs && ent.buffs.drugShadeUntil && window.Time.liveMs(ent.buffs.drugShadeUntil, 120000)) d += 0.25; } catch (e) { }
     // Fleetfoot: daggers make you slippery. Inner Focus centers bare fists too.
     try { if (wieldedFamily(ent) === "dagger") d += 0.03 * wrank(ent, "dagger", "fleet"); } catch (e) { }
     try { if (wieldedFamily(ent) === "unarmed") d += 0.03 * wrank(ent, "unarmed", "focus"); } catch (e) { }
-    return Math.min(0.95, d);
+    return Math.min(0.33, d);
   }
   function critChance(src) {
     if (!src) return 0;
@@ -2740,10 +3412,13 @@ window.Entities = (() => {
       else if (src.stats) over = Math.max(0, ((src.stats.luk | 0) || 5) - 5);
     } catch (e) { over = 0; }
     if (!isHero && !(over > 0)) return 0;
-    // Luck: +2% crit rate per point (5% base)
-    return Math.max(0, 0.05 + over * 0.02);
+    // Luck: +0.25% crit rate per point (5% base), capped at 33% total.
+    // Situational spikes (Backstab Opening, weaponCritBonus, kinnatma physical +15%)
+    // apply after this cap in dealDamage, so setups can still guarantee a crit
+    // (physical attacks reach 48%).
+    return Math.min(0.33, Math.max(0, 0.05 + over * 0.0025));
   }
-  // Luck: critical hits do +10% damage per point (on top of the 1.8x base)
+  // Luck: critical hits do +1% damage per point (on top of the 1.8x base)
   function critMult(src) {
     try {
       if (!src) return 1.8;
@@ -2756,13 +3431,13 @@ window.Entities = (() => {
         else if (src.stats) over = Math.max(0, ((src.stats.luk | 0) || 5) - 5);
       } catch (e) { over = 0; }
       if (!isHero && !(over > 0)) return 1.8;
-      return Math.max(1.2, 1.8 + over * 0.10);
+      return Math.max(1.2, 1.8 + over * 0.01);
     } catch (e) { return 1.8; }
   }
   function loyaltyMult(p) {
     if (!p || !p.stats) return 1;
-    // Charm: +4% loyalty per point
-    return Math.max(0.5, 1 + (p.stats.cha - 5) * 0.04);
+    // Charm: +4% loyalty per tiered charm unit, tier = floor(over/10)+1, unbounded.
+    return Math.max(0.5, 1 + statTierUnits(toStatInt(p.stats.cha, 5) - 5) * 0.04);
   }
   function recruitThreshold(npc) {
     return 10 * Math.max(1, (npc && npc.lv) || 1);
@@ -2775,7 +3450,7 @@ window.Entities = (() => {
     try { return Math.max(1, Math.round(loyaltyMult(p))); } catch (e) { return 1; }
   }
   function chaOver(p) {
-    try { return Math.max(0, ((p && p.stats && p.stats.cha) | 0 || 5) - 5); } catch (e) { return 0; }
+    try { return Math.max(0, toStatInt(p && p.stats && p.stats.cha, 5) - 5); } catch (e) { return 0; }
   }
   function giftCost(npc, p) {
     return Math.max(1, (npc && npc.lv) || 1);
@@ -2783,19 +3458,27 @@ window.Entities = (() => {
   function npcHealCost(npc, p) {
     return giftCost(npc, p) * 2;
   }
-  // ---------- charm: the leader stat ----------
-  // Party aura: the hero's Charm hardens every companion — in-party NPCs and
-  // active tamed beasts gain +5 ATK, +5 MATK, +5 DEF and +5 SDEF per Charm
-  // point over 5 (applied in game.js combatAtk/combatMatk/combatDef/combatSdef,
-  // so it flows through every damage + mitigation path at once). SEPARATE from
-  // the Usaghito Charm voice (Races.effectiveChaBonus, +1 per TOTAL Charm point
-  // from the best nearby usaghito singer) — the two stack with each other.
-  function charmPartyStatBonus(p) {
-    try {
-      if (!p || p.kind !== "player" || !p.stats) return 0;
-      return Math.max(0, chaOver(p)) * 5;
-    } catch (e) { return 0; }
-  }
+ // ---------- charm: the leader stat ----------
+ // Party aura: the hero's Charm hardens every companion — in-party NPCs and
+  // active tamed beasts gain tiered +1 ATK, +1 MATK, +1 DEF, +1 SDEF and +1 HP/s
+  // per tiered Charm unit (first 10 at 1x, next 10 at 2x, ... — stats via
+  // combatAtk/combatMatk/combatDef/combatSdef, HP/s via game.js party/tame
+  // regen ticks). SEPARATE from
+  // the Usaghito Lucky Chorus charm share (Races.effectiveChaBonus, +1 per TOTAL Charm point
+ // from the best nearby usaghito singer) — the two stack with each other.
+ function charmPartyStatBonus(p) {
+   try {
+     if (!p || p.kind !== "player" || !p.stats) return 0;
+      return Math.max(0, statTierUnits(chaOver(p))) * 1;
+   } catch (e) { return 0; }
+ }
+  // Charm HP regen aura: +1 HP/s per tiered Charm unit to party + tames.
+ function charmPartyRegenBonus(p) {
+   try {
+     if (!p || p.kind !== "player" || !p.stats) return 0;
+      return Math.max(0, statTierUnits(chaOver(p))) * 1;
+   } catch (e) { return 0; }
+ }
   // Retired flat damage aura (Nov 2026: Charm now grants stats instead).
   // Kept for compatibility — always 0 so old callers don't double-count.
   function partyPhysBonus(p) {
@@ -2818,9 +3501,9 @@ window.Entities = (() => {
     // damage-taken reduction retired — companions take full damage now
     return 1;
   }
-  function partyXpMult(p) {
-    return 1 + chaOver(p) * 0.06;
-  }
+ function partyXpMult(p) {
+    return 1 + Math.max(0, statTierUnits(chaOver(p))) * 0.06;
+ }
   // Luck gold/drop boosts retired (Nov 2026: Luck gives dodge instead).
   // Kept for compatibility — always 1.
   function questGoldMult(p) {
@@ -2829,21 +3512,21 @@ window.Entities = (() => {
   // Beastfriend: taming rolls + earlier yields (higher HP threshold).
   function tameChanceBonus(p) {
     try {
-      const cha = Math.max(0, ((p && p.stats && p.stats.cha) | 0 || 5) - 5);
-      const luk = Math.max(0, ((p && p.stats && p.stats.luk) | 0 || 5) - 5);
+      const cha = Math.max(0, statTierUnits(Math.max(0, toStatInt(p && p.stats && p.stats.cha, 5) - 5)));
+      const luk = Math.max(0, toStatInt(p && p.stats && p.stats.luk, 5) - 5);
       let per = 0.03;
       try { if (window.CFG && window.CFG.TAME && window.CFG.TAME.CHA_BONUS) per = window.CFG.TAME.CHA_BONUS; } catch (e) { }
       return cha * per + luk * 0.008;
     } catch (e) { return 0; }
   }
-  function tameHpFrac(p) {
-    try {
-      const T = (window.CFG && window.CFG.TAME) || {};
-      const base = T.OFFER_HP_FRAC || 0.3;
-      const per = T.CHA_HP_BONUS || 0.03, cap = T.CHA_HP_MAX || 0.3;
-      return base + Math.min(cap, chaOver(p) * per);
-    } catch (e) { return 0.3; }
-  }
+ function tameHpFrac(p) {
+   try {
+     const T = (window.CFG && window.CFG.TAME) || {};
+     const base = T.OFFER_HP_FRAC || 0.3;
+     const per = T.CHA_HP_BONUS || 0.03, cap = T.CHA_HP_MAX || 0.3;
+      return base + Math.min(cap, Math.max(0, statTierUnits(chaOver(p))) * per);
+   } catch (e) { return 0.3; }
+ }
   // Effective submit threshold for one beast (fraction of max HP): its personal
   // random roll (0-25% at spawn, stored on the mob) plus the hero's Beastfriend
   // widening. Backfills old saves that predate the roll. Clamped so 1 HP always
@@ -2858,12 +3541,12 @@ window.Entities = (() => {
         base = mn + Math.random() * Math.max(0, mx - mn);
         try { if (mob) mob.tameSubmitBase = base; } catch (e) {}
       }
-      let bonus = 0;
-      try {
-        const per = T.CHA_HP_BONUS || 0.03, cap = T.CHA_HP_MAX || 0.3;
-        bonus = Math.min(cap, chaOver(player) * per);
-      } catch (e) {}
-      const eff = base + bonus;
+     let bonus = 0;
+     try {
+       const per = T.CHA_HP_BONUS || 0.03, cap = T.CHA_HP_MAX || 0.3;
+        bonus = Math.min(cap, Math.max(0, statTierUnits(chaOver(player))) * per);
+     } catch (e) {}
+     const eff = base + bonus;
       try {
         if (mob && mob.maxHp > 0) {
           const oneHp = 1 / mob.maxHp;
@@ -2873,10 +3556,10 @@ window.Entities = (() => {
       return eff;
     } catch (e) { return 0.25; }
   }
-  // Diplomat's stride: mobs notice a charming hero later (sight reduction).
-  function chaStealth(p) {
-    return Math.min(5.0, chaOver(p) * 0.4);
-  }
+ // Diplomat's stride: mobs notice a charming hero later (sight reduction).
+ function chaStealth(p) {
+    return Math.min(5.0, Math.max(0, statTierUnits(chaOver(p))) * 0.4);
+ }
   // Flat field-care prices for party members (no loyalty involved).
   const PARTY_HEAL_COST = 100;
   const PARTY_REVIVE_COST = 500;
@@ -2940,6 +3623,34 @@ window.Entities = (() => {
       return w.wtype || "unarmed";
     } catch (e) { return null; }
   }
+  // focus kind: the wand/staff working from the FOCUS slot ("wand", "staff",
+  // or null). Players read the slot only — no hotbar order, no wielding.
+  // NPCs fall back to the wielded family so old loadouts keep working.
+  function focusKind(p) {
+    try {
+      if (!p || !window.Items || !window.Items.ITEMS) return null;
+      const fid = p.equipment && p.equipment.focus;
+      const fit = fid && window.Items.ITEMS[fid];
+      if (fit && (fit.wand || fit.wtype === "wand")) return "wand";
+      if (fit && (fit.staff || fit.wtype === "staff")) return "staff";
+      // pinned sim fighters keep the legacy gate (wielded family)
+      if (p && (p._coliseum || p._simFighter)) {
+        try {
+          if (window.Items && window.Items.equippedWeapon) {
+            const w = window.Items.equippedWeapon(p);
+            if (w && (w.wand || w.wtype === "wand")) return "wand";
+            if (w && (w.staff || w.wtype === "staff")) return "staff";
+          }
+        } catch (e2) { }
+        return null;
+      }
+      if (p && p.kind !== "player") {
+        const wf = wieldedFamily(p);
+        if (wf === "wand" || wf === "staff") return wf;
+      }
+    } catch (e) { }
+    return null;
+  }
   // ---------- per-tree skill points (practice, not levels) ----------
   // Which earn bucket a tree belongs to: guard arts have their own buckets,
   // active techniques earn on casts, learnt passives earn when their opening
@@ -2947,12 +3658,14 @@ window.Entities = (() => {
   function treeEarnKind(treeId) {
     try {
       try { if (window.CFG.STATUS_TREES && window.CFG.STATUS_TREES[treeId]) return "status"; } catch (e) { }
-      if (treeId === "taming") return "taming";
-      if (treeId === "armor") return "armor";
-      if (treeId === "robe") return "robe";
-      if (treeId === "kasaya") return "kasaya";
-      if (treeId === "habitus") return "habitus";
-      if (treeId === "parry") return "parry";
+    if (treeId === "taming") return "taming";
+    if (treeId === "armor") return "armor";
+    if (treeId === "light") return "light";
+    if (treeId === "robe") return "robe";
+    if (treeId === "kasaya") return "kasaya";
+    if (treeId === "habitus") return "habitus";
+    if (treeId === "wand" || treeId === "staff") return "focus";
+    if (treeId === "parry") return "parry";
       if (treeId === "shield") return "shield";
       const T = (window.CFG && window.CFG.TECHNIQUES) || {};
       if (T[treeId] && T[treeId].active && T[treeId].shallow) return "shallow";
@@ -2968,12 +3681,29 @@ window.Entities = (() => {
     } catch (e) { }
     return null;
   }
-  // {per, unit, how} for the next point in a tree, or null for unknown trees.
-  function treeEarnNeed(treeId) {
+  // {per, unit, how, base, step, earned} for the NEXT point in a tree,
+  // or null for unknown trees. Cost escalates with every point already
+  // earned: per = base + step * earned, where earned = ranks bought +
+  // unspent points in that tree. The first sword point costs 25 landed
+  // hits, the second 30, the third 35, and so on. Pass the player (p) to
+  // get the live cost for their next point; without p it falls back to the
+  // base first-point cost so old callers keep working.
+  function treeEarnedCount(p, treeId) {
+    try {
+      return treeRanksBought(p, treeId) + treePoints(p, treeId);
+    } catch (e) { return 0; }
+  }
+  function treeEarnNeed(treeId, p) {
     try {
       const kind = treeEarnKind(treeId);
       const E = (window.CFG && window.CFG.TREE_EARN) || {};
-      if (kind && E[kind] && (E[kind].per | 0) > 0) return { per: E[kind].per | 0, unit: String(E[kind].unit || "uses"), how: String(E[kind].how || "using this tree") };
+      if (kind && E[kind] && (E[kind].per | 0) > 0) {
+        const base = E[kind].per | 0;
+        const step = Math.max(0, (E[kind].step | 0) || 0);
+        let earned = 0;
+        try { if (p) earned = Math.max(0, treeEarnedCount(p, treeId) | 0); } catch (e2) { }
+        return { per: base + step * earned, unit: String(E[kind].unit || "uses"), how: String(E[kind].how || "using this tree"), base, step, earned };
+      }
     } catch (e) { }
     return null;
   }
@@ -3049,8 +3779,8 @@ window.Entities = (() => {
   }
   function noteTreeUse(p, treeId) {
     try {
-      if (!p || p.kind !== "player" || !treeId) return false;
-      const need = treeEarnNeed(treeId);
+      if (!p || p.kind !== "player" || !treeId || p._coliseum) return false;
+      const need = treeEarnNeed(treeId, p);
       if (!need) return false;
       try { ensureProgression(p); } catch (e) { }
       if (treeCapped(p, treeId)) return false;
@@ -3060,6 +3790,7 @@ window.Entities = (() => {
       if (cur >= need.per) {
         const cap = treePointsCap(p, treeId);
         if (cap <= 0) { try { delete p.treeProg[treeId]; } catch (e) { } return false; }
+        // Leftover progress carries toward the next (pricier) point.
         p.treeProg[treeId] = cur - need.per;
         p.treePts[treeId] = ((p.treePts[treeId] | 0) || 0) + 1;
         if (treeCapped(p, treeId)) { try { delete p.treeProg[treeId]; } catch (e) { } }
@@ -3100,7 +3831,7 @@ window.Entities = (() => {
     else return false;
     store[nodeId] = cur + 1;
     // guard-shell ranks move max HP/MP: recompute so the sheet is live.
-    try { if ((treeId === "armor" || treeId === "robe" || treeId === "kasaya" || treeId === "habitus") && p && p.kind === "player") recalcDerived(p, true); } catch (e) { }
+    try { if ((treeId === "armor" || treeId === "light" || treeId === "robe" || treeId === "kasaya" || treeId === "habitus") && p && p.kind === "player") recalcDerived(p, true); } catch (e) { }
     return true;
   }
   // base damage of the wielded family: +8%/rank, capstones on top
@@ -3452,8 +4183,11 @@ window.Entities = (() => {
   function shieldEquipped(p) {
     try { return !!(p && p.equipment && p.equipment.shield && window.Items && window.Items.ITEMS[p.equipment.shield]); } catch (e) { return false; }
   }
-  // ---- Guard shells: Stoneskin (armor) + Wardweave (robe) ----
-  // Which shell the hero wears: "armor" (plate/leather/garb), "robe"
+  // ---- Guard shells: Stoneskin (heavy plate) + Zephyr (light garb) + Wardweave (habitus) + Evocation (robe) ----
+  // Which shell the hero wears: "armor" (heavy plate: iron/steel/mythril/
+  // dragonbone/oblivion/dawnstone, emberplate, rimeplate), "light" (light
+  // leather and garb: leather/wayfarer/ranger/shadowweave/eclipse/dawnweave,
+  // dragonscale vest), "robe"
   // (cloth/mage/archmage/holy/void/dawnshroud/tideward), "kasaya"
   // (striker wraps), "habitus" (chanter tunics), or null when bare.
   // All guard bonuses below apply ONLY in the matching shell.
@@ -3477,53 +4211,92 @@ window.Entities = (() => {
   function armorHpBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "armor") return 0;
-      return 25 * (wrank(p, "armor", "vigor") | 0);
+      return 125 * (wrank(p, "armor", "vigor") | 0);
     } catch (e) { return 0; }
   }
   function armorResistBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "armor") return 0;
-      let r = 0.02 * (wrank(p, "armor", "tempered") | 0);
-      if (wrank(p, "armor", "adamant") > 0) r += 0.04;
-      return Math.min(0.2, r);
+      let r = 0.002 * (wrank(p, "armor", "tempered") | 0);
+      if (wrank(p, "armor", "adamant") > 0) r += 0.004;
+      return Math.min(0.015, r);
     } catch (e) { return 0; }
   }
   function armorRegenBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "armor") return 0;
-      return 0.2 * (wrank(p, "armor", "second_wind") | 0);
+      return 1.0 * (wrank(p, "armor", "second_wind") | 0);
     } catch (e) { return 0; }
   }
-  function robeSdefBonus(p) {
+  // ---- Skirmish shell: Zephyr (light armor, balanced) ----
+  // Supple Guard + Waymaster split both wards the way Iron Skin /
+  // Wardweave crown one; Glancing Weave turns both kinds of blows aside
+  // a little; Trail Vigor carries the march; Lightfoot keeps the feet
+  // quick. All gated on light leather/garb.
+  function lightDefBonus(p) {
     try {
-      if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 0;
-      return 3 * (wrank(p, "robe", "wardweave") | 0) + (wrank(p, "robe", "archward") > 0 ? 8 : 0);
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "light") return 0;
+      return 2 * (wrank(p, "light", "supple_guard") | 0) + (wrank(p, "light", "waymaster") > 0 ? 5 : 0);
     } catch (e) { return 0; }
   }
+  function lightSdefBonus(p) {
+    try {
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "light") return 0;
+      return 2 * (wrank(p, "light", "supple_guard") | 0) + (wrank(p, "light", "waymaster") > 0 ? 5 : 0);
+    } catch (e) { return 0; }
+  }
+  function lightResistBonus(p) {
+    try {
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "light") return 0;
+      let r = 0.0015 * (wrank(p, "light", "glancing_weave") | 0);
+      if (wrank(p, "light", "waymaster") > 0) r += 0.003;
+      return Math.min(0.01, r);
+    } catch (e) { return 0; }
+  }
+  function lightHpBonus(p) {
+    try {
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "light") return 0;
+      return 100 * (wrank(p, "light", "trail_vigor") | 0);
+    } catch (e) { return 0; }
+  }
+  function lightSpdBonus(p) {
+    try {
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "light") return 0;
+      return 0.05 * (wrank(p, "light", "lightfoot") | 0);
+    } catch (e) { return 0; }
+  }
+  function habitusSdefBonus(p) {
+    try {
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 0;
+      return 3 * (wrank(p, "habitus", "wardweave") | 0) + (wrank(p, "habitus", "archward") > 0 ? 8 : 0);
+    } catch (e) { return 0; }
+  }
+  // Evocation sharpens the worn robe: Prayer Weave + Seraph Voice deepen
+  // MATK the way Strong Thread + Warrior Monk deepen ATK on kasaya.
   function robeMatkBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 0;
-      return 6 * (wrank(p, "robe", "deep_font") | 0);
+      return 4 * (wrank(p, "robe", "prayer_weave") | 0) + (wrank(p, "robe", "seraph_voice") > 0 ? 10 : 0);
     } catch (e) { return 0; }
   }
   function robeMpBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 0;
-      return 30 * (wrank(p, "robe", "deep_font") | 0);
+      return 25 * (wrank(p, "robe", "litany") | 0);
     } catch (e) { return 0; }
   }
-  function robeResistBonus(p) {
+  function habitusResistBonus(p) {
     try {
-      if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 0;
-      let r = 0.02 * (wrank(p, "robe", "spellward") | 0);
-      if (wrank(p, "robe", "archward") > 0) r += 0.04;
-      return Math.min(0.2, r);
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 0;
+      let r = 0.002 * (wrank(p, "habitus", "spellward") | 0);
+      if (wrank(p, "habitus", "archward") > 0) r += 0.004;
+      return Math.min(0.015, r);
     } catch (e) { return 0; }
   }
   function robeRegenBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 0;
-      return 0.2 * (wrank(p, "robe", "mindveil") | 0);
+      return 0.15 * (wrank(p, "robe", "clarity") | 0);
     } catch (e) { return 0; }
   }
   // ---- Striking wraps: Ascetic (kasaya) ----
@@ -3568,34 +4341,30 @@ window.Entities = (() => {
       return it.bonus.stRegen * m;
     } catch (e) { return 0; }
   }
-  // ---- Choir tunics: Devotion (habitus) ----
-  // Prayer Weave + Seraph Voice deepen MATK; Empowered Prayer (+ the
-  // capstone) blesses every spell. Litany lengthens the MP pool, Clarity
-  // quickens its return. All gated on the tunic.
-  function habitusMatkBonus(p) {
+  // ---- Choir tunics: Wardweave (habitus, defensive) ----
+  // Wardweave + Archward harden SDEF the way Iron Skin + Adamant harden
+  // DEF on plate; Spellward resists like Tempered Plate. Deep Font
+  // lengthens the MP pool and Mindveil quickens its return — the shell
+  // sustains casting without sharpening it (no MATK, like Stoneskin's
+  // lack of ATK). All gated on the tunic.
+  function robeSpellMult(p) {
     try {
-      if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 0;
-      return 4 * (wrank(p, "habitus", "prayer_weave") | 0) + (wrank(p, "habitus", "seraph_voice") > 0 ? 10 : 0);
-    } catch (e) { return 0; }
-  }
-  function habitusSpellMult(p) {
-    try {
-      if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 1;
-      let m = 1 + 0.03 * (wrank(p, "habitus", "empowered") | 0);
-      if (wrank(p, "habitus", "seraph_voice") > 0) m *= 1.05;
+      if (!p || p.kind !== "player" || armorWornClass(p) !== "robe") return 1;
+      let m = 1 + 0.03 * (wrank(p, "robe", "empowered") | 0);
+      if (wrank(p, "robe", "seraph_voice") > 0) m *= 1.05;
       return m;
     } catch (e) { return 1; }
   }
   function habitusMpBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 0;
-      return 25 * (wrank(p, "habitus", "litany") | 0);
+      return 30 * (wrank(p, "habitus", "deep_font") | 0);
     } catch (e) { return 0; }
   }
   function habitusRegenBonus(p) {
     try {
       if (!p || p.kind !== "player" || armorWornClass(p) !== "habitus") return 0;
-      return 0.15 * (wrank(p, "habitus", "clarity") | 0);
+      return 0.2 * (wrank(p, "habitus", "mindveil") | 0);
     } catch (e) { return 0; }
   }
   // Worn-tunic item regen: habitus weave returns MP flat per tier,
@@ -3610,17 +4379,85 @@ window.Entities = (() => {
       return it.bonus.mpRegen * m;
     } catch (e) { return 0; }
   }
+  // ---- Shell opening + mirror arts: Ambush Ward + Mirror Temper ----
+  // Both live in every guard-shell tree (armor/light/robe/kasaya/habitus) under
+  // the same node ids; only the worn shell's ranks ever apply.
+  const AMBUSH_DIV = [1, 2, 5, 10, 23, 50];
+  function shellAmbushRank(p) {
+    try {
+      if (!p || p.kind !== "player") return 0;
+      const c = armorWornClass(p);
+      if (!c) return 0;
+      return Math.min(5, wrank(p, c, "ambush_ward") | 0);
+    } catch (e) { return 0; }
+  }
+  function shellAmbushDivisor(p) {
+    try { return AMBUSH_DIV[Math.min(5, shellAmbushRank(p))] || 1; } catch (e) { return 1; }
+  }
+  function shellMirrorRank(p) {
+    try {
+      if (!p || p.kind !== "player") return 0;
+      const c = armorWornClass(p);
+      if (!c) return 0;
+      return Math.min(3, wrank(p, c, "mirror_temper") | 0);
+    } catch (e) { return 0; }
+  }
+  // Incoming reflected-damage multiplier: −1/6 per rank (0.833/0.667/0.5).
+  function shellMirrorMult(p) {
+    try { return 1 - Math.min(3, shellMirrorRank(p)) / 6; } catch (e) { return 1; }
+  }
+  // Out-of-combat opener, defender side: call for every landed direct hit
+  // ON the hero (dmg > 0, never status ticks). Ready (now past the cooldown)
+  // → the blow is divided and a 10s cooldown starts; mid-fight hits just
+  // push the cooldown +10s so it only ever procs on a fight's opening blow.
+  // Returns {dmg, procced}.
+  function shellAmbushTaken(p, dmg, now) {
+    try {
+      if (!p || p.kind !== "player" || !(dmg > 0)) return { dmg: dmg, procced: false };
+      const div = shellAmbushDivisor(p);
+      if (!(div > 1)) return { dmg: dmg, procced: false };
+      const cd = p._ambushCdUntil || 0;
+      if (now >= cd) {
+        p._ambushCdUntil = now + 10;
+        return { dmg: Math.max(1, Math.round(dmg / div)), procced: true };
+      }
+      p._ambushCdUntil = cd + 10;
+      return { dmg: dmg, procced: false };
+    } catch (e) { return { dmg: dmg, procced: false }; }
+  }
+  // Attacker side: every landed direct hit BY the hero starts the cooldown
+  // (striking first forfeits the ward) or extends it mid-fight.
+  function shellAmbushDealt(p, now) {
+    try {
+      if (!p || p.kind !== "player") return;
+      if (!(shellAmbushDivisor(p) > 1)) return;
+      const cd = p._ambushCdUntil || 0;
+      p._ambushCdUntil = (now >= cd) ? now + 10 : cd + 10;
+    } catch (e) { }
+  }
   // One landed direct blow BY the hero feeds the worn shell's tree. Called
   // from dealDamage (player attacker only, real damage, never status
-  // ticks): physical hits feed Ascetic in kasaya, spell hits feed Devotion
-  // in a habitus. Armor/robes learn nothing here (they learn from hits
-  // TAKEN via noteArmorHit); killing blows already returned via onKill.
+  // ticks): physical hits feed Ascetic in kasaya, spell hits feed Evocation
+  // in a robe AND the equipped focus's tree (Channeling for wands,
+  // Overcharge for staves). Armor/habitus learn nothing here (they learn
+  // from hits TAKEN via noteArmorHit). Killing blows credit inline in
+  // dealDamage's kill branch (plus technique XP via trackTechKill), since
+  // that branch returns before the ordinary-hit call below.
   function noteStrikeHit(p, isMagic) {
     try {
-      if (!p || p.kind !== "player") return false;
+      if (!p || p.kind !== "player" || p._coliseum) return false;
       const c = armorWornClass(p);
       if (!isMagic && c === "kasaya") return noteTreeUse(p, "kasaya");
-      if (isMagic && c === "habitus") return noteTreeUse(p, "habitus");
+      if (isMagic) {
+        let earned = false;
+        if (c === "robe") earned = noteTreeUse(p, "robe") || earned;
+        try {
+          const fk = focusKind(p);
+          if (fk === "wand") earned = noteTreeUse(p, "wand") || earned;
+          else if (fk === "staff") earned = noteTreeUse(p, "staff") || earned;
+        } catch (e2) { }
+        return earned;
+      }
       return false;
     } catch (e) { return false; }
   }
@@ -3628,10 +4465,11 @@ window.Entities = (() => {
   // from dealDamage (player only, real damage, never status ticks).
   function noteArmorHit(p) {
     try {
-      if (!p || p.kind !== "player") return false;
+      if (!p || p.kind !== "player" || p._coliseum) return false;
       const c = armorWornClass(p);
       if (c === "armor") return noteTreeUse(p, "armor");
-      if (c === "robe") return noteTreeUse(p, "robe");
+      if (c === "light") return noteTreeUse(p, "light");
+      if (c === "habitus") return noteTreeUse(p, "habitus");
       return false;
     } catch (e) { return false; }
   }
@@ -3651,11 +4489,11 @@ window.Entities = (() => {
     return m;
   }
   function weaponAoeMult(p) {
-    try { return (p && p.kind === "player" && wieldedFamily(p) === "staff") ? 1 + 0.12 * wrank(p, "staff", "burst") : 1; } catch (e) { return 1; }
+    try { return (p && p.kind === "player" && focusKind(p) === "staff") ? 1 + 0.12 * wrank(p, "staff", "burst") : 1; } catch (e) { return 1; }
   }
   function weaponEcho(p) {
     try {
-      if (!p || p.kind !== "player" || wieldedFamily(p) !== "staff") return 0;
+      if (!p || p.kind !== "player" || focusKind(p) !== "staff") return 0;
       const r = wrank(p, "staff", "echo");
       if (!r) return 0;
       return wrank(p, "staff", "archon") > 0 ? Math.min(1, 0.2 * r) : 0.1 * r;
@@ -3690,9 +4528,12 @@ window.Entities = (() => {
     } catch (e) { return { might: 0, opening: 0, mastery: 0, apex: 0 }; }
   }
   function spendStatPoint(p, key) {
-    if (!window.CFG.STATS[key] || (p.statPoints | 0) <= 0) return false;
-    p.statPoints--;
-    p.stats[key]++;
+    if (!window.CFG.STATS[key]) return false;
+    // No 32-bit truncation: billion-point pools keep spending.
+    const pool = Math.floor(Number(p && p.statPoints));
+    if (!(pool > 0)) return false;
+    p.statPoints = pool - 1;
+    try { p.stats[key] = Math.floor(Number(p.stats[key])) + 1; } catch (e) { p.stats[key] = 6; }
     recalcDerived(p, true);
     return true;
   }
@@ -3712,7 +4553,7 @@ window.Entities = (() => {
     return false;
   }
   // ---------- apex ancients (peak-dragon tier): the one tamable exception ----
-  // The six lv-70 highland ancients answer only to a FULLY maxed Beastmastery
+  // The six lv-75 highland ancients answer only to a FULLY maxed Beastmastery
   // tree (every node at max rank — a maxed tree always holds Apex Bond, so
   // the level gate is moot for them). Each beaten ancient rolls ONCE (first
   // time it could submit, stored on the mob) for whether it ever asks —
@@ -3861,36 +4702,75 @@ window.Entities = (() => {
   // at the new level — so a raised beast tracks the wild curve instead of
   // freezing at its catch body. Old saves backfill ratios at their current
   // level (no retroactive bump — growth resumes from the next level).
-  function wildBody(kind, lv) {
-    try {
-      const T = ((window.CFG && window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[kind]) || {});
-      const g = mobGrowth(kind, T);
-      const lvv = Math.max(1, Math.min(100, Math.round(lv || 1)));
-      const lf = mobLevelFactor(lvv);
-      const n = Math.max(0, (lvv | 0) - 1);
-      let dear = 0;
+ function wildBody(kind, lv) {
+   try {
+     const T = ((window.CFG && window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[kind]) || {});
+     const g = mobGrowth(kind, T);
+     const lvv = Math.max(1, Math.min(100, Math.round(lv || 1)));
+     const lf = mobLevelFactor(lvv);
+     const n = Math.max(0, (lvv | 0) - 1);
+     let dear = 0;
+     try {
+       for (const a of (T.abilities || [])) { const ab = window.CFG.ABILITIES[a]; if (ab && (ab.mp | 0) > dear) dear = ab.mp | 0; }
+     } catch (e2) {}
+     let mp = mobScaledStat(T.mp | 0, g.mp, lf, g.mpCap != null ? g.mpCap : g.hpCap);
+     const want = wantMpFor(T.mp, dear, false);
+     if (mp < want) mp = want;
+     let maxHp = mobScaledStat(T.hp | 0, g.hp, lf, g.hpCap);
+     // v299: Threshold quadratic (mirrors makeMob) — tame anchors stay on
+     // the same curve the wild body uses (portal kinds never submit, but
+     // the codex + practice summoner read this path too).
+     try {
+       if (kind === "portal_devourer") {
+         const over = Math.max(0, lvv - 70);
+         if (over > 0) {
+           const q = 1 + 0.018 * over * over;
+           maxHp = Math.round(maxHp * q); mp = Math.round(mp * q);
+         }
+       }
+     } catch (e3) { }
+      // Ordinary + hell + apex bulk mirrors makeMob so tames track the wild curve.
+      let bulk = null;
       try {
-        for (const a of (T.abilities || [])) { const ab = window.CFG.ABILITIES[a]; if (ab && (ab.mp | 0) > dear) dear = ab.mp | 0; }
-      } catch (e2) {}
-      let mp = mobScaledStat(T.mp | 0, g.mp, lf, g.mpCap != null ? g.mpCap : g.hpCap);
-      const want = wantMpFor(T.mp, dear, false);
-      if (mp < want) mp = want;
-      return {
-        maxHp: mobScaledStat(T.hp | 0, g.hp, lf, g.hpCap),
+        const isBoss = !!(T.boss || (window.CFG.BOSS_KINDS || []).indexOf(kind) >= 0);
+        bulk = mobBulk(kind, lvv, isBoss, T);
+      } catch (eB) { bulk = null; }
+      const tMatkW = (T.matk != null ? T.matk : T.atk) | 0;
+      const tSdefW = (T.sdef != null ? T.sdef : T.def) | 0;
+      let atkW = mobScaledStat(T.atk | 0, g.atk, lf, g.atkCap);
+      let matkW = mobScaledStat(tMatkW, g.matk, lf, g.matkCap != null ? g.matkCap : g.atkCap);
+      let defW = mobScaledStat(T.def | 0, g.def, lf, g.defCap != null ? g.defCap : g.atkCap);
+      let sdefW = mobScaledStat(tSdefW, g.sdef, lf, g.sdefCap != null ? g.sdefCap : g.atkCap);
+      try {
+        if (bulk && !(T.boss || (window.CFG.BOSS_KINDS || []).indexOf(kind) >= 0)) {
+          maxHp = Math.max(1, Math.round(maxHp * (bulk.hp || 1)));
+          mp = Math.max(0, Math.round(mp * (bulk.mp || 1)));
+          atkW = Math.max(1, Math.round(atkW * (bulk.atk || 1)));
+          matkW = Math.max(1, Math.round(matkW * (bulk.matk || 1)));
+          defW = Math.max(0, Math.round(defW * (bulk.def || 1)));
+          sdefW = Math.max(0, Math.round(sdefW * (bulk.sdef || 1)));
+        }
+      } catch (eB2) { }
+     return {
+        maxHp: maxHp,
         maxMp: mp,
-       atk: mobScaledStat(T.atk | 0, g.atk, lf, g.atkCap),
-        matk: mobScaledStat((T.matk != null ? T.matk : T.atk) | 0, g.matk, lf, g.matkCap != null ? g.matkCap : g.atkCap),
-       def: mobScaledStat(T.def | 0, g.def, lf, g.defCap != null ? g.defCap : g.atkCap),
-        sdef: mobScaledStat((T.sdef != null ? T.sdef : T.def) | 0, g.sdef, lf, g.sdefCap != null ? g.sdefCap : g.atkCap),
-        spd: Math.round((((T.spd != null ? T.spd : 3)) + Math.min(g.spdCap, g.spdRate * n * (1 + n / 60))) * 10) / 10,
-      };
-    } catch (e) { return null; }
-  }
+        atk: atkW,
+        matk: matkW,
+        def: defW,
+        sdef: sdefW,
+       spd: Math.round((((T.spd != null ? T.spd : 3)) + Math.min(g.spdCap, g.spdRate * n * (1 + n / 60))) * 10) / 10,
+     };
+   } catch (e) { return null; }
+ }
   function initTameGrowth(t) {
     // Anchor one tame's individual body to the wild curve at its level.
     // Idempotent: call whenever a tame is minted or when ratios are missing.
     try {
       if (!t || !t.kind) return t;
+      // old-save migration first: a tame without MATK/SDEF gets the old
+      // fallback values (matk=atk, sdef=def), so the anchored ratios match
+      // what the fallbacks used to produce.
+      try { backfillCombatStats(t); } catch (e) {}
       const lv = Math.max(1, Math.min(100, t.lv | 0 || 1));
       const w = wildBody(t.kind, lv);
       if (!w) return t;
@@ -3898,8 +4778,8 @@ window.Entities = (() => {
       t.caughtLv = lv;
       t.growR = {
         hp: r(t.maxHp | 0, w.maxHp), mp: r(t.maxMp | 0, w.maxMp),
-        atk: r(t.atk | 0, w.atk), matk: r((t.matk != null ? t.matk : t.atk) | 0, w.matk),
-        def: r(t.def | 0, w.def), sdef: r((t.sdef != null ? t.sdef : t.def) | 0, w.sdef),
+        atk: r(t.atk | 0, w.atk), matk: r(t.matk | 0, w.matk),
+        def: r(t.def | 0, w.def), sdef: r(t.sdef | 0, w.sdef),
       };
       t.spdOff = Math.round((((typeof t.spd === "number" ? t.spd : 3)) - w.spd) * 10) / 10;
       return t;
@@ -3913,6 +4793,16 @@ window.Entities = (() => {
       const w = wildBody(t.kind, lv);
       if (!w) return t;
       const R = t.growR;
+      // old-save anchors predate MATK/SDEF ratios: derive them from the
+      // current body at the current level (the body already carries the
+      // backfilled values), so the next rebuild keeps the individual.
+      try {
+        if (!(R.matk > 0) && w.matk > 0 && (t.matk | 0) > 0) R.matk = (t.matk | 0) / w.matk;
+        if (!(R.sdef > 0)) {
+          if (w.sdef > 0 && (t.sdef | 0) > 0) R.sdef = (t.sdef | 0) / w.sdef;
+          else if (!(R.sdef > 0)) R.sdef = R.def > 0 ? R.def : 1;
+        }
+      } catch (e) {}
       const ap = (base, ratio, mn) => Math.max(mn, Math.round(base * (ratio > 0 ? ratio : 1)));
       t.maxHp = ap(w.maxHp, R.hp, 1); t.maxMp = ap(w.maxMp, R.mp, 0);
       t.atk = ap(w.atk, R.atk, 1); t.matk = ap(w.matk, R.matk, 1);
@@ -3942,8 +4832,8 @@ window.Entities = (() => {
       lv, xp: 0,
       maxHp: Math.max(1, mob.maxHp | 0 || 40), maxMp: Math.max(0, mob.maxMp | 0 || 0),
       atk: Math.max(1, mob.atk | 0 || 8), def: Math.max(0, mob.def | 0 || 2),
-      matk: Math.max(1, (mob.matk != null ? mob.matk : mob.atk) | 0 || 8),
-      sdef: Math.max(0, (mob.sdef != null ? mob.sdef : mob.def) | 0 || 0),
+      matk: Math.max(1, mob.matk | 0 || 8),
+      sdef: Math.max(0, mob.sdef | 0 || 0),
       spd: Math.max(1.5, mob.spd || 3),
       hp: 0, mp: 0, abilities: Array.isArray(mob.abilities) ? [...mob.abilities] : [],
       equipment: { weapon: null, armor: null, trinket: null, shield: null },
@@ -4138,7 +5028,7 @@ window.Entities = (() => {
       return { ok: true, ga, gb };
     } catch (e) { return { ok: false, msg: "Those two can't breed." }; }
   }
-  // ---------- beast-lodge breeding: species, cost, offspring ----------
+  // ---------- hatchery breeding: species, cost, offspring ----------
   // Same kinship family only (see CFG.BREED_FAMILIES): horses cover the
   // equine steeds, hounds the dog-kin, shellbacks the shelled divers,
   // coils the serpents, skyborn the flyers, swarms the giant insects.
@@ -4183,7 +5073,7 @@ window.Entities = (() => {
     try {
       const E = breedEcon();
       const lv = Math.max(1, (a && a.lv) | 0 || 1) + Math.max(1, (b && b.lv) | 0 || 1);
-      const stat = (t) => Math.max(0, (t && t.atk) | 0 || 0) + Math.max(0, (t && t.def) | 0 || 0) + Math.max(0, (t && (t.sdef != null ? t.sdef : t.def)) | 0 || 0) + Math.max(0, (t && (t.matk != null ? t.matk : t.atk)) | 0 || 0);
+      const stat = (t) => Math.max(0, (t && t.atk) | 0 || 0) + Math.max(0, (t && t.def) | 0 || 0) + Math.max(0, (t && t.sdef) | 0 || 0) + Math.max(0, (t && t.matk) | 0 || 0);
       const hp = Math.max(1, (a && a.maxHp) | 0 || 40) + Math.max(1, (b && b.maxHp) | 0 || 40);
       const ab = ((a && a.abilities) || []).length + ((b && b.abilities) || []).length;
       const raw = (E.BASE | 0) + (E.LV_MULT | 0) * lv + (E.STAT_MULT || 0) * (stat(a) + stat(b)) + (E.HP_MULT || 0) * hp + (E.ABILITY_MULT | 0) * ab;
@@ -4223,8 +5113,8 @@ window.Entities = (() => {
         hp: 0, mp: 0, abilities: [],
         x: 0, y: 0, inParty: false, stabled: true, bred: true,
       };
-      o.matk = Math.max(1, Math.round(num(pick(a.matk != null ? a.matk : a.atk, b.matk != null ? b.matk : b.atk), o.atk)));
-      o.sdef = Math.max(0, Math.round(num(pick(a.sdef != null ? a.sdef : a.def, b.sdef != null ? b.sdef : b.def), o.def)));
+      o.matk = Math.max(1, Math.round(num(pick(a.matk, b.matk), o.atk)));
+      o.sdef = Math.max(0, Math.round(num(pick(a.sdef, b.sdef), o.def)));
       // attacks: each distinct parental attack has a 50% chance (at least one if parents knew any)
       try {
         const pool = [];
@@ -4328,31 +5218,35 @@ window.Entities = (() => {
       return n;
     } catch (e) { return 0; }
   }
-  return {
-    makePlayer, makeNpcStatBlock, roleMult, makeMob, mobGrowth, mobArchetype, mobLevelFactor, gainXp, xpFor, abilityDmg, abilityUnlockFor, baseStats,
-    bossMagicTier, movepoolFor, mobSpellMaxTier, isSpellcasterKind, martialShallowsFor, martialTechsFor, bossShallowsFor, shallowIdsAll, isAngelRole, isCivDemonRole, npcStyleFor, npcSpellMaxTier, npcBonusSpells, npcArtFor, ensureAngelPower, augmentNpcKit, npcWeaponFamOf,
+ return {
+    makePlayer, makeNpcStatBlock, roleMult, makeMob, mobGrowth, mobArchetype, mobLevelFactor, mobBulk, wildBody, gainXp, xpFor, abilityDmg, abilityUnlockFor, baseStats,
+    bossMagicTier, movepoolFor, mobSpellMaxTier, isSpellcasterKind, isDragonKind, DRAGON_KINDS, DRAGON_CATACLYSM, thematicCataclysm, martialShallowsFor, martialTechsFor, bossShallowsFor, shallowIdsAll, isAngelRole, isCivDemonRole, isMistressRole, npcStyleFor, npcSpellMaxTier, npcBonusSpells, npcArtFor, ensureAngelPower, augmentNpcKit, npcWeaponFamOf, applyTowerMageBulk, TOWER_MAGE_BULK,
     mobGearTierFor, mobWarBand, mobWarTier, mobArmorTrack, mobArmorIdForTier, fitMobArmor, gearIdForFamTier, mobTechniqueFams, mobTechniqueGear, equipMobTechniqueGear, equipMobWarGear,
-    ensureProgression, migratePlayer, recalcDerived, defaultStats, defaultHotbar, equipBonuses,
-    maxStaminaFor,
-    raceBonus, syncRace,
+   ensureProgression, migratePlayer, recalcDerived, defaultStats, defaultHotbar, equipBonuses,
+    maxStaminaFor, statTierUnits, scaledFlat, statTierFor, toStatInt, statOverOf,
+    raceBonus, syncRace, syncNpcRace, invalidateNpcRace, npcRaceDeltaFromBonus, npcHeritageDelta,
     getPerks, getOwnPerks, hasMastery, spellPowerMult, effectiveMpCost, effectiveStamCost, effectiveShallowMpCost, effectiveShallowStamCost, effectiveCooldown, strikeDmg,
     finishHit, wantMpFor, supportRefund,
-    techWeaponFam, techWeaponFams, techWeaponName, techWeaponScale, weaponBaseMultFor, techSpellInherit, techShallowInherit, effectiveTechPerks, shadowCloneStats, spellParent, spellAncestors, spellLineage, spellLineageLabel, effectiveSpellPerks, spellChannelTime,
-    meleeDmgMult, flurryDmgMult, staminaRegenMult, hpRegenMult, mpRegenMult, staminaRegenBonus, hpRegenBonus, mpRegenBonus, agiCdMult,
+    techWeaponFam, techWeaponFams, techWeaponName, techWeaponScale, weaponBaseMultFor, techSpellInherit, techShallowInherit, effectiveTechPerks, shadowCloneStats, spellParent, spellAncestors, spellLineage, spellLineageLabel, effectiveSpellPerks, spellChannelTime, effectiveChannelTime,
+    meleeDmgMult, flurryDmgMult, staminaRegenMult, hpRegenMult, mpRegenMult, staminaRegenBonus, hpRegenBonus, mpRegenBonus, agiCdMult, agiChannelMult,
     magicDmgMult, spellFlatBonus, spellCostMult, strOver, intOver, lukOver, agiOver, endOver, forOver,
     dodgeChance, critChance, critMult, loyaltyMult, loyaltyPts, giftCost, npcHealCost,
     recruitThreshold, chestGoldMult, questGoldMult, partyDmgMult, partyToughMult, partyXpMult,
-    partyPhysBonus, partySpellBonus, tamePhysBonus, tameSpellBonus, charmPartyStatBonus,
+    partyPhysBonus, partySpellBonus, tamePhysBonus, tameSpellBonus, charmPartyStatBonus, charmPartyRegenBonus,
     tameChanceBonus, tameHpFrac, tameSubmitThreshold, chaStealth, chaOver, PARTY_HEAL_COST, PARTY_REVIVE_COST,
     rollGender, normalizeGender, ensureGender, genderIcon, genderLabel, breedSexCompatible,
     spendStatPoint, spendSkillPoint,
-    skillTreeDef, weaponRanks, wieldedFamily,
-    treeEarnKind, treeEarnNeed, treeRanksBought, treeRanksMax,
+    skillTreeDef, weaponRanks, wieldedFamily, focusKind,
+    treeEarnKind, treeEarnNeed, treeEarnedCount, treeRanksBought, treeRanksMax,
     treePoints, treePointsCap, treeCapped, treeProgress, unspentSkillPoints, noteTreeUse, noteArmorHit,
     armorWornClass, armorDefBonus, armorHpBonus, armorResistBonus, armorRegenBonus,
-    robeSdefBonus, robeMatkBonus, robeMpBonus, robeResistBonus, robeRegenBonus,
+    lightDefBonus, lightSdefBonus, lightResistBonus, lightHpBonus, lightSpdBonus,
+    habitusSdefBonus, habitusMpBonus, habitusResistBonus, habitusRegenBonus,
+    robeMatkBonus, robeSpellMult, robeMpBonus, robeRegenBonus,
     kasayaAtkBonus, kasayaPhysMult, kasayaStaminaBonus, kasayaRegenBonus, kasayaItemRegen,
-    habitusMatkBonus, habitusSpellMult, habitusMpBonus, habitusRegenBonus, habitusItemRegen,
+    habitusItemRegen,
+    shellAmbushRank, shellAmbushDivisor, shellAmbushTaken, shellAmbushDealt,
+    shellMirrorRank, shellMirrorMult,
     noteStrikeHit,
     lifetimeTames, lifetimeInsectTames,
     weaponBaseMult, weaponMeleeMult, weaponCritBonus, weaponCritPoison, weaponDefBonus,
@@ -4370,7 +5264,7 @@ window.Entities = (() => {
     wandCostMult, wandPowerMult, staffPowerMult, weaponAoeMult, weaponEcho,
     weaponTreeTotals, spellTreeTotal, techRanks,
     isTamableKind, isMountKind, mountInfo, makeTameFromMob, tameGainXp, activeTames, stabledTames,
-    wildBody, initTameGrowth, applyTameGrowth,
+    wildBody, initTameGrowth, applyTameGrowth, backfillCombatStats,
     isBossMobKind, tameSlots, tameLevelCap, tameCanKind, tameEligible, tameDenyText,
     isApexTameKind, tamingTreeMaxed, apexTameAskRoll, resetTameSubmit,
     breedFamily, breedFamilyLabel, breedCompatible, breedEcon, breedCost, breedTimeMs, makeBreedOffspring,

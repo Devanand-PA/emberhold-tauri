@@ -1,11 +1,18 @@
-﻿<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Emberhold — Living World Dungeon Crawler</title>
-<!-- Keep the UTF-8 BOM above: it makes Chromium honor UTF-8 even when a host sends a legacy charset header. -->
 <style>
-  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0d141b; font-family: "Trebuchet MS", Verdana, sans-serif; }
+  /* UI typeface (OFL-licensed Fira Sans, self-hosted so every browser and OS
+     renders identical metrics — no Trebuchet/Georgia availability lottery).
+     Bump ?v= alongside the script tags when the changelog-version changes. */
+  @font-face { font-family: "Fira Sans"; font-style: normal; font-weight: 400; font-display: swap;
+    src: url("src/fonts/fira-sans-latin-400-normal.woff2?v=391") format("woff2"); }
+  @font-face { font-family: "Fira Sans"; font-style: italic; font-weight: 400; font-display: swap;
+    src: url("src/fonts/fira-sans-latin-400-italic.woff2?v=391") format("woff2"); }
+  @font-face { font-family: "Fira Sans"; font-style: normal; font-weight: 700; font-display: swap;
+    src: url("src/fonts/fira-sans-latin-700-normal.woff2?v=391") format("woff2"); }
+  @font-face { font-family: "Fira Sans"; font-style: italic; font-weight: 700; font-display: swap;
+    src: url("src/fonts/fira-sans-latin-700-italic.woff2?v=391") format("woff2"); }
+  @font-face { font-family: "Fira Sans"; font-style: normal; font-weight: 900; font-display: swap;
+    src: url("src/fonts/fira-sans-latin-900-normal.woff2?v=391") format("woff2"); }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0d141b; font-family: "Fira Sans", "Trebuchet MS", Verdana, sans-serif; }
   body { text-align: left; -webkit-user-select: none; -moz-user-select: none; user-select: none; -webkit-touch-callout: none; }
   /* menus are game UI, not documents: dragging the mouse must never highlight text.
      (Belt and suspenders next to the body rule: some engines/clones don't inherit it.) */
@@ -15,7 +22,7 @@
   /* top HUD */
   #hud { position: fixed; top: 6px; left: 8px; right: 8px; display: flex; gap: 8px; align-items: flex-start; pointer-events: none; z-index: 20; }
   /* reference-style player panel, top-right: portrait, name, class, level/xp, points, HP, mana, gold */
-  #profileHud { margin-left: auto; width: 198px; flex-shrink: 0; background: rgba(8,10,12,0.92); border: 1px solid #3a4a5a; border-radius: 10px; padding: 10px; color: #fff; pointer-events: auto; cursor: pointer; max-height: calc(100vh - 42px); overflow-y: auto; }
+  #profileHud { margin-left: auto; width: 198px; flex-shrink: 0; background: rgba(8,10,12,0.92); border: 1px solid #3a4a5a; border-radius: 10px; padding: 10px; color: #fff; pointer-events: auto; cursor: pointer; max-height: calc(100vh - 42px); overflow-y: auto; overflow-x: hidden; min-width: 0; box-sizing: border-box; scrollbar-gutter: stable; }
   #phPortrait { border-radius: 8px; overflow: hidden; border: 1px solid #3a4a5a; background: #000; }
   #phPortrait canvas { width: 100%; height: auto; display: block; image-rendering: pixelated; }
   #phName { font-weight: 900; font-size: 17px; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -35,14 +42,14 @@
   .ph-pts.has .ph-label, .ph-pts.has .ph-val { color: #ffd93d; opacity: 1; }
   .ph-pts.attn { border-color: #ffd93d; box-shadow: 0 0 0 2px #ffd93d, 0 0 12px #ffd93d; }
   /* active buffs & debuffs chips (HUD panel, profile card, party panes share these) */
-  .fx-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .fx-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; min-width: 0; max-width: 100%; }
   .fx-row[hidden] { display: none; }
-  .fx-chip { font-size: 11px; font-weight: 700; border-radius: 8px; padding: 2px 7px; border: 1px solid; white-space: nowrap; cursor: help; }
+  .fx-chip { font-size: 11px; font-weight: 700; border-radius: 8px; padding: 2px 7px; border: 1px solid; cursor: help; white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; min-width: 0; box-sizing: border-box; line-height: 1.3; }
   .fx-buff { background: rgba(46,126,80,0.25); border-color: #5dd68a; color: #c9ffd9; }
   .fx-debuff { background: rgba(160,40,40,0.28); border-color: #ff5b5b; color: #ffc9c9; }
   /* labeled shortcut buttons pinned to the profile panel (reuse .hudbtn so all themes apply) */
-  .ph-btns { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .ph-btns .hudbtn { width: 100%; padding: 7px 6px; font-size: 12px; font-weight: 700; text-align: center; box-sizing: border-box; }
+  .ph-btns { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; min-width: 0; }
+  .ph-btns .hudbtn { width: 100%; padding: 7px 6px; font-size: 12px; font-weight: 700; text-align: center; box-sizing: border-box; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.25; }
   #placebox { background: rgba(10,16,24,0.82); border: 1px solid #3a4a5a; border-radius: 10px; padding: 8px 12px; color: #fff; pointer-events: auto; font-size: 13px; }
   /* day/night clock: same top row as the menu buttons, centered on screen.
      Its top is parked permanently below the notification-ticker slot
@@ -57,9 +64,11 @@
   @keyframes pulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
   #partyIcons { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
   #phParty { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-  .picon { display: block; background: #1e3a2a; border: 1px solid #5dd68a; color: #c9ffd9; border-radius: 10px; padding: 6px 8px; box-sizing: border-box; max-width: 100%; overflow: hidden; cursor: pointer; }
+  .picon { display: block; background: #1e3a2a; border: 1px solid #5dd68a; color: #c9ffd9; border-radius: 10px; padding: 6px 8px; box-sizing: border-box; min-width: 0; max-width: 100%; overflow: hidden; cursor: pointer; }
   .picon .pname { font-weight: 900; font-size: 13px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .picon .plvl { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 11px; line-height: 1.3; opacity: 0.9; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* level line uses the inherited UI font stack on purpose: one embedded face
+     everywhere, so Chromium and Firefox render identical metrics. */
+  .picon .plvl { font-family: inherit; font-style: italic; font-size: 11px; line-height: 1.3; opacity: 0.9; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .picon.dead { background: #3a1e1e; border-color: #ff5b5b; color: #ffb3b3; }
   .picon.alone { background: #222; border-color: #555; color: #aaa; }
  #topbtns { display: flex; gap: 6px; pointer-events: auto; }
@@ -68,9 +77,9 @@
   #leftTop { display: flex; gap: 8px; align-items: stretch; pointer-events: none; flex-wrap: wrap; }
   .hudbtn { background: rgba(10,16,24,0.85); color: #fff; border: 1px solid #3a4a5a; border-radius: 8px; padding: 8px 10px; font-size: 14px; cursor: pointer; }
   .hudbtn:hover { background: #1d2c3d; }
-  #minimap { width: 192px; height: 192px; border-radius: 10px; border: 1px solid #3a4a5a; background: #000; pointer-events: auto; cursor: pointer; display: block; touch-action: none; }
-  #minimapWrap { position: relative; pointer-events: auto; }
-  #minimapResize { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; background: rgba(10,16,24,0.85); color: #fff; border: 1px solid #3a4a5a; border-radius: 6px; cursor: nwse-resize; user-select: none; touch-action: none; }
+  #minimap { width: 192px; height: 192px; border-radius: 50%; border: none; background: #000; pointer-events: auto; cursor: pointer; display: block; touch-action: none; }
+  #minimapWrap { position: relative; pointer-events: auto; border-radius: 50%; padding: 8px; background: radial-gradient(circle closest-side, #ffffff 0%, #000000 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  #minimapResize { position: absolute; right: 10%; bottom: 10%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; background: rgba(10,16,24,0.85); color: #fff; border: 1px solid #3a4a5a; border-radius: 6px; cursor: nwse-resize; user-select: none; touch-action: none; }
   #minimapResize:hover { background: #1d2c3d; }
   /* loot popup: item cards stacked under the minimap (in normal flow, so they
      always sit below it at any minimap size and can never overlap it) */
@@ -91,6 +100,25 @@
   #phCollapseBtn:hover { background: #1d2c3d; }
   #profileHud.collapsed #phBody { display: none; }
   #profileHud.collapsed #phTop { padding-bottom: 0; }
+  /* collapsed desktop panel mirrors the touch mini profile (portrait + bars) */
+  #phMini { display: none; }
+  #profileHud.collapsed { width: 148px; }
+  #profileHud.collapsed #phMini { display: block; margin-top: 6px; }
+  #phMini .mp-top { display: flex; gap: 6px; align-items: stretch; background: rgba(8,10,12,0.92); border: 1px solid #3a4a5a; border-radius: 10px; padding: 6px; }
+  #phMini .mp-bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
+  #phMini .mp-bar { height: 10px; background: #222; border-radius: 5px; overflow: hidden; }
+  #phMini .mp-bar > div { height: 100%; width: 100%; transition: width 0.2s; }
+  #phMini .mp-hp > div { background: linear-gradient(90deg,#e0393e,#ff7b7b); }
+  #phMini .mp-mp > div { background: linear-gradient(90deg,#2e7fe0,#7fc4ff); }
+  #phMini .mp-st > div { background: linear-gradient(90deg,#7ab648,#c9e86a); }
+  #phMini .mp-face { position: relative; width: 56px; height: 56px; flex-shrink: 0; border-radius: 8px; overflow: hidden; border: 1px solid #3a4a5a; background: #000; }
+  #phMini .mp-face canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  #phMini #phCLv { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.72); color: #ffd93d; font-size: 10px; font-weight: 900; border-radius: 6px; padding: 0 4px; }
+  #phMini #phCPts { position: absolute; right: 2px; top: 2px; background: #ffd93d; color: #4a3200; font-size: 10px; font-weight: 900; border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
+  #phMini #phCPts[hidden] { display: none; }
+  #phMini #phCGoldRow { margin-top: 6px; text-align: center; font-size: 12px; font-weight: 900; color: #ffd93d; background: rgba(8,10,12,0.92); border: 1px solid #3a4a5a; border-radius: 10px; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #phMini .mp-btns { display: flex; gap: 6px; margin-top: 6px; }
+  #phMini .mp-btns .hudbtn { flex: 1; padding: 5px 2px; font-size: 11px; font-weight: 700; text-align: center; border-radius: 12px; }
   /* hotbar (spells/items only, bottom-center) */
   #hotbar { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; z-index: 20; align-items: center; width: max-content; max-width: calc(100vw - 220px); flex-wrap: wrap; justify-content: center; }
   #hotbar .ab { width: 46px; min-height: 48px; height: auto; background: rgba(10,16,24,0.88); border: 1px solid #3a4a5a; border-radius: 10px; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; position: relative; padding: 12px 2px 3px; box-sizing: border-box; }
@@ -156,15 +184,6 @@
     font-size: 20px;
   }
   body[data-theme="sakura"] .modal .card > h2:first-child { text-shadow: none; }
-  /* title logo rides the same band (text color still comes from the per-theme
-     #titleScreen h1 rules, which win on specificity) */
-  #titleScreen .card > h1.title-logo:first-child {
-    background: linear-gradient(180deg, var(--pb-head1), var(--pb-head2));
-    border-bottom: 3px solid var(--pb-head-border);
-    margin: -18px -18px 8px;
-    padding: 12px 18px 10px;
-    border-radius: 17px 17px 0 0;
-  }
   .card input[type=text] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #3a4a5a; background: #0d141b; color: #fff; font-size: 15px; box-sizing: border-box; }
   .card button { background: #2e7fe0; color: #fff; border: none; border-radius: 8px; padding: 10px 16px; font-size: 14px; cursor: pointer; margin: 4px 4px 0 0; }
   .card button:hover { background: #3f8ef0; }
@@ -341,98 +360,119 @@
   body[data-theme="midnight"] #notifHead { border-color: #123040; }
   body[data-theme="midnight"] #notifHead button { background: #0a1a24; color: #9adcff; }
  #titleScreen .card { text-align: center; }
- #titleScreen h1 { color: #ffd93d; margin-bottom: 2px; }
- #titleScreen h1.title-logo { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 2px 0; font-size: 32px; letter-spacing: 0.5px; }
- #titleScreen h1.title-logo img { width: 64px; height: 64px; border-radius: 14px; display: block; box-shadow: 0 0 18px rgba(255,150,50,0.35); }
-  #titleScreen h1.title-logo .title-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; gap: 3px; }
-  #titleScreen h1.title-logo .title-by { font-size: 0.42em; font-weight: 700; letter-spacing: 2px; opacity: 0.75; }
- #titleScreen p { opacity: 0.85; font-size: 14px; }
-  /* title: screenshots + sidebar layout */
-  #titleScreen .card.title-wide { max-width: 860px; text-align: left; }
-  #titleScreen .card.title-wide h1, #titleScreen .card.title-wide > p { text-align: center; }
-  /* title screenshots: big auto-playing slideshow */
-  .shotslides { position: relative; margin: 10px 0 12px 0; background: #0d141b; border: 1px solid #2a3644; border-radius: 12px; overflow: hidden; }
+  #titleScreen h1 { color: #ffd93d; margin: 0; }
+  #titleScreen p { opacity: 0.85; font-size: 14px; }
+  /* title v2: compact hero — one header row, short slideshow, segmented modes */
+  #titleScreen { overflow-y: auto; }
+  #titleScreen .card.title-wide { text-align: left; padding: 0; overflow-y: auto; }
+  .title-split { display: block; width: 100%; max-width: 980px; margin: auto; }
+  @media (max-width: 1100px) {
+    .title-split { flex-direction: column; align-items: stretch; height: auto; }
+    .title-split .card.title-wide { width: 100%; flex: none; height: auto; }
+  }
+  /* compact header row: logo + name/tagline + codex/changelog tools */
+  .ttl-head { display: flex; align-items: center; gap: 14px; padding: 14px 22px 10px; }
+  .ttl-head img.ttl-logo { width: 60px; height: 60px; border-radius: 14px; display: block; flex-shrink: 0; box-shadow: 0 0 18px rgba(255,150,50,0.35); }
+  .ttl-id { flex: 1; min-width: 0; }
+  .ttl-id h1.ttl-name { font-size: 30px; letter-spacing: 0.5px; line-height: 1.05; text-align: left; }
+  .ttl-id h1.ttl-name .ttl-by { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; opacity: 0.6; margin-left: 10px; vertical-align: middle; white-space: nowrap; }
+  .ttl-sub { font-size: 14px; opacity: 0.78; margin-top: 3px; line-height: 1.45; }
+  .ttl-sub b { opacity: 1; }
+  .ttl-tools { display: flex; gap: 8px; flex-shrink: 0; }
+  .ttl-tools button { padding: 9px 14px; font-size: 13.5px; margin: 0; }
+  /* title screenshots: short auto-playing banner, caption chip + dots overlaid */
+  .shotslides { position: relative; margin: 0 22px; background: #0d141b; border: 1px solid #2a3644; border-radius: 14px; overflow: hidden; }
   .shotslides .strack { position: relative; }
   .shotslides .slide { display: none; margin: 0; }
   .shotslides .slide.active { display: block; }
-  .shotslides .slide img { width: 100%; height: 360px; object-fit: cover; object-position: center 30%; display: block; }
- .shotslides .slide figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 48px 10px 12px; font-size: 14px; font-weight: 700; text-align: left; color: #fff; text-shadow: 0 1px 4px #000; background: linear-gradient(transparent, rgba(0,0,0,0.72)); pointer-events: none; }
-  .shotslides .strack > .snav { position: absolute; top: 0; bottom: 0; width: 44px; border: none; background: transparent; color: #fff; font-size: 26px; cursor: pointer; text-shadow: 0 1px 6px #000; opacity: 0.75; }
-  .shotslides .snav:hover { opacity: 1; background: rgba(0,0,0,0.25); }
-  .shotslides .sprev { left: 0; }
-  .shotslides .snext { right: 0; }
-  .shotslides .sdots { display: flex; gap: 6px; justify-content: center; padding: 8px 4px; background: #0d141b; }
-  .shotslides .sdot { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #7fc4ff; background: rgba(255,255,255,0.18); padding: 0; cursor: pointer; }
+  .shotslides .slide img { width: 100%; height: 330px; object-fit: cover; object-position: center 30%; display: block; }
+  .shotslides .slide figcaption { position: absolute; left: 12px; bottom: 12px; max-width: min(70%, 560px); padding: 8px 14px; font-size: 14px; font-weight: 700; text-align: left; color: #fff; text-shadow: 0 1px 4px #000; background: rgba(0,0,0,0.62); border-radius: 10px; pointer-events: none; line-height: 1.4; }
+  .shotslides .strack > .snav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 1px solid rgba(255,255,255,0.35); border-radius: 50%; background: rgba(0,0,0,0.5); color: #fff; font-size: 20px; line-height: 1; cursor: pointer; text-shadow: 0 1px 6px #000; opacity: 0.8; display: flex; align-items: center; justify-content: center; }
+  .shotslides .snav:hover { opacity: 1; background: rgba(0,0,0,0.7); }
+  .shotslides .sprev { left: 12px; }
+  .shotslides .snext { right: 12px; }
+  .shotslides .sdots { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 7px; align-items: center; padding: 6px 10px; background: rgba(0,0,0,0.55); border-radius: 12px; }
+  .shotslides .sdot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #7fc4ff; background: rgba(255,255,255,0.18); padding: 0; cursor: pointer; }
   .shotslides .sdot.on { background: #ffd93d; border-color: #ffd93d; }
-  .title-layout { display: grid; grid-template-columns: 1fr 210px; gap: 12px; align-items: start; }
+  /* segmented mode tabs: one row, active tab glows gold */
+  .title-tabs { display: flex; gap: 6px; margin: 8px 22px 0; background: rgba(0,0,0,0.35); border: 1px solid #2a3644; border-radius: 14px; padding: 6px; }
+  .title-tabs button { flex: 1 1 0; min-width: 0; margin: 0; border: 1px solid transparent; background: transparent; padding: 10px 6px; font-size: 15px; font-weight: 700; border-radius: 10px; color: #fff; opacity: 0.62; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+  .title-tabs button:not(.ghost) { background: rgba(255,217,61,0.14); border-color: #ffd93d; color: #ffd93d; opacity: 1; }
+  .title-tabs button.ghost:hover { background: rgba(255,255,255,0.06); opacity: 1; }
+  /* collapsible controls hint (replaces the permanent 2-line paragraph) */
+  .ttl-help { margin: 8px 22px 0; font-size: 13.5px; opacity: 0.85; background: rgba(0,0,0,0.25); border: 1px solid #2a3644; border-radius: 10px; padding: 7px 12px; text-align: left; }
+  .ttl-help summary { cursor: pointer; font-weight: 700; font-size: 13.5px; }
+  .ttl-help div { margin-top: 5px; line-height: 1.5; opacity: 0.9; }
+  .title-layout { display: grid; grid-template-columns: 1fr 260px; gap: 14px; align-items: start; padding: 8px 22px 14px; }
   .title-main { min-width: 0; text-align: center; }
-  .title-tabs { display: flex; gap: 8px; justify-content: center; margin: 12px 0 4px 0; }
-  .title-tabs button { flex: 1; max-width: 230px; }
+  .title-main h3.secttl { margin: 8px 0 3px; }
+  /* singleplayer: big primary CTA + compact slot list */
+  .sp-actions { display: flex; flex-direction: column; gap: 8px; }
+  .sp-actions #newBtn { width: 100%; margin: 0; padding: 12px 14px; font-size: 17px; font-weight: 900; box-sizing: border-box; }
+  .sp-sub { display: flex; gap: 8px; }
+  .sp-sub button { flex: 1; margin: 0; padding: 9px 8px; font-size: 13.5px; }
+  .title-main h3.secttl { text-align: left; }
+  .title-main p.micro, #titleScreen .title-main p.micro { font-size: 12.5px; opacity: 0.7; margin: 5px 0; text-align: left; }
+  #titleStatus.micro { font-size: 13px; opacity: 0.8; text-align: left; }
+  #titleSlots { max-height: none; overflow-y: visible; padding-right: 2px; }
+  #titleScreen .title-main .slotrow { padding: 6px 10px; font-size: 14px; text-align: left; }
   #mpCreated .slotrow, #mpVisited .slotrow { margin-top: 6px; }
-  .title-side { background: #0d141b; border: 1px solid #2a3644; border-radius: 10px; padding: 10px; font-size: 13px; scroll-margin-top: 8px; scroll-margin-bottom: 8px; }
+  .title-side { background: rgba(0,0,0,0.3); border: 1px solid #2a3644; border-radius: 12px; padding: 14px 16px; font-size: 14px; scroll-margin-top: 8px; scroll-margin-bottom: 8px; text-align: left; }
   .title-side h3.secttl { margin-top: 0; }
-  .sidelabel { display: block; font-weight: 900; font-size: 12px; margin: 8px 0 4px 0; opacity: 0.9; }
-  .title-side select, #menuThemeSel { width: 100%; background: #0d141b; color: #fff; border: 1px solid #3a4a5a; border-radius: 8px; padding: 8px; font-size: 13px; box-sizing: border-box; }
-  .sidehint { font-size: 11px; opacity: 0.7; margin: 8px 0 0 0; line-height: 1.4; }
-  .checkrow { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; background: rgba(0,0,0,.25); border: 1px solid #3a4a5a; border-radius: 8px; padding: 8px; margin-top: 4px; }
+  .sidelabel { display: block; font-weight: 900; font-size: 12px; letter-spacing: 0.6px; text-transform: uppercase; margin: 10px 0 5px 0; opacity: 0.75; }
+  .sidelabel:first-of-type { margin-top: 2px; }
+  .title-side select, #menuThemeSel { width: 100%; background: #0d141b; color: #fff; border: 1px solid #3a4a5a; border-radius: 8px; padding: 9px 10px; font-size: 14px; box-sizing: border-box; }
+  .sidehint { font-size: 12px; opacity: 0.65; margin: 10px 0 0 0; line-height: 1.45; }
+  .checkrow { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; background: rgba(0,0,0,.25); border: 1px solid #3a4a5a; border-radius: 8px; padding: 9px 10px; margin-top: 5px; }
   .checkrow input { width: 16px; height: 16px; accent-color: #ffd93d; flex: none; cursor: pointer; }
   .title-side { transition: border-color 0.3s, box-shadow 0.3s; }
   .title-side.side-flash { border-color: #ffd93d; box-shadow: 0 0 0 2px rgba(255,217,61,.55); }
   @media (max-width: 700px) {
-     .shotslides .slide img { height: 210px; }
-     .shotslides .slide figcaption { font-size: 12px; }
-     .title-layout { grid-template-columns: 1fr; }
-   }
-  /* short screens: shrink title chrome (logo, slideshow, tabs, hint) so the
-     whole title fits with little or no zoom-out from fitTitle() */
-  @media (max-height: 650px) {
-    #titleScreen h1.title-logo { font-size: 22px; }
-    #titleScreen h1.title-logo img { width: 40px; height: 40px; }
-    #titleScreen .card.title-wide > p { font-size: 12px; }
-    .shotslides { margin: 6px 0; }
-    .shotslides .slide img { height: 110px; }
+    .shotslides .slide img { height: 220px; }
     .shotslides .slide figcaption { display: none; }
-    .shotslides .sdots { display: none; }
-    .title-tabs { margin: 6px 0 2px; }
-    .title-tabs button { padding: 8px 10px; font-size: 13px; }
-    #titleHint { display: none; }
-  }
-  /* narrow phones: slim the title (logo, slideshow, hint, sidebar notes,
-     slot rows) so fitTitle() barely has to zoom to kill scrolling */
-  @media (max-width: 700px) {
-    #titleScreen h1.title-logo { font-size: 24px; margin-bottom: 0; }
-    #titleScreen h1.title-logo img { width: 44px; height: 44px; }
-    #titleScreen .card.title-wide > p { font-size: 12px; }
-    .shotslides { margin: 6px 0; }
-    .shotslides .slide img { height: 110px; }
-    .shotslides .slide figcaption { display: none; }
-    .shotslides .sdots { display: none; }
-    #titleHint { display: none; }
+    .title-layout { grid-template-columns: 1fr; }
+    .ttl-head { padding: 12px 12px 8px; gap: 10px; }
+    .ttl-head img.ttl-logo { width: 42px; height: 42px; }
+    .ttl-id h1.ttl-name { font-size: 21px; }
+    .ttl-sub { font-size: 11.5px; }
+    .ttl-tools button { padding: 6px 8px; font-size: 11px; }
+    .shotslides { margin: 0 12px; }
+    .title-tabs { margin: 8px 12px 0; flex-wrap: wrap; }
+    .title-tabs button { flex: 1 1 40%; padding: 8px 4px; font-size: 12px; }
+    .ttl-help { margin: 8px 12px 0; }
+    .title-layout { padding: 8px 12px 12px; }
     .title-side .sidehint { display: none; }
-    .title-side { padding: 8px; font-size: 12px; }
-    .title-tabs button { padding: 8px 10px; font-size: 13px; }
+    .title-side { padding: 8px 10px; font-size: 12px; }
+    #titleSlots { max-height: 240px; overflow-y: auto; }
     #titleScreen .slotrow { padding: 5px 7px; font-size: 12px; }
   }
-  /* short landscape screens (max-height 500px): keep the 2-column layout
-     (stacking would double the height), shrink chrome hard so fitTitle()
-     can zoom to no-scroll without going unreadably small. */
+  /* short screens: shrink chrome so the title fits with little zoom-out */
+  @media (max-height: 650px) {
+    .ttl-head { padding: 10px 16px 6px; }
+    .ttl-head img.ttl-logo { width: 38px; height: 38px; }
+    .ttl-id h1.ttl-name { font-size: 20px; }
+    .ttl-sub { display: none; }
+    .shotslides .slide img { height: 170px; }
+    .shotslides .slide figcaption { display: none; }
+    .shotslides .sdots { display: none; }
+    .title-tabs { margin: 6px 16px 0; }
+    .title-tabs button { padding: 6px 4px; font-size: 12px; }
+    .ttl-help { display: none; }
+    .title-layout { padding: 6px 16px 10px; }
+    #titleSlots { max-height: 130px; overflow-y: auto; }
+  }
+  /* short landscape screens: keep 2 columns, shrink hard */
   @media (max-height: 500px) {
-    .shotslides .slide img { height: 90px; }
-    .shotslides .slide figcaption { font-size: 11px; padding: 14px 40px 8px 10px; }
-    .shotslides .sdot { width: 8px; height: 8px; }
-    #titleScreen .card { padding: 12px; }
-    #titleScreen .card.title-wide { max-width: 96vw; }
-    #titleScreen h1.title-logo { font-size: 20px; margin-bottom: 0; }
-    #titleScreen h1.title-logo img { width: 32px; height: 32px; }
-    #titleScreen .card.title-wide > p { display: none; }
-    .title-tabs { margin: 4px 0 2px; }
-    .title-tabs button { padding: 6px 8px; font-size: 12px; }
-    #titleScreen .slotrow { padding: 4px 6px; font-size: 11px; }
-    #titleScreen .slotrow button { padding: 4px 8px; font-size: 11px; }
+    .shotslides .slide img { height: 140px; }
+    .title-tabs button { padding: 5px 4px; font-size: 11px; }
+    .sp-actions #newBtn { padding: 7px 8px; font-size: 13px; }
+    #titleSlots { max-height: 96px; overflow-y: auto; }
+    #titleScreen .title-main .slotrow { padding: 4px 6px; font-size: 11px; }
+    #titleScreen .title-main .slotrow button { padding: 4px 8px; font-size: 11px; }
     .modal .card > h2:first-child { font-size: 16px; padding: 8px 12px; margin: -12px -12px 8px; }
     #mapModal .maphead { top: -12px; }
-    .card { padding: 12px; }
   }
+  /* (pre-v2 title rules removed; title v2 styles live above) */
   .kbd { background: #222; border: 1px solid #555; border-radius: 4px; padding: 0 5px; font-size: 12px; }
 #worldmap { touch-action: none; cursor: grab; }
 #worldmap:active { cursor: grabbing; }
@@ -503,8 +543,23 @@
   .invicon { font-size: 20px; min-width: 26px; text-align: center; }
   .invname { flex: 1; }
   .invact { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-  .invact button { padding: 6px 10px; font-size: 12px; margin: 0; }
+  .invact button { padding: 6px 10px; font-size: 12px; margin: 0; white-space: nowrap; }
   .invact select { background: #0d141b; color: #fff; border: 1px solid #3a4a5a; border-radius: 6px; padding: 4px; font-size: 12px; }
+  /* crafting: have/need cost chips, hints, filters, NEW badges */
+  .costchips { display: block; margin-top: 3px; }
+  .costchip { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; margin: 1px 2px 1px 0; border: 1px solid #3a4a5a; white-space: nowrap; }
+  .costhave { color: #7dff9b; border-color: #2c5a34; background: rgba(93,214,138,.08); }
+  .costlack { color: #ff9b9b; border-color: #5a2c2c; background: rgba(224,57,61,.10); }
+  .invrow.craftlack { opacity: .8; }
+  .invrow.craftready { border-color: #2e7d46; }
+  .craftneed { font-size: 11px; opacity: .85; margin-top: 2px; }
+  .craftbar { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; font-size: 12px; }
+  .craftbar b { flex: 1; }
+  .craftchip.on { box-shadow: 0 0 0 2px #7fc4ff; background: #2e7fe0; }
+  .craftlock { color: #ff9b9b; }
+  .craftuses button { margin: 1px !important; }
+  .recjump { padding: 1px 8px !important; font-size: 11px !important; margin: 0 1px !important; }
+  .newbadge { background: #ffd93d; color: #4a3200; font-size: 10px; font-weight: 900; border-radius: 8px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
   #tradePanel { background: #0d141b; border: 1px solid #3a4a5a; border-radius: 8px; padding: 8px; margin-top: 8px; max-height: 260px; overflow-y: auto; font-size: 13px; }
   .tsec { font-weight: bold; color: #ffd93d; margin: 6px 0 2px; }
   .trow { display: flex; gap: 6px; align-items: center; padding: 3px 0; border-bottom: 1px dotted #22303d; }
@@ -537,6 +592,20 @@
   .sbox-tabs button.active { border: 1px solid #ffd93d; background: #1a2432; color: #ffd93d; font-weight: 900; }
   .trow.shoprow { align-items: center; }
   .shop-portrait { width: 48px; height: 48px; image-rendering: pixelated; border-radius: 8px; border: 1px solid #2a3644; flex: 0 0 48px; }
+  /* beast/person mini-cards (stable, hatchery, inn, horse + black markets) —
+     portrait + facts + buttons, same language as the party roster cards */
+  .bcard { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 6px 8px; margin: 6px 0;
+    background: #0d141b; border: 1px solid #2a3644; border-radius: 10px; }
+  .bcard.sel { border-color: #ffd93d; box-shadow: 0 0 8px rgba(255,217,61,.4); }
+  .bcard canvas { width: 64px; height: 64px; flex: 0 0 64px; image-rendering: pixelated; border-radius: 8px; border: 1px solid #2a3644; background: #16202c; }
+  .bcard-face { width: 64px; height: 64px; flex: 0 0 64px; display: flex; align-items: center; justify-content: center;
+    font-size: 32px; border-radius: 8px; border: 1px solid #2a3644; background: #16202c; }
+  .bcard-info { flex: 1 1 180px; min-width: 0; }
+  .bcard-info .pt-nm { font-size: 14px; white-space: normal; }
+  .bcard-info .pt-sub { white-space: normal; }
+  .bcard-info .pt-hpbar { max-width: 240px; }
+  .bcard-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  .bcard-btns button { padding: 4px 10px; font-size: 12px; margin: 0; }
   .tdeal { background: #1a2b1a; border: 1px solid #5dd68a; border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
   .msg.sys span { color: #9adc9a; font-style: italic; }
   .bindwrap { font-size: 11px; opacity: 0.9; }
@@ -618,13 +687,13 @@
     --pb-shield1: #5cc2ff; --pb-shield2: #1a6fd0; --pb-avatar-border: #fff;
   }
   body[data-theme="ember"] {
-    --pb-bg: #141d28; --pb-border: #3a4a5a; --pb-head-border: #000;
-    --pb-head1: #2a3644; --pb-head2: #141d28; --pb-sub: #1e2a36;
-    --pb-pill: #0d141b; --pb-pill-border: #000;
-    --pb-xpbg: #0d141b; --pb-xpborder: #000; --pb-xpfill1: #3fa9ff; --pb-xpfill2: #9be7ff;
-    --pb-grid: #141d28; --pb-tile: #0d141b; --pb-tile-border: #2a3644;
-    --pb-label: #8a9aaa; --pb-val: #fff; --pb-title: #ffd93d; --pb-foot: #8a9aaa;
-    --pb-shield1: #3fa9ff; --pb-shield2: #174ea6; --pb-avatar-border: #3a4a5a;
+    --pb-bg: #241408; --pb-border: #ffd9a0; --pb-head-border: #0d0503;
+    --pb-head1: #e07b2e; --pb-head2: #7a3410; --pb-sub: #5a2c12;
+    --pb-pill: #160d06; --pb-pill-border: #0d0503;
+    --pb-xpbg: #160d06; --pb-xpborder: #0d0503; --pb-xpfill1: #ff8a4c; --pb-xpfill2: #ffd93d;
+    --pb-grid: #241408; --pb-tile: #160d06; --pb-tile-border: #6b3a1e;
+    --pb-label: #e8b080; --pb-val: #fff5e8; --pb-title: #ffd93d; --pb-foot: #e8b080;
+    --pb-shield1: #ff9a3c; --pb-shield2: #7a3410; --pb-avatar-border: #ffd9a0;
   }
   body[data-theme="brawl"] {
     --pb-bg: #0a2a6b; --pb-border: #e8f4ff; --pb-head-border: #081c44;
@@ -641,7 +710,7 @@
     --pb-pill: #0e2114; --pb-pill-border: #060f08;
     --pb-xpbg: #0e2114; --pb-xpborder: #060f08; --pb-xpfill1: #7fd4a0; --pb-xpfill2: #d0f0d8;
     --pb-grid: #14301c; --pb-tile: #0e2114; --pb-tile-border: #2d5a34;
-    --pb-label: #9fc7a0; --pb-val: #fff; --pb-title: #e8c33d; --pb-foot: #9fc7a0;
+    --pb-label: #9fc7a0; --pb-val: #fff; --pb-title: #7fd4a0; --pb-foot: #9fc7a0;
     --pb-shield1: #55aa55; --pb-shield2: #1a4a1f; --pb-avatar-border: #e8f4d0;
   }
   body[data-theme="crimson"] {
@@ -650,7 +719,7 @@
     --pb-pill: #1a0a0d; --pb-pill-border: #0d0505;
     --pb-xpbg: #1a0a0d; --pb-xpborder: #0d0505; --pb-xpfill1: #ff8a8a; --pb-xpfill2: #ffc9c9;
     --pb-grid: #2a0f14; --pb-tile: #1a0a0d; --pb-tile-border: #6a2626;
-    --pb-label: #e8a0a0; --pb-val: #fff; --pb-title: #ffb52e; --pb-foot: #e8a0a0;
+    --pb-label: #e8a0a0; --pb-val: #fff; --pb-title: #ff6b6b; --pb-foot: #e8a0a0;
     --pb-shield1: #d05252; --pb-shield2: #4a1010; --pb-avatar-border: #ffd9d9;
   }
   body[data-theme="sakura"] {
@@ -680,18 +749,40 @@
   #profileModal .card.brawl { margin: auto; }
   /* hero creator (in-page name + look picker) — roomy card + big race boxes */
   #heroCreatorModal { z-index: 70; }
-  #heroCreatorModal .card { max-width: 660px; padding: 22px 24px; }
-  .hc-layout { display: flex; gap: 16px; align-items: flex-start; margin: 10px 0; }
-  #hcPreview { width: 160px; height: 200px; image-rendering: pixelated; border-radius: 10px; border: 2px solid #3a4a5a; background: #16202c; flex-shrink: 0; }
-  .hc-races { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 4px 0 0; }
+  #heroCreatorModal .card { max-width: 1120px; padding: 26px 30px; }
+  .hc-layout { display: flex; gap: 24px; align-items: flex-start; margin: 10px 0; }
+  .hc-side { width: 600px; max-width: 100%; flex-shrink: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  #hcPreview { width: 100%; max-width: 300px; margin: 0 auto; height: auto; aspect-ratio: 4 / 5; image-rendering: pixelated; border-radius: 10px; border: 2px solid #3a4a5a; background: #16202c; flex-shrink: 0; }
+  .hc-races { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 0; }
+  .hc-race-hole { min-height: 58px; }
+  .hc-genders { grid-template-columns: repeat(2, 1fr); }
+  #heroCreatorModal .hc-race .ri { display: flex; align-items: center; justify-content: center; }
+  #heroCreatorModal .hc-race .ri canvas.hc-face { width: 40px; height: 40px; image-rendering: pixelated; border-radius: 8px; display: block; background: #16202c; }
+  /* 3x3 race grid is narrower than the old 2-col one: smaller labels that
+     break only between words, never mid-word */
+  #heroCreatorModal .hc-race-row .hc-race { font-size: 11px; padding: 8px 4px; gap: 2px; min-height: 0; word-break: normal; overflow-wrap: break-word; }
+  /* race picker: full-width 3x3 grid on the right; the ability details live
+     under the preview sprite in the left column, where there is room */
+  .hc-race-row { display: flex; gap: 10px; align-items: stretch; margin: 4px 0 0; }
+  .hc-race-row .hc-races { flex: 1; min-width: 0; margin: 0; }
+  @media (max-width: 900px) {
+    .hc-layout { flex-direction: column; }
+    .hc-side { width: 100%; max-width: 480px; }
+    .hc-fields { max-width: none; }
+  }
   #heroCreatorModal .hc-race { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 8px; border-radius: 12px; border: 2px solid #3a4a5a; background: #101820; color: #cfe3ff; cursor: pointer; font-size: 13px; font-weight: 700; line-height: 1.25; white-space: normal; text-align: center; overflow-wrap: anywhere; min-height: 58px; box-sizing: border-box; margin: 0; opacity: 0.85; }
   #heroCreatorModal .hc-race:hover { border-color: #7fb2ff; opacity: 1; }
   #heroCreatorModal .hc-race .ri { font-size: 22px; line-height: 1; }
   #heroCreatorModal .hc-race.sel { border-color: #ffd93d; background: linear-gradient(180deg, #4a3a12, #2a2416); color: #ffe9a3; opacity: 1; box-shadow: 0 0 0 2px #ffd93d, 0 0 16px rgba(255, 217, 61, 0.5); }
-  #heroCreatorModal .hc-race.sel::after { content: "✓ SELECTED"; font-size: 10px; font-weight: 900; letter-spacing: 1px; background: #ffd93d; color: #4a3200; border-radius: 20px; padding: 2px 8px; margin-top: 2px; }
-  #hcRaceDesc { font-size: 12px; opacity: 1; margin: 6px 0 2px; min-height: 16px; line-height: 1.45; background: rgba(255,217,61,0.08); border: 1px solid #3a4a5a; border-radius: 8px; padding: 7px 9px; white-space: normal; }
-  #hcRaceDesc b { color: #ffd93d; }
-  .hc-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  /* race grid boxes run near-square: tall cells with room for the bigger
+     face + label, gender buttons keep the compact size */
+  #heroCreatorModal #hcRaces .hc-race { min-height: 118px; justify-content: center; gap: 6px; font-size: 13px; padding: 10px 6px; }
+  #heroCreatorModal #hcRaces .hc-race .ri canvas.hc-face { width: 56px; height: 56px; }
+  #heroCreatorModal .hc-race-hole { min-height: 118px; }
+  #hcRaceDesc { font-size: 16.5px; opacity: 1; margin: 0; min-height: 16px; line-height: 1.55; background: rgba(255,217,61,0.08); border: 1px solid #3a4a5a; border-radius: 8px; padding: 12px 14px; white-space: normal; }
+  #hcRaceDesc b { color: #ffd93d; font-size: 1.1em; }
+  #heroCreatorModal .race-ab-row { margin: 2px 0; }
+  .hc-fields { flex: 1; min-width: 0; max-width: 380px; display: flex; flex-direction: column; gap: 6px; }
   .hc-label { font-size: 12px; font-weight: 700; opacity: .95; display: flex; flex-direction: column; gap: 3px; text-align: left; }
   .hc-label input[type=text], .hc-label select { width: 100%; box-sizing: border-box; }
   .hc-colors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 8px 0; }
@@ -756,19 +847,58 @@
   .card h3.secttl { margin: 12px 0 4px 0; font-size: 14px; color: #ffd93d; }
   #chatLoyalty { font-size: 13px; color: #ffd93d; }
   body[data-theme="brawl"] #chatLoyalty { color: #ffd93d; }
-  body[data-theme="forest"] #chatLoyalty { color: #e8c33d; }
-  body[data-theme="crimson"] #chatLoyalty { color: #ffb52e; }
+  body[data-theme="forest"] #chatLoyalty { color: #7fd4a0; }
+  body[data-theme="crimson"] #chatLoyalty { color: #ff6b6b; }
   body[data-theme="sakura"] #chatLoyalty { color: #a02050; }
   body[data-theme="midnight"] #chatLoyalty { color: #33e0ff; }
   body[data-theme="brawl"] .card h3.secttl { color: #ffd93d; }
-  body[data-theme="forest"] .card h3.secttl { color: #e8c33d; }
-  body[data-theme="crimson"] .card h3.secttl { color: #ffb52e; }
+  body[data-theme="forest"] .card h3.secttl { color: #7fd4a0; }
+  body[data-theme="crimson"] .card h3.secttl { color: #ff6b6b; }
   body[data-theme="sakura"] .card h3.secttl { color: #a02050; }
   body[data-theme="midnight"] .card h3.secttl { color: #33e0ff; }
   /* ============ THEMES: every panel follows body[data-theme] ============ */
-  /* ---- Emberhold (default): hearth-dark + gold ---- */
-  body[data-theme="ember"] { color-scheme: dark; }
-  body[data-theme="ember"] .hudbtn, body[data-theme="ember"] .bigbtn { color: #fff; }
+  /* ---- Emberhold (default): ember orange + hearth yellow ---- */
+  body[data-theme="ember"] { background: #160a04; color-scheme: dark; }
+  body[data-theme="ember"] #profileHud, body[data-theme="ember"] #placebox { background: rgba(36,20,8,.92); border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] #phPortrait { border-color: #6b3a1e; }
+  body[data-theme="ember"] .ph-pts.has { border-color: #ffd93d; }
+  body[data-theme="ember"] .ph-pts.has .ph-label, body[data-theme="ember"] .ph-pts.has .ph-val { color: #ffd93d; }
+  body[data-theme="ember"] .hudbtn { background: rgba(36,20,8,.92); border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] .hudbtn:hover { background: #4a2a12; }
+  body[data-theme="ember"] #minimap { border-color: #6b3a1e; }
+  body[data-theme="ember"] #hotbar .ab { background: rgba(36,20,8,.92); border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] .bigbtn { background: rgba(70,35,12,.95); border-color: #ff8a4c; color: #ffe9d0; }
+  body[data-theme="ember"] #interactHint { background: rgba(36,20,8,.95); color: #ffd93d; border-color: #ff8a4c; }
+  body[data-theme="ember"] .modal { background: rgba(12,6,3,.7); }
+  body[data-theme="ember"] .card { background: #241408; border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] .card input[type=text], body[data-theme="ember"] #chatInput { background: #160d06; border-color: #4a2a14; color: #ffe9d0; }
+  body[data-theme="ember"] .card button { background: #c96b2e; color: #fff; }
+  body[data-theme="ember"] .card button:hover { background: #ff8a4c; }
+  body[data-theme="ember"] .card button.ghost { background: #3a2210; color: #ffd9a0; }
+  body[data-theme="ember"] #chatLog, body[data-theme="ember"] .pcard, body[data-theme="ember"] .slotrow, body[data-theme="ember"] .soundrow, body[data-theme="ember"] .invrow, body[data-theme="ember"] #tradePanel { background: #160d06; border-color: #4a2a14; color: #ffe9d0; }
+  body[data-theme="ember"] .slotrow.current { border-color: #ffd93d; }
+  body[data-theme="ember"] .tsec, body[data-theme="ember"] .themelabel { color: #ff8a4c; }
+  body[data-theme="ember"] #titleScreen h1, body[data-theme="ember"] #loadTitle { color: #ffd93d; }
+  body[data-theme="ember"] .card h3.secttl, body[data-theme="ember"] #chatLoyalty { color: #ff8a4c; }
+  body[data-theme="ember"] #loadingScreen { background: radial-gradient(ellipse at 50% 35%, #3a1c0c 0%, #160a04 60%, #0a0503 100%); }
+  body[data-theme="ember"] #loadingScreen .card { background: rgba(36,20,8,.97); border-color: #6b3a1e; }
+  body[data-theme="ember"] .toast { background: rgba(36,20,8,.95); border-color: #ff8a4c; color: #ffe9d0; }
+  body[data-theme="ember"] .kbd { background: #160d06; border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] .title-side select, body[data-theme="ember"] #menuThemeSel, body[data-theme="ember"] #menuAutosaveSel, body[data-theme="ember"] #newSlotRow select, body[data-theme="ember"] #touchSel, body[data-theme="ember"] .invact select { background: #160d06; color: #ffe9d0; border-color: #4a2a14; }
+  body[data-theme="ember"] #worldmap { border-color: #4a2a14 !important; }
+  body[data-theme="ember"] #clockbox { background: rgba(36,20,8,.9); border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] #tickerWrap { background: rgba(36,20,8,.94); border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] #notifLog { background: #241408; border-color: #6b3a1e; color: #ffe9d0; }
+  body[data-theme="ember"] #notifHead { border-color: #4a2a14; }
+  body[data-theme="ember"] #notifHead button { background: #3a2210; color: #ffd9a0; }
+  body[data-theme="ember"] .title-tabs button:not(.ghost) { background: rgba(255,217,61,.14); border-color: #ffd93d; color: #ffd93d; }
+  body[data-theme="ember"] .shotslides .sdot.on { background: #ffd93d; border-color: #ffd93d; }
+  body[data-theme="ember"] .theme-pick.active { border-color: #ffd93d; box-shadow: 0 0 10px rgba(255,217,61,.6); }
+  body[data-theme="ember"] .checkrow input { accent-color: #c96b2e; }
+  body[data-theme="ember"] .title-side.side-flash { border-color: #ffd93d; box-shadow: 0 0 0 2px rgba(255,217,61,.55); }
+  body[data-theme="ember"] #changelogBody h2, body[data-theme="ember"] #changelogBody h3 { color: #ffd93d; }
+  body[data-theme="ember"] .load-spinner { border-top-color: #ffd93d; }
+  body[data-theme="ember"] .loadbar > div { background: linear-gradient(90deg,#ff8a4c,#ffd93d); }
   /* ---- Brawl Blue: bright arena blue ---- */
   body[data-theme="brawl"] { background: #1a9fd4; color-scheme: dark; }
   body[data-theme="brawl"] #profileHud, body[data-theme="brawl"] #placebox { background: rgba(11,47,138,.92); border-color: #e8f4ff; color: #fff; }
@@ -799,14 +929,14 @@
   body[data-theme="forest"] { background: #0c1a10; color-scheme: dark; }
   body[data-theme="forest"] #profileHud, body[data-theme="forest"] #placebox { background: rgba(16,32,20,.9); border-color: #3d5a3d; color: #f2f5e9; }
   body[data-theme="forest"] #phPortrait { border-color: #3d5a3d; }
-  body[data-theme="forest"] .ph-pts.has { border-color: #e8c33d; }
-  body[data-theme="forest"] .ph-pts.has .ph-label, body[data-theme="forest"] .ph-pts.has .ph-val { color: #e8c33d; }
+  body[data-theme="forest"] .ph-pts.has { border-color: #7fd4a0; }
+  body[data-theme="forest"] .ph-pts.has .ph-label, body[data-theme="forest"] .ph-pts.has .ph-val { color: #7fd4a0; }
   body[data-theme="forest"] .hudbtn { background: rgba(16,32,20,.92); border-color: #3d5a3d; color: #f2f5e9; }
   body[data-theme="forest"] .hudbtn:hover { background: #243824; }
   body[data-theme="forest"] #minimap { border-color: #3d5a3d; }
   body[data-theme="forest"] #hotbar .ab { background: rgba(16,32,20,.92); border-color: #3d5a3d; color: #f2f5e9; }
-  body[data-theme="forest"] .bigbtn { background: rgba(20,40,22,.95); border-color: #e8c33d; color: #f2f5e9; }
-  body[data-theme="forest"] #interactHint { background: rgba(16,32,20,.95); color: #e8c33d; border-color: #e8c33d; }
+  body[data-theme="forest"] .bigbtn { background: rgba(20,40,22,.95); border-color: #7fd4a0; color: #f2f5e9; }
+  body[data-theme="forest"] #interactHint { background: rgba(16,32,20,.95); color: #7fd4a0; border-color: #7fd4a0; }
   body[data-theme="forest"] .modal { background: rgba(4,12,6,.66); }
   body[data-theme="forest"] .card { background: #14261a; border-color: #3d5a3d; color: #f2f5e9; }
   body[data-theme="forest"] .card input[type=text], body[data-theme="forest"] #chatInput { background: #0e1a12; border-color: #2c422c; color: #f2f5e9; }
@@ -814,26 +944,34 @@
   body[data-theme="forest"] .card button:hover { background: #55aa55; }
   body[data-theme="forest"] .card button.ghost { background: #243824; color: #d9e8c9; }
   body[data-theme="forest"] #chatLog, body[data-theme="forest"] .pcard, body[data-theme="forest"] .slotrow, body[data-theme="forest"] .soundrow, body[data-theme="forest"] .invrow, body[data-theme="forest"] #tradePanel { background: #0e1a12; border-color: #2c422c; color: #f2f5e9; }
-  body[data-theme="forest"] .slotrow.current { border-color: #e8c33d; }
-  body[data-theme="forest"] .tsec, body[data-theme="forest"] .themelabel { color: #e8c33d; }
-  body[data-theme="forest"] #titleScreen h1, body[data-theme="forest"] #loadTitle { color: #e8c33d; }
+  body[data-theme="forest"] .slotrow.current { border-color: #7fd4a0; }
+  body[data-theme="forest"] .tsec, body[data-theme="forest"] .themelabel { color: #7fd4a0; }
+  body[data-theme="forest"] #titleScreen h1, body[data-theme="forest"] #loadTitle { color: #7fd4a0; }
   body[data-theme="forest"] #loadingScreen { background: radial-gradient(ellipse at 50% 35%, #1a2f1f 0%, #0c1a10 60%, #060d08 100%); }
   body[data-theme="forest"] #loadingScreen .card { background: rgba(20,38,26,.97); border-color: #3d5a3d; }
-  body[data-theme="forest"] .toast { background: rgba(20,38,26,.95); border-color: #e8c33d; color: #f2f5e9; }
+  body[data-theme="forest"] .toast { background: rgba(20,38,26,.95); border-color: #7fd4a0; color: #f2f5e9; }
   body[data-theme="forest"] .kbd { background: #0e1a12; border-color: #3d5a3d; color: #f2f5e9; }
   body[data-theme="forest"] .title-side select, body[data-theme="forest"] #menuThemeSel, body[data-theme="forest"] #menuAutosaveSel, body[data-theme="forest"] #newSlotRow select, body[data-theme="forest"] #touchSel, body[data-theme="forest"] .invact select { background: #0e1a12; color: #f2f5e9; border-color: #2c422c; }
+  body[data-theme="forest"] .title-tabs button:not(.ghost) { background: rgba(127,212,160,.14); border-color: #7fd4a0; color: #7fd4a0; }
+  body[data-theme="forest"] .shotslides .sdot.on { background: #7fd4a0; border-color: #7fd4a0; }
+  body[data-theme="forest"] .theme-pick.active { border-color: #7fd4a0; box-shadow: 0 0 10px rgba(127,212,160,.6); }
+  body[data-theme="forest"] .checkrow input { accent-color: #3f8a3f; }
+  body[data-theme="forest"] .title-side.side-flash { border-color: #7fd4a0; box-shadow: 0 0 0 2px rgba(127,212,160,.55); }
+  body[data-theme="forest"] #changelogBody h2, body[data-theme="forest"] #changelogBody h3 { color: #7fd4a0; }
+  body[data-theme="forest"] .load-spinner { border-top-color: #7fd4a0; }
+  body[data-theme="forest"] .loadbar > div { background: linear-gradient(90deg,#2d6a2d,#7fd4a0); }
   /* ---- Crimson Crypt: blood-red dungeon ---- */
   body[data-theme="crimson"] { background: #160b0d; color-scheme: dark; }
   body[data-theme="crimson"] #profileHud, body[data-theme="crimson"] #placebox { background: rgba(32,15,18,.9); border-color: #5a2d2d; color: #ffe9e9; }
   body[data-theme="crimson"] #phPortrait { border-color: #5a2d2d; }
-  body[data-theme="crimson"] .ph-pts.has { border-color: #ffb52e; }
-  body[data-theme="crimson"] .ph-pts.has .ph-label, body[data-theme="crimson"] .ph-pts.has .ph-val { color: #ffb52e; }
+  body[data-theme="crimson"] .ph-pts.has { border-color: #ff6b6b; }
+  body[data-theme="crimson"] .ph-pts.has .ph-label, body[data-theme="crimson"] .ph-pts.has .ph-val { color: #ff6b6b; }
   body[data-theme="crimson"] .hudbtn { background: rgba(32,15,18,.92); border-color: #5a2d2d; color: #ffe9e9; }
   body[data-theme="crimson"] .hudbtn:hover { background: #3a1a1a; }
   body[data-theme="crimson"] #minimap { border-color: #5a2d2d; }
   body[data-theme="crimson"] #hotbar .ab { background: rgba(32,15,18,.92); border-color: #5a2d2d; color: #ffe9e9; }
-  body[data-theme="crimson"] .bigbtn { background: rgba(40,14,14,.95); border-color: #ffb52e; color: #ffe9e9; }
-  body[data-theme="crimson"] #interactHint { background: rgba(32,15,18,.95); color: #ffb52e; border-color: #ffb52e; }
+  body[data-theme="crimson"] .bigbtn { background: rgba(40,14,14,.95); border-color: #ff6b6b; color: #ffe9e9; }
+  body[data-theme="crimson"] #interactHint { background: rgba(32,15,18,.95); color: #ff6b6b; border-color: #ff6b6b; }
   body[data-theme="crimson"] .modal { background: rgba(12,4,5,.7); }
   body[data-theme="crimson"] .card { background: #200f12; border-color: #5a2d2d; color: #ffe9e9; }
   body[data-theme="crimson"] .card input[type=text], body[data-theme="crimson"] #chatInput { background: #150a0c; border-color: #402020; color: #ffe9e9; }
@@ -841,14 +979,22 @@
   body[data-theme="crimson"] .card button:hover { background: #d05252; }
   body[data-theme="crimson"] .card button.ghost { background: #3a1e1e; color: #f0c9c9; }
   body[data-theme="crimson"] #chatLog, body[data-theme="crimson"] .pcard, body[data-theme="crimson"] .slotrow, body[data-theme="crimson"] .soundrow, body[data-theme="crimson"] .invrow, body[data-theme="crimson"] #tradePanel { background: #150a0c; border-color: #402020; color: #ffe9e9; }
-  body[data-theme="crimson"] .slotrow.current { border-color: #ffb52e; }
-  body[data-theme="crimson"] .tsec, body[data-theme="crimson"] .themelabel { color: #ffb52e; }
+  body[data-theme="crimson"] .slotrow.current { border-color: #ff6b6b; }
+  body[data-theme="crimson"] .tsec, body[data-theme="crimson"] .themelabel { color: #ff6b6b; }
   body[data-theme="crimson"] #titleScreen h1, body[data-theme="crimson"] #loadTitle { color: #ff6b6b; }
   body[data-theme="crimson"] #loadingScreen { background: radial-gradient(ellipse at 50% 35%, #3a1414 0%, #160b0d 60%, #0a0505 100%); }
   body[data-theme="crimson"] #loadingScreen .card { background: rgba(32,15,18,.97); border-color: #5a2d2d; }
-  body[data-theme="crimson"] .toast { background: rgba(32,15,18,.95); border-color: #ffb52e; color: #ffe9e9; }
+  body[data-theme="crimson"] .toast { background: rgba(32,15,18,.95); border-color: #ff6b6b; color: #ffe9e9; }
   body[data-theme="crimson"] .kbd { background: #150a0c; border-color: #5a2d2d; color: #ffe9e9; }
   body[data-theme="crimson"] .title-side select, body[data-theme="crimson"] #menuThemeSel, body[data-theme="crimson"] #menuAutosaveSel, body[data-theme="crimson"] #newSlotRow select, body[data-theme="crimson"] #touchSel, body[data-theme="crimson"] .invact select { background: #150a0c; color: #ffe9e9; border-color: #402020; }
+  body[data-theme="crimson"] .title-tabs button:not(.ghost) { background: rgba(255,107,107,.14); border-color: #ff6b6b; color: #ff6b6b; }
+  body[data-theme="crimson"] .shotslides .sdot.on { background: #ff6b6b; border-color: #ff6b6b; }
+  body[data-theme="crimson"] .theme-pick.active { border-color: #ff6b6b; box-shadow: 0 0 10px rgba(255,107,107,.6); }
+  body[data-theme="crimson"] .checkrow input { accent-color: #b03a3a; }
+  body[data-theme="crimson"] .title-side.side-flash { border-color: #ff6b6b; box-shadow: 0 0 0 2px rgba(255,107,107,.55); }
+  body[data-theme="crimson"] #changelogBody h2, body[data-theme="crimson"] #changelogBody h3 { color: #ff6b6b; }
+  body[data-theme="crimson"] .load-spinner { border-top-color: #ff6b6b; }
+  body[data-theme="crimson"] .loadbar > div { background: linear-gradient(90deg,#8a1f1f,#ff6b6b); }
   /* ---- Sakura Dawn: light pink day ---- */
   body[data-theme="sakura"] { background: #f7e8ee; color-scheme: light; }
   body[data-theme="sakura"] #profileHud, body[data-theme="sakura"] #placebox { background: rgba(255,250,252,.94); border-color: #d9a0b8; color: #3a2430; }
@@ -969,7 +1115,7 @@
   .ptab.dead { opacity: .6; }
   .ptab.empty { border-style: dashed; }
   .pt-nm { font-weight: 900; }
-  .pt-lv { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 11px; opacity: 0.9; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pt-lv { font-family: inherit; font-style: italic; font-size: 11px; opacity: 0.9; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pt-sub { font-size: 11px; opacity: .8; }
   .pt-nm, .pt-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pt-hpbar { height: 6px; background: #222; border-radius: 3px; overflow: hidden; margin-top: 2px; min-width: 80px; }
@@ -979,8 +1125,47 @@
   .phead canvas { border-radius: 10px; border: 1px solid #2a3644; flex-shrink: 0; }
   .pbar { height: 10px; background: #222; border-radius: 5px; overflow: hidden; margin: 3px 0; }
   .pbar > div { height: 100%; background: linear-gradient(90deg,#3fa9ff,#9be7ff); }
-  /* beginner-friendly party UI */
-  #partyModal .card { max-width: 980px; }
+  /* beginner-friendly party UI: near-fullscreen so roster + details breathe */
+  #partyModal { padding: 12px; }
+  #partyModal .card { max-width: min(1400px, calc(100vw - 24px)); width: min(1400px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
+  /* party roster + details: cards on the left, the picked card's care/gear/
+     mounts on the right — same two-pane language as the inventory */
+  .partycols { display: grid; grid-template-columns: 340px minmax(0,1fr); gap: 12px; align-items: start; }
+  @media (max-width: 1100px) {
+    .partycols { grid-template-columns: 300px minmax(0,1fr); }
+  }
+  #partyBanner { margin: 8px 0 0; }
+  #partyBanner .party-next { margin-top: 0; }
+  #partyBanner .party-nav { margin: 6px 0 0; }
+  #partyTabs { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin: 0;
+    max-height: 62vh; max-height: 62dvh; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--pb-tile-border); border-radius: 10px; padding: 6px 8px;
+    background: var(--pb-tile); min-height: 200px; }
+  #partyTabs .ptab { width: 100%; text-align: left; }
+  #partyTabs .ptab .pt-meta { max-width: none; flex: 1; min-width: 0; }
+  #partyList { max-height: 62vh; max-height: 62dvh; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--pb-tile-border); border-radius: 10px; padding: 6px 8px;
+    background: var(--pb-tile); min-height: 200px; min-width: 0; }
+  #partyList .psec:first-child { margin-top: 0; }
+  /* Pack / Give item browsers + Teach / Spells rows: bounded inner scroll boxes
+     (mirrors inventory), so wheeling through items never shoves the member
+     header / sub-tabs away */
+  #partyList .packlist, #partyList .pscroll { max-height: 36vh; max-height: 36dvh; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--pb-tile-border); border-radius: 10px; padding: 6px 8px;
+    background: var(--pb-tile); min-height: 120px; min-width: 0; }
+  #partyList .pscroll { margin-top: 6px; }
+  #partyList .pscroll:empty { display: none; }
+  #partyList .invside { max-height: 36vh; max-height: 36dvh; overscroll-behavior: contain; }
+  #partyList .invwrap { align-items: start; }
+  @media (max-width: 700px) {
+    .partycols { grid-template-columns: minmax(0,1fr); }
+    /* phones stack: roster on top in normal card scroll, detail below it */
+    #partyTabs { max-height: 32vh; max-height: 32dvh; }
+    #partyList { max-height: none; overflow: visible; }
+    /* keep the item list bounded on phones too (details flow like inventory) */
+    #partyList .packlist, #partyList .pscroll { max-height: 40vh; max-height: 40dvh; }
+    #partyList .invside { max-height: none; }
+  }
   .party-banner { background: #0d141b; border: 1px solid #2a3644; border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: 13px; line-height: 1.45; }
   .party-banner b { color: #ffd93d; }
   .party-banner .dots { letter-spacing: 2px; font-size: 15px; }
@@ -993,7 +1178,7 @@
   .psec-sub { font-size: 12px; opacity: 0.75; margin-bottom: 6px; line-height: 1.4; }
   .ph-nm { font-weight: 900; font-size: 15px; }
   .ph-sub { font-size: 12px; opacity: 0.8; margin-top: 2px; }
-  .ph-lv { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 12px; opacity: 0.85; margin-top: 2px; }
+  .ph-lv { font-family: inherit; font-style: italic; font-size: 12px; opacity: 0.85; margin-top: 2px; }
   .tn .pt-nm, .tn .pt-lv { display: block; }
   .pstatline { font-size: 13px; margin-top: 4px; }
   .pbar.pbar-hp > div { background: linear-gradient(90deg,#e0393e,#ff7b7b); }
@@ -1043,6 +1228,27 @@
   .sidebtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .sidebtns button { margin: 0; padding: 8px 12px; font-size: 12px; }
   .sidebtns select { background: #0d141b; color: #fff; border: 1px solid #3a4a5a; border-radius: 6px; padding: 6px; font-size: 12px; }
+  /* inventory hotbar strip: what is bound on each key, with drag & drop */
+  #invHotbarWrap { margin-top: 10px; }
+  #invHotbar { display: flex; gap: 6px; flex-wrap: wrap; }
+  .invhb { width: 92px; min-height: 66px; background: rgba(10,16,24,0.88); border: 1px solid #3a4a5a; border-radius: 10px; color: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; font-size: 11px; position: relative; padding: 14px 3px 4px; box-sizing: border-box; text-align: center; }
+  .invhb small { position: absolute; top: 2px; left: 0; right: 0; text-align: center; color: #9aa4ae; font-size: 10px; }
+  .invhb em { font-style: normal; font-weight: bold; font-size: 10px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .invhb .hbico { width: 24px; height: 24px; image-rendering: pixelated; margin: 2px 0; }
+  .invhb .cnt { font-size: 9px; opacity: 0.85; }
+  .invhb .atktag, .invhb .offtag { position: absolute; bottom: 2px; font-size: 8px; font-weight: bold; padding: 0 3px; border-radius: 4px; }
+  .invhb .atktag { left: 2px; background: #ffd93d; color: #222; }
+  .invhb .offtag { right: 2px; background: #7fc4ff; color: #10324a; }
+  .invhb.atkSlot { border: 2px solid #ffd93d; }
+  .invhb.atkSlot small { color: #ffd93d; font-weight: bold; }
+  .invhb.offSlot { border: 2px solid #7fc4ff; box-shadow: 0 0 0 2px rgba(127,196,255,0.35); }
+  .invhb.offSlot small { color: #7fc4ff; font-weight: bold; }
+  .invhb.armed { outline: 2px dashed #ffd93d; outline-offset: 2px; }
+  .invhb.dragover { border-color: #5dd68a; box-shadow: 0 0 0 2px rgba(93,214,138,0.5); }
+  .invhb .hbclear { position: absolute; top: 0; right: 2px; border: none; background: none; color: #9aa4ae; font-size: 12px; padding: 0 2px; margin: 0; cursor: pointer; }
+  .invhb .hbclear:hover { color: #ff6b6b; }
+  .invrow[draggable="true"] { cursor: grab; }
+  .invrow.dragging { opacity: 0.5; }
   @media (max-width: 700px) {
     .invwrap { grid-template-columns: minmax(0,1fr); }
     .invside { max-height: none; }
@@ -1117,8 +1323,8 @@
   #miniProfile .mp-face { position: relative; width: 56px; height: 56px; flex-shrink: 0; border-radius: 8px; overflow: hidden; border: 1px solid #3a4a5a; background: #000; }
   #miniProfile .mp-face canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
   #miniProfile #mpLv { position: absolute; left: 2px; bottom: 2px; background: rgba(0,0,0,0.72); color: #ffd93d; font-size: 10px; font-weight: 900; border-radius: 6px; padding: 0 4px; }
-  /* points badge now lives inline in the gold row (not over the portrait) */
-  #miniProfile #mpPts { margin-left: 6px; background: #ffd93d; color: #4a3200; font-size: 10px; font-weight: 900; border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
+  /* available-points badge rides on the portrait (top-right; level sits bottom-left) */
+  #miniProfile #mpPts { position: absolute; right: 2px; top: 2px; background: #ffd93d; color: #4a3200; font-size: 10px; font-weight: 900; border-radius: 8px; padding: 1px 6px; white-space: nowrap; }
   #miniProfile #mpPts[hidden] { display: none; }
   /* mobile gold readout: full-width pill below the Party/Inventory buttons */
   #miniProfile #mpGoldRow { margin-top: 6px; text-align: center; font-size: 12px; font-weight: 900; color: #ffd93d; background: rgba(8,10,12,0.92); border: 1px solid #3a4a5a; border-radius: 10px; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1290,7 +1496,11 @@
     .ph-row { font-size: 11px; margin-top: 3px; }
     .ph-btns { gap: 4px; margin-top: 6px; }
     .ph-btns .hudbtn { padding: 5px 4px; font-size: 11px; }
-    #phParty { max-height: 72px; overflow-y: auto; }
+    /* party list never gets its own inner scrollbox: the panel already scrolls
+       as a whole, and a 72px inner box hides members (and their levels) behind
+       a nested scrollbar on short viewports — Chromium shows that nested bar
+       differently from Firefox, so members looked "missing" in one browser. */
+    #phParty { overflow: visible; }
     /* single-row hotbar parked between the stick and the action row */
     #hotbar { left: 108px; right: 150px; right: calc(150px + env(safe-area-inset-right, 0px)); transform: none; width: auto; max-width: none; bottom: 6px; bottom: calc(6px + env(safe-area-inset-bottom, 0px)); gap: 3px; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; align-items: flex-end; }
     #hotbar::-webkit-scrollbar { display: none; }
@@ -1373,7 +1583,7 @@
     box-shadow: inset 0 0 30px rgba(0,0,0,0.55); margin: 8px 0; }
   .gparch { position: relative; background: linear-gradient(180deg,#f7ead0,#e9d3a3 70%,#dcc08a);
     color: #3a2412; border: 1px solid #8a6a3a; border-radius: 3px 12px 3px 12px;
-    padding: 22px 10px 10px; font-family: Georgia, "Times New Roman", serif;
+    padding: 22px 10px 10px; font-family: inherit;
     box-shadow: 0 4px 10px rgba(0,0,0,0.5); font-size: 12.5px; line-height: 1.4; }
   .gparch:nth-child(odd) { transform: rotate(-1.2deg); }
   .gparch:nth-child(even) { transform: rotate(1.1deg); }
@@ -1413,16 +1623,95 @@
   .menu-eyebrow.items { color: var(--pb-val); }
   .menu-tablabel { font-size: 11px; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase;
     color: var(--pb-label); align-self: center; margin-right: 2px; white-space: nowrap; }
-  /* primary view switcher (Pockets | Spells | Weapon Arts | Crafting): big gold pills */
-  .menu-viewtabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 6px; }
-  .menu-viewtabs button { padding: 9px 14px; font-size: 13px; font-weight: 900; border-radius: 10px;
-    border: 2px solid var(--pb-tile-border); background: var(--pb-tile); color: var(--pb-val); margin: 0; }
-  .menu-viewtabs button.active { border-color: #ffd93d; box-shadow: 0 0 10px rgba(255,217,61,.5); background: var(--pb-sub); }
-  /* secondary filter chips (All | Weapons | Armor …): small quiet chips, never gold */
-  .menu-filtertabs { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 6px; }
-  .menu-filtertabs button { padding: 5px 10px; font-size: 12px; border-radius: 20px;
-    border: 1px solid var(--pb-tile-border); background: transparent; color: var(--pb-label); margin: 0; }
-  .menu-filtertabs button.active { background: var(--pb-sub); color: var(--pb-val); border-color: var(--pb-title); font-weight: 900; }
+  /* primary VIEW switcher (Pockets | Spells | Weapon Arts | Crafting): the
+     permanent control — it wears the theme's own header band (the same
+     gradient as every modal title bar), so it reads as solid chrome in every
+     theme. Inactive segments are dimmed band-text; the active one is the
+     full bright band. (.itabs prefix outranks the per-theme
+     `body[data-theme] .card button` overrides.) */
+  .itabs .menu-viewtabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 8px;
+    background: var(--pb-tile); border: 2px solid var(--pb-title); border-radius: 14px; padding: 4px; }
+  .itabs .menu-viewtabs .menu-tablabel { color: var(--pb-title); }
+  .itabs .menu-viewtabs button { flex: 1 1 auto; padding: 10px 8px; font-size: 13px; font-weight: 900; border-radius: 10px;
+    border: 2px solid transparent; background: transparent; color: var(--pb-val); margin: 0; white-space: nowrap; opacity: .72; }
+  .itabs .menu-viewtabs button:not(.active):hover { background: rgba(255,255,255,.10); opacity: 1; }
+  .itabs .menu-viewtabs button.active { background: linear-gradient(180deg, var(--pb-head1), var(--pb-head2));
+    border-color: var(--pb-border); color: var(--pb-val); text-shadow: 0 1px 0 rgba(0,0,0,.45); box-shadow: none; opacity: 1; }
+  .itabs .menu-viewtabs button.active:hover { background: linear-gradient(180deg, var(--pb-head1), var(--pb-head2)); opacity: 1; filter: brightness(1.12); }
+  body[data-theme="sakura"] .itabs .menu-viewtabs button.active { text-shadow: none; }
+  /* secondary FILTER chips (All | Weapons | Armor …): the subsidiary
+     control — deliberately quiet: no band, no title-gold, no filled pill.
+     Inactive chips are dim label-text outlines; the active one is just a
+     brighter outline with a faint wash, so it can never be mistaken for
+     the solid VIEW band above it. */
+  .itabs .menu-filtertabs { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 6px; align-items: center; }
+  .itabs .menu-filtertabs .menu-tablabel { opacity: .7; font-size: 10px; }
+  .itabs .menu-filtertabs button { padding: 4px 9px; font-size: 11px; border-radius: 12px;
+    border: 1px solid var(--pb-tile-border); background: transparent; color: var(--pb-label); margin: 0; opacity: .8; font-weight: 400; }
+  .itabs .menu-filtertabs button:not(.active):hover { background: rgba(255,255,255,.08); opacity: 1; }
+  .itabs .menu-filtertabs button.active { background: rgba(128,128,128,.14); color: var(--pb-val); border-color: var(--pb-label); font-weight: 700; opacity: 1; }
+  .itabs .menu-filtertabs button.active:hover { background: rgba(128,128,128,.14); opacity: 1; }
+  /* paper doll: your sprite in its real gear, slots arranged around it */
+  .doll { display: flex; gap: 10px; align-items: stretch; justify-content: center; margin: 6px 0; flex-wrap: wrap; }
+  .dollside { display: flex; flex-direction: column; gap: 8px; flex: 1 1 170px; min-width: 150px; max-width: 230px; justify-content: center; }
+  /* inventory two-pane layout: everything browsable on the left, WORN pinned
+     on the right. The card itself is the scroll container, so the left pane
+     scrolls normally while the right rail sticks and keeps its own shorter
+     scroll — browsing items/spells/recipes never shoves your gear away. */
+  #invModal .card { max-width: 1060px; }
+  .invcols { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 12px; align-items: start; }
+  .invleft { grid-column: 1; min-width: 0; min-height: 0; }
+  /* the two panes are bounded boxes with their own scroll: long pocket /
+     spell / recipe lists scroll INSIDE the box, so the View + Filter tabs
+     and the search bar above them never scroll away */
+  #invList { max-height: 44vh; max-height: 44dvh; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--pb-tile-border); border-radius: 10px; padding: 6px 8px;
+    background: var(--pb-tile); min-height: 120px; }
+  .invleft .invside { max-height: 44vh; max-height: 44dvh; }
+  /* player trade mirrors the inventory look: same bounded list/details boxes */
+  #playerTradeModal .packlist { max-height: 44vh; max-height: 44dvh; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--pb-tile-border); border-radius: 10px; padding: 6px 8px;
+    background: var(--pb-tile); min-height: 120px; min-width: 0; }
+  #playerTradeModal .invside { max-height: 44vh; max-height: 44dvh; }
+  .invright { grid-column: 2; min-width: 0; min-height: 0; position: sticky; top: 0;
+    background: var(--pb-tile); border: 1px solid var(--pb-tile-border); border-radius: 10px;
+    padding: 10px; max-height: calc(94vh - 170px); max-height: calc(94dvh - 170px);
+    overflow-y: auto; overscroll-behavior: contain; }
+  .invright .menu-eyebrow { margin-top: 0; }
+  /* in the narrow right rail the doll stacks: portrait on top, slots 2×2 below */
+  .invright .doll { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
+  .invright .dollmid { order: -1; width: 100%; }
+  .invright .dollcanvas { width: 168px; height: 168px; }
+  .invright .dollside { max-width: none; width: 100%; flex: none; min-width: 0;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; justify-content: stretch; }
+  .invright .dollslot { min-width: 0; }
+  .invright .dollslot .dname { overflow-wrap: anywhere; word-break: break-word; }
+  /* picker rows (ATTACK / OFF-HAND / hell) stack label-over-select in the
+     narrow rail — their <select> sizes to the long "No slot" option and
+     would otherwise crush the label into a sliver */
+  .invright .invrow { flex-wrap: wrap; }
+  .invright .invrow .invname { flex: 1 1 100%; min-width: 0; }
+  .invright .invrow .invact { flex: 1 1 100%; justify-content: stretch; }
+  .invright .invrow .invact select { width: 100%; max-width: 100%; }
+  @media (max-width: 700px) {
+    .invcols { grid-template-columns: minmax(0,1fr); }
+    .invleft { grid-column: auto; }
+    /* phones stack: worn rail on top (as before), pockets below, all in
+       normal card scroll — no pinned rails on small screens */
+    .invright { grid-column: auto; order: -1; position: static; max-height: none; overflow: visible; }
+  }
+  .dollslot { background: #0d141b; border: 1px solid #2a3644; border-radius: 10px; padding: 6px 8px; font-size: 12px; cursor: pointer; text-align: left; }
+  .dollslot.equipped { border-color: #ffd93d; }
+  .dollslot .dslot { font-size: 10px; font-weight: 900; letter-spacing: 1px; opacity: .7; }
+  .dollslot .dname { font-weight: 700; display: flex; gap: 6px; align-items: center; margin: 2px 0 4px; }
+  .dollslot button { margin: 0; padding: 4px 10px; font-size: 11px; }
+  .dollmid { display: flex; align-items: center; justify-content: center; }
+  .dollcanvas { width: 128px; height: 128px; image-rendering: pixelated; border-radius: 12px; border: 2px solid #3a4a5a; background: #16202c; display: flex; align-items: center; justify-content: center; font-size: 48px; }
+  canvas.dollcanvas { display: block; }
+  @media (max-width: 700px) {
+    .dollmid { order: -1; width: 100%; }
+    .dollcanvas { width: 112px; height: 112px; }
+  }
   /* tabs read as tabs: connected top edge above the content they switch */
   .itabs, .ctabs, .sbox-tabs, #guildTabs, #shopTabs, #questTabs, #charTabs, #partyTabs { border-bottom: 2px solid var(--pb-tile-border); padding-bottom: 8px; }
   .itabs button, .ctabs button { border-radius: 8px 8px 0 0; }
@@ -1447,6 +1736,26 @@
   .secttl { font-size: 12px; font-weight: 900; letter-spacing: 1.6px; text-transform: uppercase;
     color: var(--pb-title); margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--pb-tile-border); }
   .secttl:first-of-type { border-top: none; padding-top: 0; margin-top: 8px; }
+</style>
+<style>
+  /* coliseum mode: the world's HUD retires, the arena chrome takes over */
+  body.coliseum #hud, body.coliseum #hotbar, body.coliseum #actionBtns,
+  body.coliseum #joyBase, body.coliseum #clockbox, body.coliseum #tickerWrap,
+  body.coliseum #levelUpBanner, body.coliseum #questBanner { display: none !important; }
+  #coliseumUI { position: fixed; top: 0; left: 0; right: 0; z-index: 30; pointer-events: none; font-family: "Fira Sans", "Trebuchet MS", Verdana, sans-serif; }
+  #coliseumUI[hidden] { display: none; }
+  #coliTop { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 6px 10px; background: rgba(8,10,12,0.92); border-bottom: 1px solid #3a4a5a; color: #fff; pointer-events: auto; font-size: 14px; flex-wrap: wrap; }
+  #coliTop button { background: #2a3644; color: #fff; border: 1px solid #3a4a5a; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  #coliTop button:hover { background: #3a4a5a; }
+  #coliTop button.on { border-color: #ffd93d; color: #ffd93d; }
+  #coliStat { opacity: 0.9; font-size: 13px; }
+  #coliResult { pointer-events: auto; margin: 8px auto 0; width: max-content; max-width: 92vw; background: rgba(10,16,24,0.94); border: 1px solid #ffd93d; border-radius: 10px; color: #fff; padding: 10px 16px; font-size: 13px; text-align: center; }
+  #coliResult h3 { margin: 0 0 6px 0; color: #ffd93d; }
+  #coliHist { margin-top: 8px; font-size: 12px; opacity: 0.9; max-height: 150px; overflow-y: auto; text-align: left; }
+  .coli-row { display: flex; gap: 4px; align-items: center; margin: 4px 0; flex-wrap: wrap; justify-content: center; }
+  .coli-row select, .coli-row input[type=number] { background: #0d141b; color: #fff; border: 1px solid #3a4a5a; border-radius: 6px; padding: 6px; font-size: 12px; max-width: 150px; }
+  .coli-row input[type=number] { width: 60px; }
+  .coli-row button { padding: 5px 9px; font-size: 12px; margin: 0; }
 </style>
 <script>
 // First paint must already carry the right theme (Forest Vale default): the
@@ -1481,12 +1790,27 @@ try {
         <div id="dreamingEl" hidden>✨ AI dreaming...</div>
       </div>
     </div>
-    <div id="minimapWrap"><canvas id="minimap" width="192" height="192" title="World map (M) — click to open, drag corner to resize"></canvas><div id="minimapResize" title="Drag to resize minimap">⤡</div></div>
+    <div id="minimapWrap"><canvas id="minimap" width="192" height="192" title="World map (M) — click to open, drag the grip to resize"></canvas><div id="minimapResize" title="Drag to resize minimap">⤡</div></div>
     <div id="lootPop"></div>
   </div>
   <div id="clockbox" title="Time of day — a full day lasts 24 minutes">☀️ 08:00 · Day 1</div>
   <div id="profileHud" title="Player profile (V) — click for full profile" style="display:none">
     <div id="phTop"><span id="phMiniName">Wanderer</span><button id="phCollapseBtn" title="Collapse / expand hero panel">▾</button></div>
+    <div id="phMini" title="Player — click for full profile">
+      <div class="mp-top">
+        <div class="mp-bars" aria-hidden="true">
+          <div class="mp-bar mp-hp"><div id="phCHpFill"></div></div>
+          <div class="mp-bar mp-mp"><div id="phCMpFill"></div></div>
+          <div class="mp-bar mp-st"><div id="phCStamFill"></div></div>
+        </div>
+        <div class="mp-face"><canvas id="phCAvatarCv" width="96" height="96"></canvas><span id="phCLv">1</span><span id="phCPts" hidden></span></div>
+      </div>
+      <div class="mp-btns">
+        <button class="hudbtn" id="phCPartyBtn" title="Party (P)">Party</button>
+        <button class="hudbtn" id="phCInvBtn" title="Inventory (I)">Inventory</button>
+      </div>
+      <div id="phCGoldRow" title="Gold — spend it at shops, inns and stables">🪙 <span id="phCGold">0</span></div>
+    </div>
     <div id="phBody">
     <div id="phPortrait"><canvas id="phAvatarCv" width="160" height="160"></canvas></div>
     <div id="phName">Wanderer</div>
@@ -1520,13 +1844,13 @@ try {
         <div class="mp-bar mp-mp"><div id="mpMpFill"></div></div>
         <div class="mp-bar mp-st"><div id="mpStamFill"></div></div>
       </div>
-      <div class="mp-face"><canvas id="mpAvatarCv" width="96" height="96"></canvas><span id="mpLv">1</span></div>
+      <div class="mp-face"><canvas id="mpAvatarCv" width="96" height="96"></canvas><span id="mpLv">1</span><span id="mpPts" hidden></span></div>
     </div>
     <div class="mp-btns">
       <button class="hudbtn" id="mpPartyBtn" title="Party (P)">Party</button>
       <button class="hudbtn" id="mpInvBtn" title="Inventory (I)">Inventory</button>
     </div>
-    <div id="mpGoldRow" title="Gold — spend it at shops, inns and stables">🪙 <span id="mpGold">0</span><span id="mpPts" hidden></span></div>
+    <div id="mpGoldRow" title="Gold — spend it at shops, inns and stables">🪙 <span id="mpGold">0</span></div>
   </div>
 </div>
 
@@ -1575,23 +1899,29 @@ try {
 </div>
 
 <div class="modal" id="titleScreen" hidden>
+  <div class="title-split">
   <div class="card title-wide">
-    <h1 class="title-logo"><img src="assets/logo.jpg" alt="Emberhold logo"><span class="title-text"><span class="title-main">Emberhold</span><span class="title-by">by thevoidis999</span></span></h1>
-    <p><b>A living world.</b> Every forest, ruin and stranger is woven as you walk —<br>and remembered by global coordinates, forever.</p>
+    <header class="ttl-head">
+      <img class="ttl-logo" src="https://user.uploads.dev/file/f9426c2b790ba895aa0365dfa8265ac7.jpg" alt="Emberhold logo">
+      <div class="ttl-id">
+        <h1 class="ttl-name">Emberhold<span class="ttl-by">by thevoidis999</span></h1>
+        <div class="ttl-sub"><b>A living world.</b> Every forest, ruin and stranger is woven as you walk — and remembered by global coordinates, forever.</div>
+      </div>
+      <div class="ttl-tools">
+        <button id="codexBtn" class="ghost" title="Open the Codex reference in a separate window">📖 Codex</button>
+        <button id="titleChangelogBtn" class="ghost" title="Read the creator's update notes">📜 Changelog</button>
+      </div>
+    </header>
     <div class="shotslides" id="shotSlides">
-      <div class="strack">
-        <figure class="slide active"><img src="src/shots/shot-spell.jpg" alt="Gameplay: meteorfall skyfire pillars slamming a wild boss pack" fetchpriority="high"><figcaption>☄️ Meteorfall vs. the wild pack</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-wave.jpg" alt="Gameplay: riding a tidal wave onto the shore"><figcaption>🏄 Ride the tidal wave</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-hammer.jpg" alt="Gameplay: whiteout blizzard nova freezing a mob pack solid"><figcaption>🌨️ Whiteout — the blizzard nova</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-volcano.jpg" alt="Gameplay: raging volcano vent erupting with lava fountains"><figcaption>🌋 Raging volcano erupts</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-hydra.jpg" alt="Gameplay: void hole orb hunting undead"><figcaption>🕳️ Void hole vs. the undead</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-dungeon.jpg" alt="Gameplay: primordial sea whirlpools grinding shore foes"><figcaption>🌊 Primordial sea maelstrom</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-night.jpg" alt="Gameplay: torch ring and immolate holding back undead at night"><figcaption>🔥 Hold the night with torchlight</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-ride.jpg" alt="Gameplay: riding a tamed horse through the wilds"><figcaption>🐴 Tame &amp; ride beasts</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-mount.jpg" alt="Gameplay: a weakened wild horse offering itself to be tamed"><figcaption>💛 The wild yields — tame it</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-gear.jpg" alt="Gameplay: dragon-tier weapon and armor equipped"><figcaption>🐲 Dragon-tier arms &amp; armor</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-grow.jpg" alt="Gameplay: character panel with stat points to spend"><figcaption>⬆️ Grow every stat, master every art</figcaption></figure>
-        <figure class="slide"><img src="src/shots/shot-chat.jpg" alt="Gameplay: talking to an NPC who remembers you"><figcaption>💬 Talk, trade &amp; recruit</figcaption></figure>
+     <div class="strack">
+        <figure class="slide active"><img src="src/shots/shot-hearth-meadow.jpg" alt="Gameplay: a hero meeting a Puca and a Tanuki in a flower meadow at dawn" fetchpriority="high"><figcaption>Dawn over the vale — the wild ones came down to see what the new hero was made of.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-forest-skirmish.jpg" alt="Gameplay: a hero whirlwinding through goblins, wolves and siege ants in the forest"><figcaption>The woods do not give up their paths — the pack came at feed-time, and met the storm.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-crypt-warlord.jpg" alt="Gameplay: a hero facing the Skeleton Warlord by torchlight in Barrow Hollow"><figcaption>Barrow Hollow kept its warlord a hundred years — until tonight, when the torches woke.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-pharaoh-dunes.jpg" alt="Gameplay: a hero dueling the Cursed Pharaoh and his mummies in the dune sea"><figcaption>He offered her a throne in his eternal court — she answered with the storm.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-hell-breach.jpg" alt="Gameplay: a hero unleashing volcano and void magic against a hellfiend past the veil"><figcaption>Past the veil the Furnace never sleeps — and the green ones dance in its breath.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-abyss-duel.jpg" alt="Gameplay: a hero diving to duel the Rusalka Queen and a Deepmaw in the deep sea"><figcaption>Two queens of the deep, one tide — and the sea collects on every bargain.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-prism-colossus.jpg" alt="Gameplay: a hero raising crystal prison rings around the Prism Colossus"><figcaption>The Colossus dreamt in crystal for an age — she woke it with a hammer of light.</figcaption></figure>
+        <figure class="slide"><img src="src/shots/shot-goddess-finale.jpg" alt="Gameplay: a hero standing before Vaingloria in her radiant heaven pantheon"><figcaption>At the end of every road, in white, She waits — and heaven itself parries the blow.</figcaption></figure>
         <button class="snav sprev" title="Previous screenshot">‹</button>
         <button class="snav snext" title="Next screenshot">›</button>
       </div>
@@ -1636,41 +1966,44 @@ try {
       auto();
     })();
     </script>
-    <p id="titleHint" style="font-size:13px">Explore · talk to anyone (<span class="kbd">E</span>) — they remember you · recruit up to 4 companions · chop 🪓 trees · delve purple 🕳️ dungeons · fight (<span class="kbd">attack button</span>/<span class="kbd">click</span> uses your default weapon slot), cast/bind (<span class="kbd">1-9</span> + <span class="kbd">space</span>), grow (<span class="kbd">C</span>)</p>
+    <details class="ttl-help" id="titleHint">
+      <summary>How to play — controls &amp; tips</summary>
+      <div>Explore · talk to anyone (<span class="kbd">E</span>) — they remember you · recruit up to 4 companions · chop 🪓 trees · delve purple 🕳️ dungeons · fight (<span class="kbd">attack button</span>/<span class="kbd">click</span> uses your default weapon slot), cast/bind (<span class="kbd">1-9</span> + <span class="kbd">space</span>), grow (<span class="kbd">C</span>)</div>
+    </details>
     <div class="title-layout">
       <div class="title-main">
         <div class="title-tabs">
           <button id="tabSP">⚔️ Singleplayer</button>
           <button id="tabMP" class="ghost">🌐 Multiplayer</button>
           <button id="tabPR" class="ghost">🛠️ Practice</button>
-          <button id="codexBtn" class="ghost" title="Open the Codex reference in a separate window">📖 Codex</button>
-          <button id="titleChangelogBtn" class="ghost" title="Read the creator's update notes">📜 Changelog</button>
+          <button id="tabCO" class="ghost">⚔️ Coliseum</button>
         </div>
         <div id="paneSP">
-        <div class="title-side" style="margin-top:10px">
-        <div>
+        <div class="sp-actions">
           <button id="newBtn">✨ New game</button>
-          <button id="titleSettingsBtn" class="ghost" title="Open settings (theme, tutorial prompts)">⚙️ Settings</button>
-          <button id="wipeBtn" class="ghost" title="Delete every slot and its world">🗑️ Forget ALL</button>
+          <div class="sp-sub">
+            <button id="titleSettingsBtn" class="ghost" title="Open settings (theme, tutorial prompts)">⚙️ Settings</button>
+            <button id="wipeBtn" class="ghost" title="Delete every slot and its world">🗑️ Forget ALL</button>
+          </div>
         </div>
         <h3 class="secttl">💾 Save files</h3>
-        <p style="font-size:11px;opacity:0.7">Click a slot to select it — ✨ New game starts a fresh hero there (asks before overwriting); Load resumes a saved hero.</p>
+        <p class="micro">Click a slot to select it — ✨ New game starts a fresh hero there (asks before overwriting); Load resumes a saved hero.</p>
         <div id="titleSlots"></div>
-        <p style="font-size:11px;opacity:0.7">📤 exports a slot to a backup file (keep it, move devices) · 📥 imports a backup into that slot (overwrites).</p>
-        <p id="titleStatus" style="font-size:12px;opacity:0.8"></p>
-        </div>
+        <p class="micro">📤 exports a slot to a backup file (keep it, move devices) · 📥 imports a backup into that slot (overwrites).</p>
+        <p id="titleStatus" class="micro"></p>
         </div>
         <div id="paneMP" hidden>
         <h3 class="secttl">🌐 Multiplayer</h3>
         <p style="font-size:12px;opacity:0.85">Your world lives on <b>your</b> machine (like Minecraft). <b>Host</b> opens it here and gives you a <b>fresh invite link</b> every session — share it, and guests join that live session. When you save &amp; exit, the stream ends for everyone and the link expires.</p>
         <h3 class="secttl">🌍 Host</h3>
-        <p style="font-size:12px;opacity:0.85">Your worlds live on <b>this</b> machine — saves stay here. Hosting one gives a <b>fresh invite link</b> each session.</p>
+        <p style="font-size:12px;opacity:0.85">Your worlds live on <b>this</b> machine — saves stay here. Hosting one gives a <b>fresh invite link</b> each session. To hand a world to someone else, 📤 export it from its row and send them the file — they take over with 📥 Import world.</p>
         <div id="mpHostWorlds"></div>
         <div style="display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:6px">
           <input type="text" id="mpNewWorldInput" maxlength="32" placeholder="New world name" style="width:170px;text-align:center" autocomplete="off" spellcheck="false">
           <button id="mpNewWorldBtn" class="ghost">➕ New world</button>
+          <button id="mpImportWorldBtn" class="ghost" title="Import a multiplayer world backup file — take over hosting a world someone exported for you">📥 Import world</button>
           <label style="font-size:12px;opacity:0.85" title="Host decides how many NPC companions each player may keep (0-8). Everyone enforces it; bigger rosters stay, only new recruits block.">👥 companions/player <select id="mpPartyMaxSel"><option value="0">0 (solo)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4" selected>4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8 (max)</option></select></label>
-          <label style="font-size:12px;opacity:0.85" title="UDP-like fast lane for movement/snapshots (lower latency, loss-tolerant). Chat, damage and important events always stay reliable. Applies to the next host/join."><input type="checkbox" id="mpFastHost" checked> ⚡ Fast link (UDP-like)</label>
+          <label style="font-size:12px;opacity:0.85" title="UDP-like fast lane for movement/snapshots (lower latency, loss-tolerant). Chat, damage and important events always stay reliable. Applies to the next host/join. P2P only."><input type="checkbox" id="mpFastHost" checked> ⚡ Fast link (UDP-like)</label>
         </div>
         <div id="mpHostShare" hidden style="display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:6px">
           <input type="text" id="mpHostLink" readonly style="width:min(340px,90%)" autocomplete="off" spellcheck="false">
@@ -1682,8 +2015,38 @@ try {
           <button id="mpJoinBtn" class="ghost">🌐 Join a host</button>
           <label style="font-size:12px;opacity:0.85" title="UDP-like fast lane for movement/snapshots (lower latency, loss-tolerant). Chat, damage and important events always stay reliable. Applies to the next join."><input type="checkbox" id="mpFastJoin" checked> ⚡ Fast link</label>
         </div>
-        <p style="font-size:11px;opacity:0.7;margin:2px 0 0">Links expire when the host leaves — if it fails, ask the host for a fresh one (they get a new link every time they host).</p>
+        <p style="font-size:11px;opacity:0.7;margin:2px 0 0">Links expire when the host leaves — if it fails, ask the host for a fresh one (they get a new link every time they host). Share your P2P invite link (#host=…) — guests paste it to join.</p>
+        <details id="mpTurnBox" style="font-size:12px;background:rgba(0,0,0,.25);border:1px solid #3a4a5a;border-radius:8px;padding:8px 10px;margin-top:8px;text-align:left">
+          <summary style="cursor:pointer;font-weight:900" title="Symmetric NATs and strict firewalls need a TURN relay — STUN alone can't connect them.">🔁 TURN relay (symmetric NATs / strict networks)</summary>
+          <p style="font-size:11px;opacity:0.85;margin:6px 0">Most home networks connect directly (STUN). <b>Symmetric NATs</b> — mobile data, campus / office / carrier-grade NAT — cannot, and need a <b>TURN relay</b> both sides fall back to. Built in: PeerJS cloud TURN + OpenRelay demo TURN (shared, may be slow or limited). If joins fail on such networks, add your own TURN below (free tiers: <b>metered.ca</b>, <b>twilio.com</b>, <b>cloudflare.com/calls</b>, or self-hosted <b>coturn</b>) and press <b>Test relay</b> on both ends — you want a <b>relay</b> candidate.</p>
+          <p id="mpIceBuiltIn" style="font-size:11px;opacity:0.8;margin:4px 0"></p>
+          <label class="sidelabel" for="mpTurnUrls">Custom TURN URLs (one per line)</label>
+          <textarea id="mpTurnUrls" rows="3" placeholder="turn:your-turn-host:3478&#10;turns:your-turn-host:443?transport=tcp" style="width:100%;background:#0d141b;color:#fff;border:1px solid #3a4a5a;border-radius:8px;padding:8px;font-size:12px;box-sizing:border-box" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+            <input type="text" id="mpTurnUser" maxlength="128" placeholder="username" style="flex:1;min-width:110px" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <input type="text" id="mpTurnPass" maxlength="256" placeholder="credential / password" style="flex:1;min-width:130px" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+            <button id="mpTurnSaveBtn" class="ghost">💾 Save TURN</button>
+            <button id="mpTurnClearBtn" class="ghost">🧹 Clear</button>
+            <button id="mpTurnTestBtn" class="ghost" title="Gather ICE candidates with the live config and report host / srflx / relay.">🧪 Test relay</button>
+          </div>
+          <p id="mpTurnStatus" style="font-size:11px;opacity:0.9;margin:6px 0 0;white-space:pre-wrap"></p>
+        </details>
         <p id="mpTitleStatus" style="font-size:12px;opacity:0.8"></p>
+        </div>
+        <div id="paneCO" hidden>
+        <h3 class="secttl">⚔️ Coliseum — gladiator simulation</h3>
+        <p style="font-size:12px;opacity:0.85">A separate mode: no world, no spawns, no hero to protect. Pick which mobs, bosses and heroes fight on each side of the sand — they face off with live combat math.</p>
+        <div id="coliseumCfg"></div>
+        <div style="margin-top:8px;display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap">
+          <button id="coliAddBtn" class="ghost">➕ Add fighter</button>
+          <button id="coliPre121" class="ghost" title="werewolf vs wose, dragon band">🐺🐺 1v1 heroes</button>
+          <button id="coliPre44" class="ghost" title="2v2 wild mobs">👹 2v2 mobs</button>
+          <button id="coliEnterBtn">⚔️ Enter the coliseum</button>
+        </div>
+        <p style="font-size:11px;opacity:0.7">Aquatic/diver/burrower kinds are excluded (no water, magma or earth to hide in); mirage_dancer, peter_the_fallen and goddess are excluded (hero-coupled mechanics).</p>
+        <p id="coliseumStatus" style="font-size:12px;opacity:0.8"></p>
         </div>
         <div id="panePR" hidden>
         <h3 class="secttl">🛠️ Practice grounds</h3>
@@ -1703,10 +2066,14 @@ try {
         <label class="checkrow" title="Applies to ALL worlds on this machine. When off, entering a world never pops the Wayfarer Training invite — start it anytime via ❓ Help → 🎓 Tutorial or ☰ → 🎓 Training."><input type="checkbox" id="titleTutToggle" checked> Tutorial prompts (all worlds)</label>
         <label class="sidelabel" for="titleAutosaveSel">💾 Autosave</label>
         <select id="titleAutosaveSel" title="How often the game saves by itself. Manual saves (☰ → Save now, Save & title, slot switches, death) always still happen."><option value="0">Off (manual saves only)</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="120">Every 2 minutes</option><option value="300">Every 5 minutes</option></select>
+        <label class="sidelabel" for="titleSingleToggle">⚙️ Performance</label>
+        <label class="checkrow" title="Run the whole game on the main thread: no worker threads, and world loading / streaming / saving run one step at a time instead of in parallel. Try this if walking into new areas hitches or loads slowly — some processors run faster single-threaded. Takes effect immediately."><input type="checkbox" id="titleSingleToggle"> Single-threaded mode</label>
         <p class="sidehint">Theme, tutorial prompts + autosave can also be changed in-game via <b>☰</b>.</p>
         <p class="sidehint">⌨️ Press <b>F11</b> to toggle fullscreen. In a browser this avoids hijacking <span class="kbd">Esc</span> (Esc opens the menu).</p>
-      </aside>
+       </aside>
     </div>
+   </div>
+    
    </div>
   </div>
 
@@ -1762,7 +2129,7 @@ try {
 </div>
 
 <div class="modal" id="playerTradeModal" hidden>
-  <div class="card" style="max-width:640px">
+  <div class="card" style="max-width:1060px">
     <h2 id="ptTitle">⚖️ Player trade</h2>
     <div id="ptBody"></div>
     <div style="margin-top:8px">
@@ -1774,11 +2141,14 @@ try {
 <div class="modal" id="partyModal" hidden>
   <div class="card">
     <h2>Your party <span id="partyHint" style="font-size:12px;opacity:0.75"></span></h2>
-    <div style="font-size:12px;opacity:0.8">You, up to 4 friends and your tamed beasts fight together. Pick People, Beasts or Rooms, then tap a box.</div>
-    <div class="menu-eyebrow tabs">① Who — people, beasts, or rooms (tabs, keys 1–9)</div>
-    <div id="partyKindNav" class="party-nav seg" role="tablist" aria-label="Party view: people, beasts, rooms"></div>
-    <div id="partyTabs" role="tablist" aria-label="Party boxes"></div>
-    <div id="partyList"></div>
+    <div style="font-size:12px;opacity:0.8">You fight beside up to 4 friends and your travelling beasts. Pick People or Beasts, tap a card — care, gear and mounts open on the right.</div>
+    <div class="menu-eyebrow tabs">① Roster — tap a card, details open on the right (keys 1–9)</div>
+    <div id="partyKindNav" class="party-nav seg" role="tablist" aria-label="Party view: people, beasts"></div>
+    <div id="partyBanner"></div>
+    <div class="partycols">
+      <div id="partyTabs" role="tablist" aria-label="Roster"></div>
+      <div id="partyList"></div>
+    </div>
     <button id="partyClose" class="ghost">Close (P)</button>
   </div>
 </div>
@@ -1797,7 +2167,7 @@ try {
   <div class="card" style="max-width:940px">
     <h2 class="maphead">🗺️ Known world <button id="mapCloseTop" class="ghost" title="Close (M)">✕</button></h2>
     <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px">
-      <input id="mapSearch" placeholder="🔍 search known places…" autocomplete="off" style="flex:1;max-width:100%">
+      <input id="mapSearch" placeholder="🔍 search hearths (even unexplored)…" autocomplete="off" style="flex:1;max-width:100%">
     </div>
     <div id="mapSearchResults" style="display:flex;flex-direction:column;gap:4px;margin-bottom:6px;max-height:150px;overflow-y:auto"></div>
     <div id="mapTeleportPrompt" hidden style="margin-bottom:6px;padding:8px;border:1px solid #c9a86a;border-radius:8px;background:rgba(40,30,10,0.6);font-size:13px"></div>
@@ -1810,7 +2180,7 @@ try {
       <button id="mapZoomOut" class="ghost">➖</button>
       <button id="mapClose" class="ghost">Close (M)</button>
     </div>
-    <details class="maplegend"><summary>Service pins (this map + minimap)</summary><p>🪙 market · 🛏️ inn · 🏛️ guildhall · 🏰 castle/court · 🏤 chancery/courthouse · 🛡️ barracks/watch · ⚓ harbor · ⚒️ forge · 📖 books · ✨ arcane · 🌑 black market · ⚔️ dojo · 🍵 tea · 🛁 bath · ⛪ chapel · 🌊 tide temple · ⛩️ shrine · 🔮 rune circle · 🐴 stable · 🧬 beast lodge<br>Drag to pan · pinch or ➕/➖ to zoom · arrow keys pan · +/− zoom · 0 recenter — tap a glowing hearth dot to travel there · gold dots are hearths, purple a delve · step through a ✨ portal, or open this map from one</p></details>
+    <details class="maplegend"><summary>Service pins (this map + minimap)</summary><p>🪙 market · 🛏️ inn · 🏛️ guildhall · 🏰 castle/court · 🏤 chancery/courthouse · 🛡️ barracks/watch · ⚓ harbor · ⚒️ forge · 📖 books · ✨ arcane · 🌑 black market · ⚔️ dojo · 🍵 tea · 🛁 bath · ⛪ chapel · 🌊 tide temple · ⛩️ shrine · 🔮 rune circle · 🐴 stable · 🧬 hatchery<br>Drag to pan · pinch or ➕/➖ to zoom · arrow keys pan · +/− zoom · 0 recenter — tap a glowing hearth dot to travel there · gold dots are hearths, purple a delve · step through a ✨ portal, or open this map from one</p></details>
   </div>
 </div>
 
@@ -1855,7 +2225,7 @@ try {
 <div class="modal" id="stableModal" hidden>
   <div class="card" style="max-width:700px">
     <h2 id="stableTitle">🐴 Stable</h2>
-    <p id="stableDesc" style="font-size:12px;opacity:0.8">Tamed beasts rest here in bought pen grids (every pen cell and every new box costs gold — first row of each box is free). The <b>🐴 Horse Market</b> tab buys stable-bred horses (more HP, faster, tougher — but no attack training) and pays gold for your horses by level. Only horses ever trade. Breeding happens at the <b>🧬 Beast Lodge</b>. Bought horses count as tamed.</p>
+    <p id="stableDesc" style="font-size:12px;opacity:0.8">Tamed beasts rest here in bought pen grids (every pen cell and every new box costs gold — first row of each box is free). The <b>🐴 Horse Market</b> tab buys stable-bred horses (more HP, faster, tougher — but no attack training) and pays gold for your horses by level. Only horses ever trade. The <b>🏹 Tack</b> tab sells low-tier whips + bows. Breeding + hatchlings live at the <b>🧬 Hatchery</b>. Bought horses count as tamed.</p>
     <div id="stableList"></div>
     <div style="margin-top:8px"><button id="stableCloseBtn" class="ghost">Close (Esc)</button></div>
   </div>
@@ -1908,16 +2278,26 @@ try {
 <div class="modal" id="invModal" hidden>
   <div class="card">
     <h2>Inventory <span style="font-size:12px;opacity:0.75">chop trees · loot chests · read tomes</span></h2>
-    <div class="menu-eyebrow items">Worn — what you have equipped</div>
-    <h3 style="display:none">Equipped</h3>
-    <div id="invEquip"></div>
-    <div class="menu-eyebrow items">Pockets — your things (filter, then tap to inspect)</div>
-    <h3 style="display:none">Pockets</h3>
-    <input id="invSearch" class="invsearch" type="text" placeholder="🔍 Search pockets by name…" autocomplete="off" aria-label="Search pockets">
-    <div id="invTabs" class="itabs"></div>
-    <div class="invwrap"><div id="invList"></div><div id="invSide" class="invside"></div></div>
-    <div id="invAbilities"></div>
-    <div id="invCraft"></div>
+    <div class="invcols">
+      <div class="invleft">
+        <div class="menu-eyebrow items">Pockets — your things (filter, then tap to inspect)</div>
+        <h3 style="display:none">Pockets</h3>
+        <div id="invTabs" class="itabs"></div>
+        <input id="invSearch" class="invsearch" type="text" placeholder="🔍 Search pockets by name…" autocomplete="off" aria-label="Search pockets">
+        <div class="invwrap"><div id="invList"></div><div id="invSide" class="invside"></div></div>
+        <div id="invAbilities"></div>
+        <div id="invCraft"></div>
+        <div id="invHotbarWrap">
+          <div class="menu-eyebrow items">Hotbar — what's on your keys (drag items &amp; spells here, or tap a slot then tap an item)</div>
+          <div id="invHotbar"></div>
+        </div>
+      </div>
+      <aside class="invright">
+        <div class="menu-eyebrow items">Worn — tap a slot to inspect it, Unequip to doff</div>
+        <h3 style="display:none">Equipped</h3>
+        <div id="invEquip"></div>
+      </aside>
+    </div>
     <div style="margin-top:8px"><button id="invClose" class="ghost">Close (I)</button></div>
   </div>
 </div>
@@ -1979,22 +2359,26 @@ try {
   </div>
 </div>
 
- <div class="modal" id="heroCreatorModal" hidden>
-   <div class="card" style="max-width:660px">
+  <div class="modal" id="heroCreatorModal" hidden>
+    <div class="card" style="max-width:1120px">
     <h2 id="hcTitle">Name your hero</h2>
     <p id="hcSub" style="font-size:12px;opacity:0.8;margin:0">Name them, then dress them — borrow any NPC outfit, pick hair, colors and extras. The preview is exactly what fellow travelers will see.</p>
     <div class="hc-layout">
-      <canvas id="hcPreview" width="128" height="160"></canvas>
+      <div class="hc-side">
+        <canvas id="hcPreview" width="160" height="200"></canvas>
+        <div id="hcRaceDesc"></div>
+      </div>
       <div class="hc-fields">
         <label class="hc-label">Name
           <input type="text" id="hcName" maxlength="16" placeholder="Wanderer" autocomplete="off">
         </label>
         <div class="hc-label">Race
-          <div class="hc-races" id="hcRaces"></div>
+          <div class="hc-race-row">
+            <div class="hc-races" id="hcRaces"></div>
+          </div>
         </div>
-        <div id="hcRaceDesc"></div>
         <div class="hc-label">Gender
-          <div class="hc-races" id="hcGenders"></div>
+          <div class="hc-races hc-genders" id="hcGenders"></div>
         </div>
         <label class="hc-label">Outfit (any NPC style)
           <select id="hcOutfit"></select>
@@ -2012,6 +2396,13 @@ try {
       <label class="hc-swatch" id="hcSkinLabel">🧑 Skin <input type="color" id="hcSkin" value="#f2c89b"></label>
       <label class="hc-swatch" id="hcHairLabel">💇 Hair <input type="color" id="hcHairColor" value="#2e2e2e"></label>
       <label class="hc-swatch">👁️ Eyes <input type="color" id="hcEyeColor" value="#111111"></label>
+    </div>
+    <div class="hc-label" id="hcSeedRow" style="margin-top:8px">World seed — same seed, same world
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="text" id="hcSeed" maxlength="32" placeholder="random — or type a seed to replay a world" autocomplete="off" spellcheck="false" style="flex:1">
+        <button id="hcSeedDice" class="ghost" type="button" title="Roll a fresh random seed">🎲</button>
+      </div>
+      <div style="font-size:11px;opacity:0.7">Leave blank for a fresh random world. To replay a world, enter its exact seed.</div>
     </div>
     <div class="hc-row">
       <button id="hcRandomBtn" class="ghost">🎲 Surprise me</button>
@@ -2045,8 +2436,8 @@ try {
     <p>👤 header <b>▾/▸</b> collapses the hero panel (it starts expanded); drag the minimap's <b>⤡</b> corner to resize it. Top-left order is ☰ menu, 💾 save, 🔔 notifications, 📜 quests, 🛠️ practice setup (practice worlds only), ❓ help, then the 📍 location box — click the location box (or the minimap, or <span class="kbd">M</span>) for the full map. Loot from chests and corpses also lands in a card under the minimap for a few seconds.</p>
   <p>🔔 Notices scroll past as a single line at the very top — nothing stacks up. The 🔔 button (upper-left, or <span class="kbd">N</span>) opens the full notification history.</p>
     <p>🌍 The AI dreams each region as you enter it: names, lore, NPCs, rumors — all saved by coordinates. Villages, towns, cities, canal watergates, sakura towns and dwarven fortresses hide out in the wilds — follow the map's gold ⌂ ♛ 🌊 🌸 ⛰ hearths (each labelled 🐴 on the map). Purple 🕳️ tiles are dungeon entrances. On the map: drag to pan, wheel to zoom.</p>
-    <p>🐴 Every hearth keeps one <b>Stable</b> beast lodge — look for the floating 🐴 over its hay pen, or follow the party panel's <b>Find Stable →</b> compass. Press <b>E</b> at the pen nexus to store, retrieve, ride or release tamed beasts (stabled beasts mend even from 0 HP). Guards, hunters and travelers may ride their own mounts — a 🐴 in their nameplate.</p>
-    <p>🗺️ Danger has an address: towns are safe (~lv3), deep forests ~10, deserts ~20, the seven highlands (mountains, volcanoes, frostcrown glaciers, blightmire bogs, stormcrag cliffs, crystal scars, umbral wastes) ~40-46 (up to 50) — past that, bring a party and a will (dungeons). Each highland's lv-70 ancient wears its weather as a warning ring: if the air itself starts hurting, turn back or press on.</p>
+    <p>🐴 Every hearth keeps one <b>Stable</b> — look for the floating 🐴 over its hay pen, or follow the party panel's <b>Find Stable →</b> compass. Press <b>E</b> at the pen nexus to store, retrieve, ride or release tamed beasts (stabled beasts mend even from 0 HP). The <b>🏹 Tack</b> tab sells low-tier whips + bows there. Bigger hearths also keep a <b>🧬 Hatchery</b> beside it: breed same-kin beasts, hatch low-level slimes, wolves and crabs, same 📦 Boxes. Guards, hunters and travelers may ride their own mounts — a 🐴 in their nameplate.</p>
+    <p>🗺️ Danger has an address: towns are safe (~lv3), deep forests ~10, deserts ~20, the seven highlands (mountains, volcanoes, frostcrown glaciers, blightmire bogs, stormcrag cliffs, crystal scars, umbral wastes) ~40-46 (up to 50) — past that, bring a party and a will (dungeons). Each highland's lv-75 ancient wears its weather as a warning ring: if the air itself starts hurting, turn back or press on.</p>
     <p>🌓 A full day lasts <b>24 minutes</b> — the clock sits <b>top-center</b>. Evenings run orange, nights dark blue. The undead (skeletons, wraiths) rise only at <b>night or in dark places</b> (dungeons, deep-forest gloom); dire wolves den only in <b>forests</b>; goblins and slimes roam forests, plains and dungeons. 🔥 <b>Torches</b> push back the dark: bind one to a hotbar slot, press its key, then <b>click a nearby spot</b> to plant it — it lights the ground around it until you pick it back up with <span class="kbd">E</span>. Whittle spares from 🪵 wood (Inventory → Crafting).</p>
     <p>🏹 Bows are real bows now: equip one, bind arrows to hotbar slots (<span class="kbd">1</span>–<span class="kbd">9</span>) in 🎒 Inventory, and fire — arrows are spent in slot order, so the earliest slot's stack goes first. Venom/cinder/frost arrows poison, burn and freeze.</p>
     <p>☠️ Status cuts both ways: poison (% max HP/s), burn (flat dmg/s + lowers END), freeze (can't move/act), paralyze (lowers AGI+STR), blindness (short sight; your screen edges blacken). Cure with Cleanse/Panacea spells, cures (Inventory → 🔨 Crafting), curative herbs, or kind clerics. 🪓 Trees fall to your blade — wood fuels bombs and arrows. 🌿 Wild herbs glimmer in forests and meadows: press <span class="kbd">E</span> to gather them (they regrow in a few minutes) — chew raw for +15% HP, or gather sage/cinder/calm/bright herbs to cure poison/burn/paralyze/blindness, or brew them into cures (Inventory → Crafting). Herbalists sell curative herbs by the armful. 🎒 Bind potions, bombs, arrows and gear to hotkeys <span class="kbd">1</span>-<span class="kbd">9</span> from the inventory.</p>
@@ -2136,6 +2527,10 @@ try {
       <span style="font-size:13px">💾 Autosave every</span>
       <select id="menuAutosaveSel" title="How often the game saves by itself. Manual saves (Save now, Save & title, slot switches, death) always still happen."><option value="0">Off (manual saves only)</option><option value="15">Every 15 seconds</option><option value="30">Every 30 seconds</option><option value="60">Every minute</option><option value="120">Every 2 minutes</option><option value="300">Every 5 minutes</option></select>
     </div>
+    <h3 class="secttl">⚙️ Performance</h3>
+    <div class="soundrow">
+      <label class="checkrow" style="flex:1" title="Run the whole game on the main thread: no worker threads, and world loading / streaming / saving run one step at a time instead of in parallel. Try this if walking into new areas hitches or loads slowly — some processors run faster single-threaded. Takes effect immediately."><input type="checkbox" id="menuSingleToggle"> Single-threaded mode</label>
+    </div>
     <h3 class="secttl">💾 Save files</h3>
     <div id="menuSlots"></div>
     <p style="font-size:11px;opacity:0.7">Loading a slot saves your current game first. Deleting a slot erases its world forever. 📤 exports a slot to a backup file · 📥 imports a backup into that slot (overwrites).</p>
@@ -2213,6 +2608,7 @@ try {
       <button id="practiceHealBtn" class="ghost">💚 Heal full</button>
       <button id="practiceCureBtn" class="ghost">🌿 Cure all</button>
       <button id="practiceGodBtn" class="ghost" title="Take no damage at all — for testing builds against anything. Practice worlds only.">🛡️ Invincible: OFF</button>
+      <button id="practiceOneShotBtn" class="ghost" title="One-shot anything you hit — mobs, bosses, walls, trees, furniture. Practice worlds only.">💥 One-shot: OFF</button>
       <button id="practicePerkBtn" class="ghost" title="Refund every spent rank from all spell + weapon trees back into skill points">↩️ Refund all perks</button>
       <button id="practiceStatsBtn" class="ghost" title="Reset all attributes to base + racial bonus and refund every spent stat point">↩️ Reset stats</button>
     </div>
@@ -2254,78 +2650,105 @@ try {
 </div>
 
 <!-- load order matters (engine compat first, game before ui/codex, net last) -->
+<!-- CACHE: every src script carries ?v=<changelog-version> so a new save can
+     never run mixed-vintage code (stale ui.js + fresh index.html renders stale
+     widgets). When you bump the changelog-version above, mass-replace
+     ?v=391 with the new number across the tags below. -->
 <!-- core -->
-<script src="src/tauri-bridge.js"></script>
-<script src="src/update-check.js"></script>
-<script src="src/core/canvas_compat.js"></script>
-<script src="src/core/kv_local.js"></script>
-<script src="src/core/config.js"></script>
-<script src="src/core/appearance.js"></script>
-<script src="src/core/status.js"></script>
-<script src="src/core/races.js"></script>
+<script src="src/tauri-bridge.js?v=391"></script>
+<script src="src/update-check.js?v=391"></script>
+<script src="src/core/canvas_compat.js?v=391"></script>
+<script src="src/core/kv_local.js?v=391"></script>
+<script src="src/core/config.js?v=391"></script>
+<script src="src/core/appearance.js?v=391"></script>
+<script src="src/core/time.js?v=391"></script>
+<script src="src/core/status.js?v=391"></script>
+<script src="src/core/races.js?v=391"></script>
 <!-- sprites: base + actors + animation -->
-<script src="src/sprites/sprites.js"></script>
-<script src="src/sprites/icons.js"></script>
-<script src="src/actors/bosses.js"></script>
-<script src="src/actors/mobs.js"></script>
-<script src="src/actors/mobs2.js"></script>
-<script src="src/sprites/sprite_overhaul.js"></script>
-<script src="src/sprites/anim.js"></script>
-<script src="src/sprites/anim_sprites.js"></script>
+<script src="src/sprites/sprites.js?v=391"></script>
+<script src="src/sprites/icons.js?v=391"></script>
+<script src="src/actors/bosses.js?v=391"></script>
+<script src="src/actors/mobs.js?v=391"></script>
+<script src="src/actors/mobs2.js?v=391"></script>
+<script src="src/sprites/sprite_overhaul.js?v=391"></script>
+<script src="src/sprites/anim.js?v=391"></script>
+<script src="src/sprites/anim_sprites.js?v=391"></script>
 <!-- world -->
-<script src="src/core/thread_pool.js"></script>
-<script src="src/world/world.js"></script>
-<script src="src/world/buildings.js"></script>
-<script src="src/world/schedule.js"></script>
-<script src="src/world/entities.js"></script>
-<script src="src/world/items.js"></script>
+<script src="src/core/thread_pool.js?v=391"></script>
+<script src="src/world/world.js?v=391"></script>
+<script src="src/world/buildings.js?v=391"></script>
+<script src="src/world/schedule.js?v=391"></script>
+<script src="src/world/entities.js?v=391"></script>
+<script src="src/world/items.js?v=391"></script>
 <!-- dims: hell + heaven -->
-<script src="src/dims/hell/hell.js"></script>
-<script src="src/dims/hell/hell_mobs.js"></script>
-<script src="src/dims/hell/hell_sprites.js"></script>
-<script src="src/dims/hell/hell_bosses.js"></script>
-<script src="src/dims/heaven/heaven.js"></script>
-<script src="src/dims/heaven/heaven_mobs.js"></script>
-    <script src="src/dims/heaven/heaven_sprites.js"></script>
+<script src="src/dims/hell/hell.js?v=391"></script>
+<script src="src/dims/hell/hell_mobs.js?v=391"></script>
+<script src="src/dims/hell/hell_sprites.js?v=391"></script>
+<script src="src/dims/hell/hell_bosses.js?v=391"></script>
+<script src="src/dims/hell/sin.js?v=391"></script>
+<script src="src/dims/heaven/heaven.js?v=391"></script>
+<script src="src/dims/heaven/heaven_mobs.js?v=391"></script>
+    <script src="src/dims/heaven/heaven_sprites.js?v=391"></script>
+<!-- v29 mirage castles: desert shimmer POIs + the Mirage Dancer saga -->
+<script src="src/dims/mirage/mirage.js?v=391"></script>
+<!-- Root Hollow: great world-trees in forests + the wose/kinnatma spirit grove -->
+<script src="src/world/grove.js?v=391"></script>
 <!-- boss data: src/data/bosses.yaml (one-time fetch at load) overrides the compiled boss tables -->
-<script src="src/app/boss_data.js"></script>
+<script src="src/app/boss_data.js?v=391"></script>
 <!-- systems: trade/shops/names/chat/lore/quests/story -->
-<script src="src/world/trade.js"></script>
-<script src="src/world/shops.js"></script>
-<script src="src/world/names.js"></script>
-<script src="src/world/prexzy.js"></script>
-<script src="src/world/lore_pool.js"></script>
-<script src="src/world/ai_director.js"></script>
-<script src="src/world/quests.js"></script>
-<script src="src/world/main_story.js"></script>
+<script src="src/world/trade.js?v=391"></script>
+<script src="src/world/shops.js?v=391"></script>
+<script src="src/world/names.js?v=391"></script>
+<script src="src/world/prexzy.js?v=391"></script>
+<script src="src/world/lore_pool.js?v=391"></script>
+<script src="src/world/ai_director.js?v=391"></script>
+<script src="src/world/quests.js?v=391"></script>
+<script src="src/world/main_story.js?v=391"></script>
 <!-- sprite passes (late overrides, outermost last) -->
-<script src="src/sprites/sprite_boss_realism.js"></script>
-<script src="src/sprites/sprite_goddess_bar.js"></script>
-<script src="src/sprites/sprite_realism_22.js"></script>
-<script src="src/sprites/sprite_realism_11.js"></script>
-<script src="src/sprites/sprite_hell_parity.js"></script>
-<script src="src/sprites/sprite_hell_parity2.js"></script>
-<script src="src/sprites/sprite_celestial_parity.js"></script>
-<script src="src/sprites/sprite_goddess_parity15a.js"></script>
-<script src="src/sprites/sprite_goddess_parity15b.js"></script>
-<script src="src/sprites/sprite_goddess_parity15c.js"></script>
-<script src="src/sprites/sprite_peter_final.js"></script>
-<script src="src/sprites/sprite_ink_outline.js"></script>
+<script src="src/sprites/sprite_boss_realism.js?v=391"></script>
+<script src="src/sprites/sprite_goddess_bar.js?v=391"></script>
+<script src="src/sprites/sprite_realism_22.js?v=391"></script>
+<script src="src/sprites/sprite_realism_11.js?v=391"></script>
+<script src="src/sprites/sprite_hell_parity.js?v=391"></script>
+<script src="src/sprites/sprite_hell_parity2.js?v=391"></script>
+<script src="src/sprites/sprite_celestial_parity.js?v=391"></script>
+<script src="src/sprites/sprite_goddess_parity15a.js?v=391"></script>
+<script src="src/sprites/sprite_goddess_parity15b.js?v=391"></script>
+<script src="src/sprites/sprite_goddess_parity15c.js?v=391"></script>
+<script src="src/sprites/sprite_peter_final.js?v=391"></script>
+<script src="src/sprites/sprite_boss_hd15.js?v=391"></script>
+<script src="src/sprites/sprite_boss_proportion_fix.js?v=391"></script>
+<script src="src/sprites/sprite_boss_hd14.js?v=035"></script>
+<script src="src/sprites/sprite_boss_hd16.js?v=391"></script>
+<script src="src/sprites/sprite_mistress.js?v=391"></script>
+<script src="src/sprites/sprite_mob27a_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_mob27b_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_mob10_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_ten_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_ten2_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_horse_redesign.js?v=391"></script>
+<script src="src/sprites/sprite_ink_outline.js?v=391"></script>
+<script src="src/sprites/sprite_dragons_fearsome.js?v=391"></script>
 <!-- content -->
-<script src="src/world/lorebooks.js"></script>
-<script src="src/world/guild.js"></script>
+<script src="src/world/lorebooks.js?v=391"></script>
+<script src="src/world/guild.js?v=391"></script>
 <!-- app -->
-<script src="src/app/game.js"></script>
-<script src="src/core/audio.js"></script>
-<script src="src/core/theme.js"></script>
-<script src="src/app/ui.js"></script>
-<script src="src/app/codex.js"></script>
-<script src="src/app/changelog.js"></script>
+<script src="src/app/game.js?v=391"></script>
+<script src="src/app/coliseum_builds.js?v=391"></script>
+<script src="src/app/coliseum.js?v=391"></script>
+<script src="src/core/audio.js?v=391"></script>
+<script src="src/core/theme.js?v=391"></script>
+<script src="src/app/ui.js?v=391"></script>
+<script src="src/tools/npc_monitor.js?v=391"></script>
+<script src="src/app/codex.js?v=391"></script>
+<script src="src/app/changelog.js?v=391"></script>
 <!-- net -->
-<script src="src/lib/peerjs.min.js"></script>
-<script src="src/net/mp_host.js"></script>
-<script src="src/net/mp_net.js"></script>
-<script src="src/net/multiplayer.js"></script>
+
+<script src="src/lib/peerjs.min.js?v=391"></script>
+<script src="src/net/ice.js?v=391"></script>
+<script src="src/net/mp_host.js?v=391"></script>
+<script src="src/net/mp_net.js?v=391"></script>
+<script src="src/net/multiplayer.js?v=391"></script>
 <script>
   window.GameCanvas = document.getElementById("game");
   function resizeCanvas() {

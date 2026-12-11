@@ -10,7 +10,7 @@
     r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
     return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
   }
-  function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+  function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
 
   const D = {};
 
@@ -891,6 +891,89 @@
     px(g,26+gl,12-lift,2,18,"#8a5a33"); px(g,24+gl,7-lift,7,7,glow); px(g,25+gl,8-lift,5,5,"#fff"); px(g,26+gl,9-lift,3,3,"#7fd4ff"); px(g,26+gl,9-lift,1,1,"#fff");
     px(g,26+gl,18-lift,2,2,"#c9a227");
   };
+  // MIRAGE DANCER v1 (goddess bar: rose-gold aura+shadow, ~115 rects): the
+  // lady of the shimmer — devastatingly beautiful desert enchantress. Bronze
+  // skin, night-dark hair with gold bands, jeweled dance-top, bare midriff,
+  // coin-layered skirt over a flowing overskirt, sheer veils thrown wide on
+  // attack, gold circlet with a veiled gem, anklets and bare feet.
+  D.mirage_dancer = (g,tint,ph)=>{
+    const P=window.Anim.normP(ph), A=window.Anim.limb(P), hb=window.Anim.hbob(P);
+    const skin="#d99a6a", skinD="#a86a42", skinL="#f0c090";
+    const hair="#1a0f24", hairL="#4a2a5a";
+    const rose="#e88bb0", roseD="#b05a7a", gold="#ffd93d", goldD="#c9962e", ivory="#fff2c8";
+    const sway=window.Anim.seg(P,0,1), lift=P.atk?3:0;
+    const gl=P.moving?([0,1,0,-1][P.f&3]):0;
+    // rose-gold aura + shadow + sparkles
+    g.fillStyle="rgba(232,139,176,0.20)"; g.beginPath(); g.ellipse(16,22+hb,13,14,0,0,7); g.fill();
+    g.fillStyle="rgba(255,217,61,0.10)"; g.beginPath(); g.ellipse(16,24+hb,8,10,0,0,7); g.fill();
+    g.fillStyle="rgba(0,0,0,0.30)"; g.beginPath(); g.ellipse(16,37,9,2.6,0,0,7); g.fill();
+    px(g,3,26,1,1,"#ffd9ec"); px(g,28,18,1,1,"#fff"); px(g,26,33,1,1,gold);
+    // flowing overskirt: rose panels, gold hem coins, shadow pleats
+    px(g,8+gl,27,16,9,rose); px(g,8+gl,27,16,1,ivory);
+    px(g,7+gl,27,1,4,rose); px(g,24+gl,27,1,4,rose); // rounded hips
+    px(g,8+gl,27,2,9,roseD); px(g,22+gl,27,2,9,roseD);
+    px(g,11+gl+sway,29,3,7,hair); px(g,18+gl-sway,29,3,7,hair);
+    px(g,8+gl,34,16,2,gold); px(g,9+gl,34,2,1,"#fff"); px(g,14+gl,34,2,1,"#fff"); px(g,19+gl,34,2,1,"#fff");
+    px(g,9+gl,32,2,2,gold); px(g,13+gl,33,2,2,goldD); px(g,17+gl,32,2,2,gold); px(g,21+gl,33,2,2,goldD);
+    // legs: bronze, one forward in the dance step + anklets + bare feet
+    px(g,11+A.lx,30+A.ld,4,6,skin); px(g,17+A.rx,30+A.rd,4,6,skin);
+    px(g,11+A.lx,30+A.ld,1,6,skinL); px(g,20+A.rx,30+A.rd,1,6,skinD);
+    px(g,10+A.lx,34+A.ld,6,2,gold); px(g,16+A.rx,34+A.rd,6,2,gold);
+    px(g,9+A.lx,36+A.ld,7,2,skin); px(g,16+A.rx,36+A.rd,7,2,skin);
+    px(g,9+A.lx,36+A.ld,7,1,skinL);
+    // bare midriff + jeweled navel gem
+    px(g,12+gl,23,8,5,skin); px(g,12+gl,23,1,5,skinD); px(g,19+gl,23,1,5,skinL);
+    px(g,15+gl,25,2,2,gold); px(g,15+gl,25,1,1,"#fff");
+    // dance-top: rose bodice, gold trim, ivory light, cleavage gem
+    px(g,10+gl,16,12,8,rose); px(g,10+gl,16,12,2,ivory); px(g,10+gl,22,12,2,roseD);
+    px(g,10+gl,16,2,8,roseD); px(g,20+gl,16,2,8,roseD);
+    px(g,12+gl,18,8,4,goldD); px(g,13+gl,19,6,2,gold); px(g,14+gl,19,1,1,"#fff");
+    px(g,12+gl,17,3,2,ivory); px(g,18+gl,17,3,2,ivory); // bust highlights
+    px(g,15+gl,18,2,3,"#7a2e4e"); // cleavage split
+    px(g,15+gl,20,2,3,ivory); px(g,15+gl,20,1,1,rose);
+    px(g,11+gl,23,10,1,gold);
+    // coin belt + hanging coin strands
+    px(g,9+gl,25,14,2,gold); px(g,9+gl,25,14,1,"#fff2b0");
+    px(g,11+gl,27,2,3,goldD); px(g,15+gl,27,2,4,goldD); px(g,19+gl,27,2,3,goldD);
+    px(g,11+gl,29,2,1,"#fff"); px(g,15+gl,30,2,1,"#fff"); px(g,19+gl,29,2,1,"#fff");
+    // arms: bronze, dance-posed (thrown wide on atk) + gold armlets + bangles
+    px(g,3+gl+A.lax,17+A.la-lift,4,8,skin); px(g,25+gl+A.rax,17+A.ra-lift,4,8,skin);
+    px(g,3+gl+A.lax,17+A.la-lift,1,8,skinL); px(g,28+gl+A.rax,17+A.ra-lift,1,8,skinL);
+    px(g,3+gl+A.lax,19+A.la-lift,4,2,gold); px(g,25+gl+A.rax,19+A.ra-lift,4,2,gold);
+    px(g,3+gl+A.lax,24+A.la-lift,4,1,gold); px(g,25+gl+A.rax,24+A.ra-lift,4,1,gold);
+    // sheer veils streaming from the wrists (thrown UP on atk)
+    g.fillStyle="rgba(255,217,236,0.55)";
+    g.fillRect(0+gl+A.lax,12+A.la-lift*2,4,10); g.fillRect(28+gl+A.rax,12+A.ra-lift*2,4,10);
+    px(g,1+gl+A.lax,12+A.la-lift*2,2,2,ivory); px(g,29+gl+A.rax,12+A.ra-lift*2,2,2,ivory);
+    // neck + face: bronze beauty, blush, full inviting smile
+    px(g,14+A.hx,14+hb,4,3,skin); px(g,14+A.hx,14+hb,4,1,skinD);
+    px(g,10+A.hx,6+hb,12,10,skin); px(g,10+A.hx,6+hb,12,2,skinL); px(g,10+A.hx,14+hb,12,2,skinD);
+    px(g,10+A.hx,6+hb,2,10,skinD); px(g,20+A.hx,6+hb,2,10,skinD);
+    px(g,11+A.hx,12+hb,2,2,"#ff9ab0"); px(g,19+A.hx,12+hb,2,2,"#ff9ab0");
+    px(g,14+A.hx,14+hb+(P.atk?1:0),4,1,"#a02040"); px(g,15+A.hx,14+hb+(P.atk?1:0),2,1,"#ff8ab0");
+    // eyes: dark-lashed amber gaze, glints, kohl liner + brows
+    px(g,12+A.hx,9+hb,3,1,"#2a1a10"); px(g,18+A.hx,9+hb,3,1,"#2a1a10");
+    g.fillStyle="#e89a1a"; g.fillRect(12+A.hx,9+hb,3,3); g.fillRect(18+A.hx,9+hb,3,3);
+    g.fillStyle="#2a1408"; g.fillRect(13+A.hx,10+hb,1,2); g.fillRect(19+A.hx,10+hb,1,2);
+    g.fillStyle="#fff"; g.fillRect(12+A.hx,9+hb,1,1); g.fillRect(18+A.hx,9+hb,1,1);
+    px(g,11+A.hx,8+hb,4,1,"#2a1a10"); px(g,17+A.hx,8+hb,4,1,"#2a1a10");
+    px(g,14+A.hx,13+hb,1,2,skinD);
+    // gold jewelry: earrings + layered necklaces
+    px(g,8+A.hx,10+hb,2,4,gold); px(g,22+A.hx,10+hb,2,4,gold);
+    px(g,8+A.hx,13+hb,2,1,rose); px(g,22+A.hx,13+hb,2,1,rose);
+    px(g,13+A.hx,16+hb,6,1,gold); px(g,14+A.hx,17+hb,4,1,goldD);
+    // night-dark mane: long hair past the waist, gold bands, swaying
+    px(g,8+A.hx,2+hb,16,6,hair); px(g,8+A.hx,2+hb,16,1,hairL);
+    px(g,6+gl,6+hb,5,22,hair); px(g,21+gl,6+hb,5,22,hair);
+    px(g,6+gl,6+hb,1,22,hairL); px(g,25+gl,6+hb,1,22,hairL);
+    px(g,6+gl+sway,28+hb,5,8,hair); px(g,21+gl-sway,28+hb,5,8,hair);
+    px(g,11+gl,4+hb,10,1,gold); px(g,6+gl,16+hb,5,2,goldD); px(g,21+gl,16+hb,5,2,goldD);
+    px(g,12+gl,4+hb,2,1,"#fff"); px(g,18+gl,4+hb,2,1,"#fff");
+    // circlet + veiled forehead gem
+    px(g,10+A.hx,3+hb,12,2,gold); px(g,10+A.hx,3+hb,12,1,"#fff2b0");
+    px(g,14+A.hx,5+hb,4,3,rose); px(g,15+A.hx,5+hb,2,2,"#ffd9ec"); px(g,15+A.hx,5+hb,1,1,"#fff");
+    px(g,5+A.hx,1+hb,4,3,hair); px(g,23+A.hx,1+hb,4,3,hair);
+  };
   // INSECT BOSSES v1: broodmother, colony queen, sting emperor.
   // Each scores 8+/10 on: silhouette / theme / readability / palette / regalia / composition.
   D.tarantula_broodmother = (g,tint,ph)=>{
@@ -1003,7 +1086,7 @@
       try { hit = bossCache.get(ck); } catch (e) { hit = null; }
       if (hit) return hit;
       const c=cv(); const g=c.getContext("2d"); g.imageSmoothingEnabled=false;
-      g.clearRect(0,0,32,40);
+      try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
       g.fillStyle="rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(16,37,9,3,0,0,7); g.fill();
       try{ D[kind](g,tint||"#fff",P); }catch(e){}
       let out = c;

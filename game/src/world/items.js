@@ -13,7 +13,6 @@ window.Items = (() => {
     // dragon parts: boss-only loot (peak dragons, wyverns, hydras, ancient bosses)
     dragon_bone: { name: "Dragon Bone", icon: "🦴", type: "material", desc: "A dragon's bone, still warm. The finest blade-stock known." },
     dragon_horn: { name: "Dragon Horn", icon: "🦏", type: "material", desc: "A dragon's horn. Channels power like nothing else." },
-    dawnstone_shard: { name: "Dawnstone Shard", icon: "🌟", type: "material", price: 800, desc: "A shard of solid dawn, warm as sunrise. Falls only from the overworld bosses of heaven — the Divine Dragon, Celestial Messenger, Reservoir Leviathan and Seraph Regent. Forged dawnstone bites the unholy (5x vs undead and demons, like silver) and wards its wearer (30% less damage from them)." },
     // hides: beasts of the wilds
     wolf_hide:   { name: "Wolf Hide", icon: "🐺", type: "material", desc: "Tough hide. Straps, grips, bowstrings, leather armor." },
     // rare logs: chop the right trees in the right lands (tundra pines, volcano growths, old forest)
@@ -40,7 +39,8 @@ window.Items = (() => {
    // ---- quest items (never sold, never used — delivered, not opened) ----
    mysterious_package: { name: "Mysterious Package", icon: "📦", type: "quest", quest: true, desc: "Sealed with wax, humming faintly. Its tag names the quest it belongs to — deliver it, don't open it." },
     // ---- HELL DIMENSION (v16): fragments from delve bosses -> sphere key ----
-    hell_fragment: { name: "Hell Fragment", icon: "🩸", type: "quest", quest: true, desc: "A searing shard from the bottom of a delve (no boss kill needed — each delve pays once). Gather 12 different ones and join them into a Hell Sphere." },
+    hell_fragment: { name: "Hell Fragment", icon: "🩸", type: "quest", quest: true, desc: "A searing shard from the bottom of a surface delve (no boss kill needed — each delve pays once). Gather 12 different ones and join them into a Hell Sphere." },
+    sin_fragment: { name: "Sin Fragment", icon: "😈", type: "quest", quest: true, desc: "A cold stain of sin from the bottom of a hell delve (no boss kill needed — each hell delve pays once). It waits in the pack for its purpose." },
     hell_sphere: { name: "Hell Sphere", icon: "🔮", type: "quest", quest: true, desc: "Twelve hell fragments fused into one. It hums for the far-off hell towers — E on a tower to wake the hell dimension." },
     heavenly_sphere: { name: "Heavenly Sphere", icon: "🌅", type: "quest", quest: true, desc: "A dawn-lit sphere from the goddess herself. At a surface hearth, E opens the way to the same ground in heaven." },
     holy_water: { name: "Holy Water", icon: "💧", type: "quest", quest: true, desc: "Blessed reservoir water for the surface cathedrals. The goddess\u2019s own errand." },
@@ -90,25 +90,25 @@ window.Items = (() => {
     clear_drops: { name: "Clear Drops", icon: "👁️", type: "consumable", desc: "Cures blindness.", use: { cure: ["blind"] } },
     panacea_brew:{ name: "Panacea Brew", icon: "🌿", type: "consumable", desc: "Cures ALL status + restores 25% HP.", use: { cure: ["poison", "burn", "freeze", "paralyze", "blind"], hpPct: 0.25 } },
     // ---- arrows (ammo: bind stacks to hotbar slots; bows fire them in slot order) ----
-    arrow_iron:   { name: "Iron Arrow", icon: "➶", type: "ammo", desc: "Sturdy arrow. Bows fire these in hotbar slot order.", ammo: { power: 1.0 } },
+    arrow_iron:   { name: "Iron Arrow", icon: "➶", type: "ammo", desc: "Sturdy arrow. Bows fire these in hotbar slot order.", ammo: { power: 1.2 } },
     arrow_poison: { name: "Venom Arrow", icon: "🐍", type: "ammo", desc: "Poisons (3% max HP/s until cured). Fired before later slots.", ammo: { power: 0.9, status: { type: "poison", chance: 1, pct: 0.03, potency: 1 } } },
     arrow_cinder:{ name: "Cinder Arrow", icon: "🔥", type: "ammo", desc: "Ignites (burn dmg/s + lowers END until cured).", ammo: { power: 0.9, status: { type: "burn", chance: 1, dps: 4, potency: 1 } } },
     arrow_frost: { name: "Frost Arrow", icon: "🧊", type: "ammo", desc: "Chilling head: may freeze the victim still.", ammo: { power: 0.9, status: { type: "freeze", chance: 0.6, duration: 2, potency: 1 } } },
-    arrow_steel:  { name: "Steel Arrow", icon: "➶", type: "ammo", desc: "Hardened shaft. Bows fire these in hotbar slot order.", ammo: { power: 1.3 } },
-    arrow_silver: { name: "Silver Arrow", icon: "➶", type: "ammo", desc: "Bright shaft. Bows fire these in hotbar slot order.", ammo: { power: 1.5 } },
-    arrow_mythril:{ name: "Mythril Arrow", icon: "➶", type: "ammo", desc: "Sky-blue shaft that flies true. Bows fire these in hotbar slot order.", ammo: { power: 1.8 } },
-    arrow_dragonbone:{ name: "Dragonbone Arrow", icon: "➶", type: "ammo", desc: "A dragon's splinter, fletched. Bows fire these in hotbar slot order.", ammo: { power: 2.2 } },
-    arrow_oblivion:{ name: "Oblivion Arrow", icon: "🌌", type: "ammo", desc: "A sliver of the end, fletched in warlord sinew. Bows fire these in hotbar slot order.", ammo: { power: 2.8 } },
-    arrow_dawnstone:{ name: "Dawnstone Arrow", icon: "🌟", type: "ammo", desc: "A sunrise splinter, fletched in dawn light. Bows fire these in hotbar slot order.", ammo: { power: 3.1 } },
+    arrow_steel:  { name: "Steel Arrow", icon: "➶", type: "ammo", desc: "Hardened shaft. Bows fire these in hotbar slot order.", ammo: { power: 1.6 } },
+    arrow_silver: { name: "Silver Arrow", icon: "➶", type: "ammo", desc: "Bright shaft. Bows fire these in hotbar slot order.", ammo: { power: 1.9 } },
+    arrow_mythril:{ name: "Mythril Arrow", icon: "➶", type: "ammo", desc: "Sky-blue shaft that flies true. Bows fire these in hotbar slot order.", ammo: { power: 2.2 } },
+    arrow_dragonbone:{ name: "Dragonbone Arrow", icon: "➶", type: "ammo", desc: "A dragon's splinter, fletched. Bows fire these in hotbar slot order.", ammo: { power: 2.8 } },
+    arrow_oblivion:{ name: "Oblivion Arrow", icon: "🌌", type: "ammo", desc: "A sliver of the end, fletched in warlord sinew. Bows fire these in hotbar slot order.", ammo: { power: 3.5 } },
+    arrow_dawnstone:{ name: "Dawnstone Arrow", icon: "🌟", type: "ammo", desc: "A sunrise splinter, fletched in dawn light. Bows fire these in hotbar slot order.", ammo: { power: 3.9 } },
     // ---- thrown arms (consumables: hurled from the hand, one spent per throw) ----
     smoke_bomb:  { name: "Smoke Bomb", icon: "💨", type: "consumable", desc: "Hurls a choking cloud: blinds everyone caught (until cured). Stock up — one spent per throw.", use: { smoke: true } },
-    shuriken_iron:   { name: "Iron Shuriken", icon: "✴️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 1.0x power.", use: { shuriken: true }, shuriken: { power: 1.0 } },
-    shuriken_steel:  { name: "Steel Shuriken", icon: "❇️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 1.4x power.", use: { shuriken: true }, shuriken: { power: 1.4 } },
-    shuriken_silver: { name: "Silver Shuriken", icon: "✳️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 1.6x power.", use: { shuriken: true }, shuriken: { power: 1.6 } },
-    shuriken_mythril:{ name: "Mythril Shuriken", icon: "💫", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 2.0x power.", use: { shuriken: true }, shuriken: { power: 2.0 } },
-    shuriken_dragonbone:{ name: "Dragonbone Shuriken", icon: "☄️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 2.6x power.", use: { shuriken: true }, shuriken: { power: 2.6 } },
-    shuriken_oblivion:{ name: "Oblivion Shuriken", icon: "🌌", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 3.2x power.", use: { shuriken: true }, shuriken: { power: 3.2 } },
-    shuriken_dawnstone:{ name: "Dawnstone Shuriken", icon: "🌟", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 3.6x power.", use: { shuriken: true }, shuriken: { power: 3.6 } },
+    shuriken_iron:   { name: "Iron Shuriken", icon: "✴️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 1.2x power.", use: { shuriken: true }, shuriken: { power: 1.2 } },
+    shuriken_steel:  { name: "Steel Shuriken", icon: "❇️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 1.8x power.", use: { shuriken: true }, shuriken: { power: 1.8 } },
+    shuriken_silver: { name: "Silver Shuriken", icon: "✳️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 2.0x power.", use: { shuriken: true }, shuriken: { power: 2.0 } },
+    shuriken_mythril:{ name: "Mythril Shuriken", icon: "💫", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 2.5x power.", use: { shuriken: true }, shuriken: { power: 2.5 } },
+    shuriken_dragonbone:{ name: "Dragonbone Shuriken", icon: "☄️", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 3.3x power.", use: { shuriken: true }, shuriken: { power: 3.3 } },
+    shuriken_oblivion:{ name: "Oblivion Shuriken", icon: "🌌", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 4.0x power.", use: { shuriken: true }, shuriken: { power: 4.0 } },
+    shuriken_dawnstone:{ name: "Dawnstone Shuriken", icon: "🌟", type: "consumable", desc: "Hurl it (Use, or bind to hotbar) — one spent per throw. 4.5x power.", use: { shuriken: true }, shuriken: { power: 4.5 } },
     // ---- curative herbs (gatherable in the wilds; herbalists stock piles) ----
     sage_herb:   { name: "Sage Herb", icon: "🌱", type: "material", desc: "Bitter leaf. Cures poison. (Use: cure poison + a little HP)", usable: true, cure: ["poison"], herbHealPct: 0.08 },
     cinder_herb: { name: "Cinder Herb", icon: "🌺", type: "material", desc: "Warm petals. Cures burn. (Use: cure burn + a little HP)", usable: true, cure: ["burn"], herbHealPct: 0.08 },
@@ -116,7 +116,7 @@ window.Items = (() => {
     bright_herb: { name: "Bright Herb", icon: "🌼", type: "material", desc: "Sunlit bloom. Cures blindness. (Use: cure blindness)", usable: true, cure: ["blind"] },
     // ---- equipment (generated below: melee sets, bows, wands, staves, rings, armor) ----
     // Legacy practice blade (kept as-is for old saves / beginners).
-    wooden_sword:    { name: "Wooden Sword", icon: "🗡️", type: "equipment", slot: "weapon", wtype: "sword", mat: "wood", tierMult: 0.6, undeadMult: 0.6, dmgType: "blade", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 6 }, desc: "Practice blade. Better than a stick. (blade, 1.8 reach)" },
+    wooden_sword:    { name: "Wooden Sword", icon: "🗡️", type: "equipment", slot: "weapon", wtype: "sword", mat: "wood", tierMult: 0.6, undeadMult: 0.6, dmgType: "blade", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 8 }, desc: "Practice blade. Better than a stick. (blade, 1.8 reach)" },
     lucky_charm:   { name: "Lucky Charm", icon: "🍀", type: "equipment", slot: "trinket", bonus: { maxHp: 60, maxMp: 60 }, desc: "+60 HP, +60 MP. Feels fortunate." },
     hunter_ring:   { name: "Hunter Ring", icon: "💍", type: "equipment", slot: "trinket", ringBoost: { physical: 1.2 }, bonus: { atk: 20 }, desc: "+20 ATK, 1.2x physical damage. Keen-eyed." },
     scholar_amulet:{ name: "Scholar Amulet", icon: "📿", type: "equipment", slot: "trinket", ringBoost: { ice: 1.15, electric: 1.15 }, bonus: { maxMp: 80, def: 4, matk: 24 }, desc: "+24 MATK, +80 MP, +4 DEF, 1.15x ice/electric spells." },
@@ -193,7 +193,7 @@ window.Items = (() => {
     spear:  { label: "Spear", icon: "🔱", base: 8, range: 3.0, cd: 0.5, dmgType: "pierce", arc: 0.35, blurb: "Longest reach of any melee: a narrow thrusting line (no sweep), slow swing, heavy hits." },
   };
   const MAT_ID = { rusty: "rusted", iron: "iron", steel: "steel", silver: "silver", mythril: "mythril", dragonbone: "dragonbone", oblivion: "oblivion", dawnstone: "dawnstone" };
-  // Flat boosts grow smoothly by tier (rusty ~+4, iron ~+12, steel ~+30, silver ~+42, mythril ~+75, dragonbone ~+163)
+  // Flat boosts grow smoothly by tier (rusty +8, iron +23, steel +56, silver +79, mythril +140, dragonbone +306, oblivion +600, dawnstone +750)
   // on top of base x mult, so late-game blades stay relevant. Multipliers unchanged.
   // Slow-swing compensation lives in two places: FAM_DMG equalizes swing speed
   // (family mult ∝ swing time, so the wielder's own ATK deals the same DPS in
@@ -203,7 +203,7 @@ window.Items = (() => {
   // where small base gaps loom larger). Bows are the deliberate exception:
   // ranged safety means bow DPS is tuned to dagger parity, never above it.
   const TYPE_DMG_BONUS = { dagger: 0, whip: 0.03, sword: 0.04, axe: 0.06, spear: 0.08, hammer: 0.10 };
-  const MELEE_FLAT = { rusty: 6, iron: 18, steel: 45, silver: 63, mythril: 112, dragonbone: 245, oblivion: 480, dawnstone: 600 };
+  const MELEE_FLAT = { rusty: 8, iron: 23, steel: 56, silver: 79, mythril: 140, dragonbone: 306, oblivion: 600, dawnstone: 750 };
   const MAT_NAME = { rusty: "Rusted", iron: "Iron", steel: "Steel", silver: "Silver", mythril: "Mythril", dragonbone: "Dragon's Bone", oblivion: "Oblivion", dawnstone: "Dawnstone" };
   const WICON = { dagger: "🔪", sword: "🗡️", axe: "🪓", hammer: "🔨", spear: "🔱", whip: "🪢" };
   // effective display reach: sweeping families (whips) lash past base range
@@ -215,9 +215,9 @@ window.Items = (() => {
         : (m.mat === "steel" && wt === "sword") ? "steel_sword"
         : `${MAT_ID[m.mat]}_${wt}`;
       const atk = Math.max(1, Math.round((w.base * m.mult + (MELEE_FLAT[m.mat] || 0)) * (1 + (TYPE_DMG_BONUS[wt] || 0))));
-      const extra = (id === "steel_sword") ? ", +120 HP" : "";
+      const extra = (id === "steel_sword") ? ", +150 HP" : "";
       const bonus = { atk };
-      if (id === "steel_sword") bonus.maxHp = 120;
+      if (id === "steel_sword") bonus.maxHp = 150;
       const undeadTxt = (m.mat === "silver" || m.mat === "dawnstone") ? " 5x vs undead and demons!" : "";
       ITEMS[id] = {
         name: `${MAT_NAME[m.mat]} ${w.label}`, icon: wt === "sword" && m.mat === "steel" ? "🏅" : (WICON[wt] || "🗡️"),
@@ -256,14 +256,14 @@ window.Items = (() => {
   // safety earns no slow-swing bonus. Better arrows / enchanted bows /
   // legendaries still rise above that line.
   const BOWS = [
-    { id: "old_bow", name: "Old Bow", atk: 15, range: 8, speed: 1, power: 1, price: 120, desc: "Creaky but honest. (1x speed, 1x power) Ranged: DPS ≈ same-tier dagger." },
-    { id: "oak_bow", name: "Oak Bow (Wood and Flax)", atk: 21, range: 9, speed: 1.1, power: 1.2, price: 180, desc: "Wood and flax string. (1.1x speed, 1.2x power) Ranged: DPS ≈ same-tier dagger." },
-    { id: "yew_bow", name: "Yew Bow (Hardwood and Horsestring)", atk: 30, range: 10, speed: 1.1, power: 1.5, price: 450, desc: "Hardwood and horsestring. (1.1x speed, 1.5x power) Ranged: DPS ≈ same-tier dagger." },
-    { id: "frostwood_bow", name: "Frostwood Bow (Yeti Braids)", atk: 51, range: 11, speed: 1.2, power: 1.75, element: "ice", price: 2900, desc: "Frostwood and yeti braids. Cold to the touch. (1.2x speed, 1.75x power, ice) Ranged: DPS ≈ same-tier dagger." },
-    { id: "wardens_bow", name: "Warden's Bow (Emberwood and Salamander Tongue)", atk: 69, range: 11, speed: 1.4, power: 1.5, element: "fire", price: 3200, bonus2: { maxMp: 120 }, desc: "Emberwood and salamander tongue. (1.4x speed, 1.5x power, fire, +80 MP) Ranged: DPS ≈ same-tier dagger." },
-    { id: "yggdrasil_bow", name: "Yggdrasil Bow (Unicorn String)", atk: 87, range: 12, speed: 1.5, power: 2, price: 13500, desc: "Yggdrasil branch and unicorn string. Hums. (1.5x speed, 2x power) Ranged: DPS ≈ same-tier dagger." },
-    { id: "dawnstone_bow", name: "Dawnstone Bow (Sunstring)", atk: 128, range: 14, speed: 1.7, power: 3.0, element: "holy", price: 46000, desc: "Dawnstone limbs strung with dawn light. Sings at sunrise. (1.7x speed, 3.0x power, holy) Ranged: DPS ≈ same-tier dagger." },
-    { id: "oblivion_bow", name: "Oblivion Bow (Nightmare String)", atk: 110, range: 13, speed: 1.6, power: 2.6, element: "fire", price: 34000, desc: "Dragonbone limbs strung with warlord sinew. Burns the air. (1.6x speed, 2.6x power, fire) Ranged: DPS ≈ same-tier dagger." },
+    { id: "old_bow", name: "Old Bow", atk: 19, range: 8, speed: 1, power: 1, price: 120, desc: "Creaky but honest. (1x speed, 1x power) Ranged: DPS ≈ same-tier dagger." },
+    { id: "oak_bow", name: "Oak Bow (Wood and Flax)", atk: 26, range: 9, speed: 1.1, power: 1.2, price: 180, desc: "Wood and flax string. (1.1x speed, 1.2x power) Ranged: DPS ≈ same-tier dagger." },
+    { id: "yew_bow", name: "Yew Bow (Hardwood and Horsestring)", atk: 38, range: 10, speed: 1.1, power: 1.5, price: 450, desc: "Hardwood and horsestring. (1.1x speed, 1.5x power) Ranged: DPS ≈ same-tier dagger." },
+    { id: "frostwood_bow", name: "Frostwood Bow (Yeti Braids)", atk: 64, range: 11, speed: 1.2, power: 1.75, element: "ice", price: 2900, desc: "Frostwood and yeti braids. Cold to the touch. (1.2x speed, 1.75x power, ice) Ranged: DPS ≈ same-tier dagger." },
+    { id: "wardens_bow", name: "Warden's Bow (Emberwood and Salamander Tongue)", atk: 86, range: 11, speed: 1.4, power: 1.5, element: "fire", price: 3200, bonus2: { maxMp: 150 }, desc: "Emberwood and salamander tongue. (1.4x speed, 1.5x power, fire, +150 MP) Ranged: DPS ≈ same-tier dagger." },
+    { id: "yggdrasil_bow", name: "Yggdrasil Bow (Unicorn String)", atk: 109, range: 12, speed: 1.5, power: 2, price: 13500, desc: "Yggdrasil branch and unicorn string. Hums. (1.5x speed, 2x power) Ranged: DPS ≈ same-tier dagger." },
+    { id: "dawnstone_bow", name: "Dawnstone Bow (Sunstring)", atk: 160, range: 14, speed: 1.7, power: 3.0, element: "holy", price: 46000, desc: "Dawnstone limbs strung with dawn light. Sings at sunrise. (1.7x speed, 3.0x power, holy) Ranged: DPS ≈ same-tier dagger." },
+    { id: "oblivion_bow", name: "Oblivion Bow (Nightmare String)", atk: 138, range: 13, speed: 1.6, power: 2.6, element: "fire", price: 34000, desc: "Dragonbone limbs strung with warlord sinew. Burns the air. (1.6x speed, 2.6x power, fire) Ranged: DPS ≈ same-tier dagger." },
   ];
   for (const b of BOWS) {
     const bonus = { atk: b.atk, ...(b.bonus2 || {}) };
@@ -286,29 +286,29 @@ window.Items = (() => {
     { mat: "dawnstone", label: "Dawnstone", mana: 0.2, manaHoly: 0.2, power: 4.5, powerHoly: 4.5, price: 44000 },
     { mat: "oblivion", label: "Oblivion", mana: 0.25, manaHoly: 0.25, power: 4, powerHoly: 4, price: 38000 },
   ];
-  const FOCUS_WATK = { quartz: 8, ruby: 24, sapphire: 54, holybead: 112, emerald: 112, dragonhorn: 248, oblivion: 480, dawnstone: 570 };
-  for (const f of FOCI) {
-    const holyTxt = f.mat === "holybead" ? " (0.2x holy mana!)" : "";
-    ITEMS[`wand_${f.mat}`] = {
-      name: `${f.label} Wand`, icon: "🪄", type: "equipment", slot: "weapon",
+  const FOCUS_WATK = { quartz: 10, ruby: 30, sapphire: 68, holybead: 140, emerald: 140, dragonhorn: 310, oblivion: 600, dawnstone: 712 };
+ for (const f of FOCI) {
+   const holyTxt = f.mat === "holybead" ? " (0.2x holy mana!)" : "";
+   ITEMS[`wand_${f.mat}`] = {
+      name: `${f.label} Wand`, icon: "🪄", type: "equipment", slot: "focus",
       wtype: "wand", wand: true, mat: f.mat, manaMult: f.mana, manaHolyMult: f.manaHoly,
       weaponRange: 1.6, weaponCd: 0.4, dmgType: "pierce",
       bonus: { atk: FOCUS_WATK[f.mat], matk: FOCUS_WATK[f.mat] * 2 }, price: f.price,
-      desc: `Focus: spells cost x${f.mana}${holyTxt}. Bind to a hotbar slot — only the FIRST wand in slot order counts. +${FOCUS_WATK[f.mat]} ATK poke, +${FOCUS_WATK[f.mat] * 2} MATK.`,
+      desc: `Focus: spells cost x${f.mana}${holyTxt}. Equip in the FOCUS slot — one focus at a time. +${FOCUS_WATK[f.mat]} ATK, +${FOCUS_WATK[f.mat] * 2} MATK.`,
     };
-    const holyPTxt = f.mat === "holybead" ? " (5x holy power!)" : "";
-    const mpBonus = f.mat === "quartz" ? 22 : f.mat === "ruby" ? 75 : f.mat === "sapphire" ? 150 : f.mat === "holybead" ? 225 : f.mat === "emerald" ? 225 : f.mat === "dawnstone" ? 1125 : f.mat === "oblivion" ? 900 : 525;
-    ITEMS[`staff_${f.mat}`] = {
-      name: `${f.label} Staff`, icon: f.mat === "holybead" ? "✨" : "🔮", type: "equipment", slot: "weapon",
+   const holyPTxt = f.mat === "holybead" ? " (5x holy power!)" : "";
+   const mpBonus = f.mat === "quartz" ? 28 : f.mat === "ruby" ? 94 : f.mat === "sapphire" ? 188 : f.mat === "holybead" ? 281 : f.mat === "emerald" ? 281 : f.mat === "dawnstone" ? 1406 : f.mat === "oblivion" ? 1125 : 656;
+   ITEMS[`staff_${f.mat}`] = {
+      name: `${f.label} Staff`, icon: f.mat === "holybead" ? "✨" : "🔮", type: "equipment", slot: "focus",
       wtype: "staff", staff: true, mat: f.mat, powerMult: f.power, powerHolyMult: f.powerHoly,
       weaponRange: 1.8, weaponCd: 0.45, dmgType: "blunt",
       bonus: { atk: FOCUS_WATK[f.mat] + 1, matk: (FOCUS_WATK[f.mat] + 1) * 2, maxMp: mpBonus }, price: f.price + 500,
-      desc: `Focus: spells x${f.power} power${holyPTxt}. Bind to a hotbar slot — only the FIRST staff in slot order counts. +${FOCUS_WATK[f.mat] + 1} ATK, +${(FOCUS_WATK[f.mat] + 1) * 2} MATK, +${mpBonus} MP.`,
+      desc: `Focus: spells x${f.power} power${holyPTxt}. Equip in the FOCUS slot — one focus at a time. +${FOCUS_WATK[f.mat] + 1} ATK, +${(FOCUS_WATK[f.mat] + 1) * 2} MATK, +${mpBonus} MP.`,
     };
   }
   // Legacy staves revalued as Quartz/Ruby foci (keep ids for saves).
-  ITEMS.apprentice_staff = { name: "Apprentice Staff (Quartz)", icon: "🪄", type: "equipment", slot: "weapon", wtype: "staff", staff: true, mat: "quartz", powerMult: 1, powerHolyMult: 1, weaponRange: 1.8, weaponCd: 0.45, dmgType: "blunt", bonus: { atk: 9, matk: 18, maxMp: 22 }, price: 200, desc: "Quartz-capped trainer. Spells x1 power (first staff in hotbar counts). +9 ATK, +18 MATK, +22 MP." };
-  ITEMS.fire_staff = { name: "Fire Staff (Ruby)", icon: "🔥", type: "equipment", slot: "weapon", wtype: "staff", staff: true, mat: "ruby", powerMult: 1.3, powerHolyMult: 1.3, element: "fire", weaponRange: 1.8, weaponCd: 0.45, dmgType: "blunt", bonus: { atk: 18, matk: 36, maxMp: 60 }, price: 550, desc: "Ruby-capped, warm. Spells x1.3 power, fire spells stronger with Obsidian. +18 ATK, +36 MATK, +60 MP." };
+  ITEMS.apprentice_staff = { name: "Apprentice Staff (Quartz)", icon: "🪄", type: "equipment", slot: "focus", wtype: "staff", staff: true, mat: "quartz", powerMult: 1, powerHolyMult: 1, weaponRange: 1.8, weaponCd: 0.45, dmgType: "blunt", bonus: { atk: 11, matk: 23, maxMp: 28 }, price: 200, desc: "Quartz-capped trainer. Spells x1 power (equip in the FOCUS slot). +11 ATK, +23 MATK, +28 MP." };
+  ITEMS.fire_staff = { name: "Fire Staff (Ruby)", icon: "🔥", type: "equipment", slot: "focus", wtype: "staff", staff: true, mat: "ruby", powerMult: 1.3, powerHolyMult: 1.3, element: "fire", weaponRange: 1.8, weaponCd: 0.45, dmgType: "blunt", bonus: { atk: 23, matk: 45, maxMp: 75 }, price: 550, desc: "Ruby-capped, warm. Spells x1.3 power, fire spells stronger with Obsidian (equip in the FOCUS slot). +23 ATK, +45 MATK, +75 MP." };
   // ---- elemental rings + strength (all 1.5x) ----
   const RINGS = [
     { id: "obsidian_ring", name: "Obsidian Ring", icon: "🔥", boost: { fire: 1.5 }, price: 4800, desc: "1.5x fire spells/weapons." },
@@ -317,48 +317,59 @@ window.Items = (() => {
     { id: "piezo_ring", name: "Piezo Ring", icon: "⚡", boost: { electric: 1.5 }, price: 4800, desc: "1.5x electric spells/weapons." },
     { id: "holy_ring", name: "Holy Ring", icon: "😇", boost: { holy: 1.5 }, price: 5200, desc: "1.5x holy spells/weapons." },
     { id: "strength_ring", name: "Ring of Strength", icon: "💪", boost: { physical: 1.5 }, price: 5000, desc: "1.5x physical damage (melee, bows, physical spells)." },
+    { id: "fistwraps_ring", name: "Fistwraps Ring", icon: "🥊", boost: { unarmed: 2 }, price: 6500, desc: "2x unarmed damage (bare fists only)." },
   ];
   for (const r of RINGS) {
     ITEMS[r.id] = { name: r.name, icon: r.icon, type: "equipment", slot: "trinket", ringBoost: r.boost, bonus: {}, price: r.price, desc: `${r.desc} (worn ring)` };
   }
   // ---- armor: light/heavy cut physical, enchanted robes cut magical ----
-  // sdef is explicit magical defence (bonus.sdef) by tier: robes guard the
-  // mind exactly as hard as plate guards the body — each robe's SDEF equals
-  // the same-band plate's DEF (mage=iron, archmage=steel, holy=mythril,
-  // wyrmshroud=dragonbone, void=oblivion, dawnshroud=dawnstone; cloth matches
-  // starter leather; the tide hybrid already sits at steel parity).
-  // Light leathers guard a little, heavy plate barely any (plate's own DEF
-  // still spills over against spells via the legacy rule in equipBonuses).
+  // Floor rule (2026-11-30 rebalance): every armor's weak side is floored to
+  // its own tier's light armor at PRE-BUFF values — heavy SDEF, robe DEF,
+  // kasaya both stats, habitus DEF, hybrids both stats. Tier lights (pre-buff):
+  // leather 15/15 starter, wayfarer 20/26 iron, ranger 30/31 steel,
+  // shadowweave 52/56 mythril, dragonscale 105/113 dragon (entities.js mob
+  // gear tracks list it as the dragon-tier light), eclipse 173/173 oblivion,
+  // dawnweave 300/300 dawn; tideward is the mythril-a robe. Robes keep
+  // plate-parity SDEF (mage=iron, archmage=steel, holy=mythril,
+  // wyrmshroud=dragonbone, void=oblivion, dawnshroud=dawnstone). Light is then
+  // buffed for fairness but stays under its shells: DEF below same-tier heavy,
+  // SDEF below same-tier habitus (leather 23/25, wayfarer 30/40, ranger 48/50,
+  // shadowweave 81/88, dragonscale 163/175, eclipse 275/275, dawnweave
+  // 400/400). Heavy keeps the DEF crown, habitus the SDEF crown; light keeps
+  // the middle's split pools, both resists and +SPD. (Plate's own DEF still
+  // spills over against spells via the legacy rule in equipBonuses.)
   const ARMORS = [
-    { id: "cloth_robe", name: "Cloth Robe", icon: "🥋", def: 6, hp: 0, mp: 30, sdef: 15, matk: 9, phys: 0.05, magic: 0.1, price: 90, desc: "+9 MATK, +6 DEF, +15 SDEF, +30 MP. Light wrap: 5% physical, 10% magical resist." },
-    { id: "leather_armor", name: "Leather Armor", icon: "🦺", def: 15, hp: 39, mp: 0, st: 30, sdef: 15, phys: 0.12, magic: 0, price: 280, desc: "+15 DEF, +15 SDEF, +39 HP, +30 ST. Light: 12% physical resist." },
-    { id: "wayfarer_garb", name: "Wayfarer Garb", icon: "🧥", def: 30, hp: 105, mp: 60, st: 150, sdef: 27, phys: 0.18, magic: 0.05, spd: 0.1, price: 950, desc: "+30 DEF, +27 SDEF, +105 HP, +60 MP, +150 ST. Light: 18% physical, 5% magical resist. +0.1 SPD." },
-    { id: "shadowweave_garb", name: "Shadowweave Garb", icon: "🥷", def: 60, hp: 225, mp: 0, st: 300, sdef: 48, phys: 0.25, magic: 0.1, spd: 0.25, price: 4200, desc: "+60 DEF, +48 SDEF, +225 HP, +300 ST. Light: 25% physical, 10% magical. +0.25 SPD." },
-    { id: "iron_armor", name: "Iron Armor", icon: "🛡️", def: 27, hp: 83, mp: 0, st: 150, sdef: 6, phys: 0.28, magic: 0, price: 650, desc: "+27 DEF, +6 SDEF, +83 HP, +150 ST. Heavy: 28% physical resist." },
-    { id: "steel_plate", name: "Steel Plate", icon: "🛡️", def: 48, hp: 180, mp: 0, st: 300, sdef: 14, phys: 0.35, magic: 0, spd: -0.1, price: 2400, desc: "+48 DEF, +14 SDEF, +180 HP, +300 ST. Heavy: 35% physical resist. -0.1 SPD." },
-    { id: "mythril_plate", name: "Mythril Plate", icon: "🛡️", def: 83, hp: 330, mp: 0, st: 390, sdef: 30, phys: 0.42, magic: 0.05, spd: -0.1, price: 6800, desc: "+83 DEF, +30 SDEF, +330 HP, +390 ST. Heavy: 42% physical, 5% magical. -0.1 SPD." },
-    { id: "dragonbone_plate", name: "Dragonbone Plate", icon: "🐲", def: 173, hp: 720, mp: 0, st: 540, sdef: 54, phys: 0.5, magic: 0.1, spd: -0.2, price: 18500, desc: "+173 DEF, +54 SDEF, +720 HP, +540 ST. Heavy: 50% physical, 10% magical. -0.2 SPD." },
-    { id: "mage_robe", name: "Mage Robe", icon: "🧙", def: 15, hp: 0, mp: 150, sdef: 27, matk: 33, phys: 0, magic: 0.25, price: 550, desc: "+33 MATK, +15 DEF, +27 SDEF, +150 MP. Enchanted: 25% magical resist." },
-    { id: "archmage_robe", name: "Archmage Robe", icon: "🔮", def: 36, hp: 165, mp: 300, sdef: 48, matk: 83, phys: 0.05, magic: 0.35, price: 3900, desc: "+83 MATK, +36 DEF, +48 SDEF, +165 HP, +300 MP. Enchanted: 35% magical, 5% physical resist." },
-    { id: "holy_vestments", name: "Holy Vestments", icon: "😇", def: 39, hp: 195, mp: 390, sdef: 83, matk: 98, phys: 0.05, magic: 0.45, price: 8800, desc: "+98 MATK, +39 DEF, +83 SDEF, +195 HP, +390 MP. Enchanted: 45% magical resist. Blessed." },
-    { id: "wyrmshroud_robe", name: "Wyrmshroud Robe", icon: "🐲", def: 54, hp: 315, mp: 540, sdef: 173, matk: 143, phys: 0.08, magic: 0.45, price: 17500, desc: "+143 MATK, +54 DEF, +173 SDEF, +315 HP, +540 MP. Enchanted: 45% magical, 8% physical resist. Dragon-scale choir weave — the robe track's dragon tier." },
-    { id: "eclipse_garb", name: "Eclipse Garb", icon: "🌒", def: 173, hp: 630, mp: 300, st: 540, sdef: 173, matk: 60, phys: 0.32, magic: 0.25, spd: 0.3, price: 26000, desc: "+60 MATK, +173 DEF, +173 SDEF, +630 HP, +300 MP, +540 ST. Light: 32% physical, 25% magical. +0.3 SPD. Stitched from warlord shadows." },
-    { id: "oblivion_plate", name: "Oblivion Plate", icon: "🌌", def: 300, hp: 1350, mp: 0, st: 900, sdef: 105, phys: 0.55, magic: 0.15, spd: -0.2, price: 42000, desc: "+300 DEF, +105 SDEF, +1350 HP, +900 ST. Heavy: 55% physical, 15% magical resist. -0.2 SPD. Forged past the end of the world." },
-    { id: "void_mantle", name: "Void Mantle", icon: "🕳️", def: 90, hp: 480, mp: 900, sdef: 300, matk: 225, phys: 0.1, magic: 0.55, price: 40000, desc: "+225 MATK, +90 DEF, +300 SDEF, +480 HP, +900 MP. Enchanted: 55% magical, 10% physical resist. Wears the dark like a crown." },
-    { id: "dawnstone_plate", name: "Dawnstone Plate", icon: "🌟", def: 353, hp: 1650, mp: 0, st: 1080, sdef: 132, phys: 0.58, magic: 0.18, spd: -0.2, price: 48000, desc: "+353 DEF, +132 SDEF, +1650 HP, +1080 ST. Heavy: 58% physical, 18% magical resist. -0.2 SPD. Wards the unholy: 30% less damage from undead and demons. Sunrise hammered into plate — heaven-boss prize." },
-    { id: "dawnshroud_robe", name: "Dawnshroud Robe", icon: "🌅", def: 108, hp: 600, mp: 1080, sdef: 353, matk: 270, phys: 0.12, magic: 0.58, price: 46000, desc: "+270 MATK, +108 DEF, +353 SDEF, +600 HP, +1080 MP. Enchanted: 58% magical, 12% physical resist. Wards the unholy: 30% less damage from undead and demons. Woven dawnlight — heaven-boss prize." },
-    { id: "patched_kasaya", name: "Patched Kasaya", icon: "🥻", atk: 9, def: 5, hp: 30, mp: 0, st: 60, str: 0.2, sdef: 6, phys: 0.05, magic: 0, price: 120, desc: "+9 ATK, +5 DEF, +6 SDEF, +30 HP, +60 ST, +0.2 ST/s. A mendicant's patched gi: 5% physical resist. Kasaya feed the Ascetic tree while worn." },
-    { id: "ironthread_kasaya", name: "Ironthread Kasaya", icon: "🥻", atk: 24, def: 12, hp: 90, mp: 0, st: 150, str: 0.4, sdef: 12, phys: 0.12, magic: 0, price: 900, desc: "+24 ATK, +12 DEF, +12 SDEF, +90 HP, +150 ST, +0.4 ST/s. Iron-threaded saffron: 12% physical resist. Kasaya feed the Ascetic tree while worn." },
-    { id: "sunsilk_kasaya", name: "Sunsilk Kasaya", icon: "🥻", atk: 51, def: 24, hp: 210, mp: 0, st: 300, str: 0.6, sdef: 21, phys: 0.2, magic: 0.05, price: 5200, desc: "+51 ATK, +24 DEF, +21 SDEF, +210 HP, +300 ST, +0.6 ST/s. Sun-bright weave: 20% physical, 5% magical resist. Kasaya feed the Ascetic tree while worn." },
-    { id: "dragonhide_kasaya", name: "Dragonhide Kasaya", icon: "🥻", atk: 90, def: 45, hp: 450, mp: 0, st: 525, str: 0.9, sdef: 36, phys: 0.3, magic: 0.08, price: 15000, desc: "+90 ATK, +45 DEF, +36 SDEF, +450 HP, +525 ST, +0.9 ST/s. Cured dragon hide over saffron: 30% physical, 8% magical resist. Kasaya feed the Ascetic tree while worn." },
-    { id: "novice_habit", name: "Novice Habit", icon: "🕯️", def: 6, hp: 0, mp: 60, mpr: 0.2, sdef: 9, matk: 12, phys: 0, magic: 0.08, price: 130, desc: "+12 MATK, +6 DEF, +9 SDEF, +60 MP, +0.2 MP/s. A novice's dark tunic: 8% magical resist. Habitus feed the Devotion tree while worn." },
-    { id: "canon_habit", name: "Canon Habit", icon: "🕯️", def: 12, hp: 0, mp: 150, mpr: 0.4, sdef: 21, matk: 30, phys: 0, magic: 0.18, price: 950, desc: "+30 MATK, +12 DEF, +21 SDEF, +150 MP, +0.4 MP/s. Oath-bound black: 18% magical resist. Habitus feed the Devotion tree while worn." },
-    { id: "vesper_habit", name: "Vesper Habit", icon: "🕯️", def: 21, hp: 0, mp: 300, mpr: 0.6, sdef: 39, matk: 60, phys: 0, magic: 0.3, price: 5500, desc: "+60 MATK, +21 DEF, +39 SDEF, +300 MP, +0.6 MP/s. Evening-choir weave: 30% magical resist. Habitus feed the Devotion tree while worn." },
-    { id: "seraph_habit", name: "Seraph Habit", icon: "🕯️", def: 36, hp: 0, mp: 525, mpr: 0.9, sdef: 66, matk: 113, phys: 0, magic: 0.4, price: 16000, desc: "+113 MATK, +36 DEF, +66 SDEF, +525 MP, +0.9 MP/s. White-fire vestment: 40% magical resist. Habitus feed the Devotion tree while worn." },
-    { id: "oblivion_kasaya", name: "Oblivion Kasaya", icon: "\u{1F30C}", atk: 158, def: 83, hp: 840, mp: 0, st: 825, str: 1.2, sdef: 68, phys: 0.35, magic: 0.1, price: 42000, desc: "+158 ATK, +83 DEF, +68 SDEF, +840 HP, +825 ST, +1.2 ST/s. Woven from the end of the world: 35% physical, 10% magical resist. Hell-only. Kasaya feed the Ascetic tree while worn." },
-    { id: "void_habit", name: "Void Habit", icon: "\u{1F56F}\uFE0F", def: 75, hp: 450, mp: 825, mpr: 1.2, sdef: 113, matk: 195, phys: 0.08, magic: 0.5, price: 40000, desc: "+195 MATK, +75 DEF, +113 SDEF, +450 HP, +825 MP, +1.2 MP/s. Enchanted: 50% magical, 8% physical resist. Wears the dark like a crown. Hell-only. Habitus feed the Devotion tree while worn." },
-    { id: "dawnsilk_kasaya", name: "Dawnsilk Kasaya", icon: "\u{1F97B}", atk: 192, def: 102, hp: 1050, mp: 0, st: 1050, str: 1.5, sdef: 87, phys: 0.38, magic: 0.12, price: 48000, desc: "+192 ATK, +102 DEF, +87 SDEF, +1050 HP, +1050 ST, +1.5 ST/s. Sunrise hammered into silk: 38% physical, 12% magical resist. Wards the unholy: 30% less damage from undead and demons. Heaven-boss prize. Kasaya feed the Ascetic tree while worn." },
-    { id: "dawnchoir_habit", name: "Dawnchoir Habit", icon: "\u{1F56F}\uFE0F", def: 93, hp: 600, mp: 1050, mpr: 1.5, sdef: 138, matk: 240, phys: 0.10, magic: 0.56, price: 46000, desc: "+240 MATK, +93 DEF, +138 SDEF, +600 HP, +1050 MP, +1.5 MP/s. Enchanted: 56% magical, 10% physical resist. Wards the unholy: 30% less damage from undead and demons. Morning-choir weave \u2014 heaven-boss prize. Habitus feed the Devotion tree while worn." },
+    { id: "cloth_robe", name: "Cloth Robe", icon: "🥋", def: 19, hp: 0, mp: 38, sdef: 19, matk: 11, phys: 0.0035, magic: 0.007, price: 90, desc: "+11 MATK, +19 DEF, +19 SDEF, +38 MP. Light wrap: 0.4% physical, 0.7% magical resist." },
+    { id: "leather_armor", name: "Leather Armor", icon: "🦺", def: 23, hp: 244, mp: 0, st: 38, sdef: 25, phys: 0.0084, magic: 0, price: 280, desc: "+23 DEF, +25 SDEF, +244 HP, +38 ST. Light: 0.8% physical resist." },
+    { id: "wayfarer_garb", name: "Wayfarer Garb", icon: "🧥", def: 30, hp: 281, mp: 75, st: 188, sdef: 40, phys: 0.01, magic: 0.006, spd: 0.1, price: 950, desc: "+30 DEF, +40 SDEF, +281 HP, +75 MP, +188 ST. Light: 1.0% physical, 0.6% magical resist. +0.1 SPD." },
+    { id: "ranger_garb", name: "Ranger Garb", icon: "🧭", def: 48, hp: 563, mp: 75, st: 375, sdef: 50, phys: 0.014, magic: 0.007, spd: 0.15, price: 1900, desc: "+48 DEF, +50 SDEF, +563 HP, +75 MP, +375 ST. Light: 1.4% physical, 0.7% magical resist. +0.15 SPD. The light track's steel-band answer to steel plate." },
+    { id: "shadowweave_garb", name: "Shadowweave Garb", icon: "🥷", def: 81, hp: 1031, mp: 0, st: 375, sdef: 88, phys: 0.017, magic: 0.012, spd: 0.25, price: 4200, desc: "+81 DEF, +88 SDEF, +1031 HP, +375 ST. Light: 1.7% physical, 1.2% magical. +0.25 SPD." },
+    { id: "iron_armor", name: "Iron Armor", icon: "🛡️", def: 34, hp: 519, mp: 0, st: 188, sdef: 33, phys: 0.0196, magic: 0, price: 650, desc: "+34 DEF, +33 SDEF, +519 HP, +188 ST. Heavy: 2% physical resist." },
+    { id: "steel_plate", name: "Steel Plate", icon: "🛡️", def: 60, hp: 1125, mp: 0, st: 375, sdef: 39, phys: 0.0245, magic: 0, spd: -0.1, price: 2400, desc: "+60 DEF, +39 SDEF, +1125 HP, +375 ST. Heavy: 2.5% physical resist. -0.1 SPD." },
+    { id: "mythril_plate", name: "Mythril Plate", icon: "🛡️", def: 104, hp: 2063, mp: 0, st: 488, sdef: 70, phys: 0.0294, magic: 0.0035, spd: -0.1, price: 6800, desc: "+104 DEF, +70 SDEF, +2063 HP, +488 ST. Heavy: 2.9% physical, 0.4% magical. -0.1 SPD." },
+    { id: "dragonbone_plate", name: "Dragonbone Plate", icon: "🐲", def: 216, hp: 4500, mp: 0, st: 675, sdef: 141, phys: 0.035, magic: 0.007, spd: -0.2, price: 18500, desc: "+216 DEF, +141 SDEF, +4500 HP, +675 ST. Heavy: 3.5% physical, 0.7% magical. -0.2 SPD." },
+    { id: "mage_robe", name: "Mage Robe", icon: "🧙", def: 25, hp: 0, mp: 188, sdef: 34, matk: 41, phys: 0, magic: 0.0175, price: 550, desc: "+41 MATK, +25 DEF, +34 SDEF, +188 MP. Enchanted: 1.8% magical resist." },
+    { id: "archmage_robe", name: "Archmage Robe", icon: "🔮", def: 45, hp: 1031, mp: 375, sdef: 60, matk: 104, phys: 0.0035, magic: 0.0245, price: 3900, desc: "+104 MATK, +45 DEF, +60 SDEF, +1031 HP, +375 MP. Enchanted: 2.5% magical, 0.4% physical resist." },
+    { id: "holy_vestments", name: "Holy Vestments", icon: "😇", def: 65, hp: 1219, mp: 488, sdef: 104, matk: 123, phys: 0.0035, magic: 0.0315, price: 8800, desc: "+123 MATK, +65 DEF, +104 SDEF, +1219 HP, +488 MP. Enchanted: 3.2% magical resist. Blessed." },
+    { id: "wyrmshroud_robe", name: "Wyrmshroud Robe", icon: "🐲", def: 131, hp: 1969, mp: 675, sdef: 216, matk: 179, phys: 0.0056, magic: 0.0315, price: 17500, desc: "+179 MATK, +131 DEF, +216 SDEF, +1969 HP, +675 MP. Enchanted: 3.2% magical, 0.6% physical resist. Dragon-scale choir weave — the robe track's dragon tier." },
+    { id: "eclipse_garb", name: "Eclipse Garb", icon: "🌒", def: 275, hp: 3938, mp: 375, st: 675, sdef: 275, matk: 75, phys: 0.0224, magic: 0.0175, spd: 0.3, price: 26000, desc: "+75 MATK, +275 DEF, +275 SDEF, +3938 HP, +375 MP, +675 ST. Light: 2.2% physical, 1.8% magical. +0.3 SPD. Stitched from warlord shadows." },
+    { id: "oblivion_plate", name: "Oblivion Plate", icon: "🌌", def: 375, hp: 8438, mp: 0, st: 1125, sdef: 216, phys: 0.0385, magic: 0.0105, spd: -0.2, price: 42000, desc: "+375 DEF, +216 SDEF, +8438 HP, +1125 ST. Heavy: 3.9% physical, 1.1% magical resist. -0.2 SPD. Forged past the end of the world." },
+    { id: "void_mantle", name: "Void Mantle", icon: "🕳️", def: 216, hp: 3000, mp: 1125, sdef: 375, matk: 281, phys: 0.007, magic: 0.0385, price: 40000, desc: "+281 MATK, +216 DEF, +375 SDEF, +3000 HP, +1125 MP. Enchanted: 3.9% magical, 0.7% physical resist. Wears the dark like a crown." },
+    { id: "dawnstone_plate", name: "Dawnstone Plate", icon: "🌟", def: 441, hp: 10313, mp: 0, st: 1350, sdef: 375, phys: 0.0406, magic: 0.0126, spd: -0.2, price: 48000, desc: "+441 DEF, +375 SDEF, +10313 HP, +1350 ST. Heavy: 4.1% physical, 1.3% magical resist. -0.2 SPD. Wards the unholy: 30% less damage from undead and demons. Sunrise hammered into plate — heaven bosses + delve floor 13+." },
+    { id: "dawnshroud_robe", name: "Dawnshroud Robe", icon: "🌅", def: 375, hp: 3750, mp: 1350, sdef: 441, matk: 338, phys: 0.0084, magic: 0.0406, price: 46000, desc: "+338 MATK, +375 DEF, +441 SDEF, +3750 HP, +1350 MP. Enchanted: 4.1% magical, 0.8% physical resist. Wards the unholy: 30% less damage from undead and demons. Woven dawnlight — heaven bosses + delve floor 13+." },
+    { id: "dawnweave_garb", name: "Dawnweave Garb", icon: "🌄", def: 400, hp: 8750, mp: 750, st: 1350, sdef: 400, matk: 150, phys: 0.032, magic: 0.016, spd: 0.3, price: 47000, desc: "+150 MATK, +400 DEF, +400 SDEF, +8750 HP, +750 MP, +1350 ST. Light: 3.2% physical, 1.6% magical resist. +0.3 SPD. Wards the unholy: 30% less damage from undead and demons. Woven dawnlight — the light track's dawn prize, beside dawnstone plate (heaven bosses + delve floor 13+)." },
+    { id: "patched_kasaya", name: "Patched Kasaya", icon: "🥻", atk: 11, def: 19, hp: 188, mp: 0, st: 75, str: 0.25, sdef: 19, phys: 0.0035, magic: 0, price: 120, desc: "+11 ATK, +19 DEF, +19 SDEF, +188 HP, +75 ST, +0.25 ST/s. A mendicant's patched gi: 0.4% physical resist. Kasaya feed the Ascetic tree while worn." },
+    { id: "ironthread_kasaya", name: "Ironthread Kasaya", icon: "🥻", atk: 30, def: 38, hp: 563, mp: 0, st: 188, str: 0.5, sdef: 39, phys: 0.0084, magic: 0, price: 900, desc: "+30 ATK, +38 DEF, +39 SDEF, +563 HP, +188 ST, +0.5 ST/s. Iron-threaded saffron: 0.8% physical resist. Kasaya feed the Ascetic tree while worn." },
+    { id: "sunsilk_kasaya", name: "Sunsilk Kasaya", icon: "🥻", atk: 64, def: 65, hp: 1313, mp: 0, st: 375, str: 0.75, sdef: 70, phys: 0.014, magic: 0.0035, price: 5200, desc: "+64 ATK, +65 DEF, +70 SDEF, +1313 HP, +375 ST, +0.75 ST/s. Sun-bright weave: 1.4% physical, 0.4% magical resist. Kasaya feed the Ascetic tree while worn." },
+    { id: "dragonhide_kasaya", name: "Dragonhide Kasaya", icon: "🥻", atk: 113, def: 131, hp: 2813, mp: 0, st: 656, str: 1.1, sdef: 141, phys: 0.021, magic: 0.0056, price: 15000, desc: "+113 ATK, +131 DEF, +141 SDEF, +2813 HP, +656 ST, +1.1 ST/s. Cured dragon hide over saffron: 2.1% physical, 0.6% magical resist. Kasaya feed the Ascetic tree while worn." },
+    { id: "novice_habit", name: "Novice Habit", icon: "🕯️", def: 19, hp: 0, mp: 75, mpr: 0.25, sdef: 34, phys: 0, magic: 0.0056, price: 130, desc: "+19 DEF, +34 SDEF, +75 MP, +0.25 MP/s. A novice's dark tunic: 0.6% magical resist. Habitus feed the Wardweave tree while worn." },
+    { id: "canon_habit", name: "Canon Habit", icon: "🕯️", def: 38, hp: 0, mp: 188, mpr: 0.5, sdef: 60, phys: 0, magic: 0.0126, price: 950, desc: "+38 DEF, +60 SDEF, +188 MP, +0.5 MP/s. Oath-bound black: 1.3% magical resist. Habitus feed the Wardweave tree while worn." },
+    { id: "vesper_habit", name: "Vesper Habit", icon: "🕯️", def: 65, hp: 0, mp: 375, mpr: 0.75, sdef: 104, phys: 0, magic: 0.021, price: 5500, desc: "+65 DEF, +104 SDEF, +375 MP, +0.75 MP/s. Evening-choir weave: 2.1% magical resist. Habitus feed the Wardweave tree while worn." },
+    { id: "seraph_habit", name: "Seraph Habit", icon: "🕯️", def: 131, hp: 0, mp: 656, mpr: 1.1, sdef: 216, phys: 0, magic: 0.028, price: 16000, desc: "+131 DEF, +216 SDEF, +656 MP, +1.1 MP/s. White-fire vestment: 2.8% magical resist. Habitus feed the Wardweave tree while worn." },
+    { id: "oblivion_kasaya", name: "Oblivion Kasaya", icon: "\u{1F30C}", atk: 198, def: 216, hp: 5250, mp: 0, st: 1031, str: 1.5, sdef: 216, phys: 0.0245, magic: 0.007, price: 42000, desc: "+198 ATK, +216 DEF, +216 SDEF, +5250 HP, +1031 ST, +1.5 ST/s. Woven from the end of the world: 2.5% physical, 0.7% magical resist. Hell + delve floor 8+. Kasaya feed the Ascetic tree while worn." },
+    { id: "void_habit", name: "Void Habit", icon: "\u{1F56F}\uFE0F", def: 216, hp: 2813, mp: 1031, mpr: 1.5, sdef: 375, phys: 0.0056, magic: 0.035, price: 40000, desc: "+216 DEF, +375 SDEF, +2813 HP, +1031 MP, +1.5 MP/s. Enchanted: 3.5% magical, 0.6% physical resist. Wears the dark like a crown. Hell + delve floor 8+. Habitus feed the Wardweave tree while worn." },
+    { id: "dawnsilk_kasaya", name: "Dawnsilk Kasaya", icon: "\u{1F97B}", atk: 240, def: 375, hp: 6563, mp: 0, st: 1313, str: 1.9, sdef: 375, phys: 0.0266, magic: 0.0084, price: 48000, desc: "+240 ATK, +375 DEF, +375 SDEF, +6563 HP, +1313 ST, +1.9 ST/s. Sunrise hammered into silk: 2.7% physical, 0.8% magical resist. Wards the unholy: 30% less damage from undead and demons. Heaven bosses + delve floor 13+. Kasaya feed the Ascetic tree while worn." },
+    { id: "dawnchoir_habit", name: "Dawnchoir Habit", icon: "\u{1F56F}\uFE0F", def: 375, hp: 3750, mp: 1313, mpr: 1.9, sdef: 441, phys: 0.007, magic: 0.0392, price: 46000, desc: "+375 DEF, +441 SDEF, +3750 HP, +1313 MP, +1.9 MP/s. Enchanted: 3.9% magical, 0.7% physical resist. Wards the unholy: 30% less damage from undead and demons. Morning-choir weave — heaven bosses + delve floor 13+. Habitus feed the Wardweave tree while worn." },
   ];
   for (const a of ARMORS) {
     const bonus = {};
@@ -377,18 +388,19 @@ window.Items = (() => {
   // ---- shields: the off-hand's best friend (parry + passive guard) ----
   // Parry math: a shield parry cuts the blow to 1/20 x parryMult (iron 0.9,
   // steel 0.8, silver 0.65, mythril 0.3, dragonbone 0.2 — so mythril takes
-  // only 0.015 of the head-on damage). Worn, they also guard passively
+  // only 0.015 of the head-on damage). Crits punch through any guard for at
+  // least 30% of the crit blow. Worn, they also guard passively
   // (+DEF physical, +SDEF magical) by tier. Equip one (armor-style), bind a
   // slot as your off-hand, and press Q to parry with it.
   const SHIELDS = [
-    { id: "wooden_buckler", name: "Wooden Buckler", icon: "🛡️", def: 8, sdef: 2, hp: 15, parry: 1.0, price: 110, desc: "+8 DEF, +2 SDEF, +15 HP. A plank with a boss: parries cut blows to 1/20 (x1.0)." },
-    { id: "iron_shield", name: "Iron Shield", icon: "🛡️", def: 23, sdef: 6, hp: 75, parry: 0.9, price: 600, desc: "+23 DEF, +6 SDEF, +75 HP. Iron-bound: parries cut blows to 1/20 x0.9." },
-    { id: "steel_shield", name: "Steel Shield", icon: "🛡️", def: 45, sdef: 14, hp: 180, parry: 0.8, price: 2300, desc: "+45 DEF, +14 SDEF, +180 HP. Soldier's wall: parries cut blows to 1/20 x0.8." },
-    { id: "silver_shield", name: "Silver Shield", icon: "🛡️", def: 54, sdef: 23, hp: 225, parry: 0.65, price: 4600, desc: "+54 DEF, +23 SDEF, +225 HP. Blessed silver: parries cut blows to 1/20 x0.65. Bites the unholy back (undead and demons)." },
-    { id: "mythril_shield", name: "Mythril Shield", icon: "🛡️", def: 83, sdef: 30, hp: 330, parry: 0.3, price: 9500, desc: "+83 DEF, +30 SDEF, +330 HP. Sky-blue aegis: parries cut blows to 1/20 x0.3 (0.015 of head-on)." },
-    { id: "dragonbone_shield", name: "Dragonbone Shield", icon: "🐲", def: 173, sdef: 54, hp: 720, parry: 0.2, price: 22000, desc: "+173 DEF, +54 SDEF, +720 HP. A dragon's scapula: parries cut blows to 1/20 x0.2." },
-    { id: "oblivion_aegis", name: "Oblivion Aegis", icon: "🌌", def: 300, sdef: 105, hp: 1350, parry: 0.1, price: 45000, desc: "+300 DEF, +105 SDEF, +1350 HP. A slab of the end: parries cut blows to 1/20 x0.1." },
-    { id: "dawnstone_aegis", name: "Dawnstone Aegis", icon: "🌟", def: 353, sdef: 132, hp: 1650, parry: 0.08, price: 48000, desc: "+353 DEF, +132 SDEF, +1650 HP. A sunrise held edge-on: parries cut blows to 1/20 x0.08. Wards the unholy: 30% less damage from undead and demons. Heaven-boss prize." },
+    { id: "wooden_buckler", name: "Wooden Buckler", icon: "🛡️", def: 10, sdef: 3, hp: 94, parry: 1.0, price: 110, desc: "+10 DEF, +3 SDEF, +94 HP. A plank with a boss: parries cut blows to 1/20 (x1.0)." },
+    { id: "iron_shield", name: "Iron Shield", icon: "🛡️", def: 29, sdef: 8, hp: 469, parry: 0.9, price: 600, desc: "+29 DEF, +8 SDEF, +469 HP. Iron-bound: parries cut blows to 1/20 x0.9." },
+    { id: "steel_shield", name: "Steel Shield", icon: "🛡️", def: 56, sdef: 18, hp: 1125, parry: 0.8, price: 2300, desc: "+56 DEF, +18 SDEF, +1125 HP. Soldier's wall: parries cut blows to 1/20 x0.8." },
+    { id: "silver_shield", name: "Silver Shield", icon: "🛡️", def: 68, sdef: 29, hp: 1406, parry: 0.65, price: 4600, desc: "+68 DEF, +29 SDEF, +1406 HP. Blessed silver: parries cut blows to 1/20 x0.65. Bites the unholy back (undead and demons)." },
+    { id: "mythril_shield", name: "Mythril Shield", icon: "🛡️", def: 104, sdef: 38, hp: 2063, parry: 0.3, price: 9500, desc: "+104 DEF, +38 SDEF, +2063 HP. Sky-blue aegis: parries cut blows to 1/20 x0.3 (0.015 of head-on)." },
+    { id: "dragonbone_shield", name: "Dragonbone Shield", icon: "🐲", def: 216, sdef: 68, hp: 4500, parry: 0.2, price: 22000, desc: "+216 DEF, +68 SDEF, +4500 HP. A dragon's scapula: parries cut blows to 1/20 x0.2." },
+    { id: "oblivion_aegis", name: "Oblivion Aegis", icon: "🌌", def: 375, sdef: 131, hp: 8438, parry: 0.1, price: 45000, desc: "+375 DEF, +131 SDEF, +8438 HP. A slab of the end: parries cut blows to 1/20 x0.1." },
+    { id: "dawnstone_aegis", name: "Dawnstone Aegis", icon: "🌟", def: 441, sdef: 165, hp: 10313, parry: 0.08, price: 48000, desc: "+441 DEF, +165 SDEF, +10313 HP. A sunrise held edge-on: parries cut blows to 1/20 x0.08. Wards the unholy: 30% less damage from undead and demons. Heaven bosses + delve floor 13+." },
   ];
   for (const s of SHIELDS) {
     const bonus = {};
@@ -400,110 +412,113 @@ window.Items = (() => {
   // ---- hybrids (enchanted: rare) ----
   // statusHit.procs carry an internal cooldown (procCd, seconds): the bite can
   // only trigger once per window, then goes quiet. Descs always state it.
-  ITEMS.smite_blade = { name: "Smite Blade (Silver + Holy Bead)", icon: "⚜️", type: "equipment", slot: "weapon", wtype: "sword", mat: "silver", tierMult: 1.5, undeadMult: 6, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 69 }, price: 12500, smite: true, statusHit: { type: "blind", chance: 0.5, potency: 1.2, procCd: 6 }, desc: "+69 ATK holy blade. 6x vs undead and demons, blinds (50%, 6s cooldown). Smite enchant. (blade/holy, 1.8 reach)" };
-  ITEMS.frostfang_bow = { name: "Frostfang Bow (Frostwood + Sapphire)", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.2, bowPower: 2.2, element: "ice", bonus: { atk: 29 }, price: 13000, statusHit: { type: "freeze", chance: 0.5, duration: 2, potency: 1.2, procCd: 8 }, desc: "+29 ATK frost bow. 2.2x power, freezes (50%, 2s, 8s cooldown). Sapphire frost enchant. Ranged: DPS ≈ same-tier dagger. Needs arrows." };
-  ITEMS.cinderbrand = { name: "Cinderbrand (Steel + Ruby)", icon: "🔥", type: "equipment", slot: "weapon", wtype: "sword", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blade", element: "fire", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 63 }, price: 9800, statusHit: { type: "burn", chance: 0.6, dps: 6, potency: 1.2, procCd: 6 }, desc: "+63 ATK fire blade. Ignites (60% burn, 6s cooldown). Ruby ember enchant. (blade/fire)" };
+  ITEMS.smite_blade = { name: "Smite Blade (Silver + Holy Bead)", icon: "⚜️", type: "equipment", slot: "weapon", wtype: "sword", mat: "silver", tierMult: 1.5, undeadMult: 6, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 86 }, price: 12500, smite: true, statusHit: { type: "blind", chance: 0.5, potency: 1.2, procCd: 6 }, desc: "+86 ATK holy blade. 6x vs undead and demons, blinds (50%, 6s cooldown). Smite enchant. (blade/holy, 1.8 reach)" };
+  ITEMS.frostfang_bow = { name: "Frostfang Bow (Frostwood + Sapphire)", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.2, bowPower: 2.2, element: "ice", bonus: { atk: 36 }, price: 13000, statusHit: { type: "freeze", chance: 0.5, duration: 2, potency: 1.2, procCd: 8 }, desc: "+36 ATK frost bow. 2.2x power, freezes (50%, 2s, 8s cooldown). Sapphire frost enchant. Ranged: DPS ≈ same-tier dagger. Needs arrows." };
+  ITEMS.cinderbrand = { name: "Cinderbrand (Steel + Ruby)", icon: "🔥", type: "equipment", slot: "weapon", wtype: "sword", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blade", element: "fire", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 79 }, price: 9800, statusHit: { type: "burn", chance: 0.6, dps: 6, potency: 1.2, procCd: 6 }, desc: "+79 ATK fire blade. Ignites (60% burn, 6s cooldown). Ruby ember enchant. (blade/fire)" };
   // ---- more hybrids: every tier gets its enchanted teeth ----
   // iron band (ember / venom): cinder herbs and wild venoms on iron
-  ITEMS.ember_dagger = { name: "Ember Dagger", icon: "🔪", type: "equipment", slot: "weapon", wtype: "dagger", mat: "iron", tierMult: 1.2, undeadMult: 1.2, dmgType: "pierce", element: "fire", weaponRange: 1.4, weaponCd: 0.28, bonus: { atk: 30 }, price: 2400, statusHit: { type: "burn", chance: 0.45, dps: 4, potency: 1, procCd: 10 }, desc: "+30 ATK ember dagger. Ignites (45% burn, 10s cooldown). Fast, short pierce. (pierce/fire)" };
-  ITEMS.venom_spear = { name: "Venom Spear", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "iron", tierMult: 1.2, undeadMult: 1.2, dmgType: "pierce", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 39 }, price: 2600, statusHit: { type: "poison", chance: 0.5, pct: 0.03, potency: 1, procCd: 8 }, desc: "+39 ATK venom spear. Envenoms (50%, 8s cooldown). Longest-reach thrust (3.0, narrow line)." };
+  ITEMS.ember_dagger = { name: "Ember Dagger", icon: "🔪", type: "equipment", slot: "weapon", wtype: "dagger", mat: "iron", tierMult: 1.2, undeadMult: 1.2, dmgType: "pierce", element: "fire", weaponRange: 1.4, weaponCd: 0.28, bonus: { atk: 38 }, price: 2400, statusHit: { type: "burn", chance: 0.45, dps: 4, potency: 1, procCd: 10 }, desc: "+38 ATK ember dagger. Ignites (45% burn, 10s cooldown). Fast, short pierce. (pierce/fire)" };
+  ITEMS.venom_spear = { name: "Venom Spear", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "iron", tierMult: 1.2, undeadMult: 1.2, dmgType: "pierce", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 49 }, price: 2600, statusHit: { type: "poison", chance: 0.5, pct: 0.03, potency: 1, procCd: 8 }, desc: "+49 ATK venom spear. Envenoms (50%, 8s cooldown). Longest-reach thrust (3.0, narrow line)." };
   // steel band (frost / tide / storm / sanctified): frostwood, pearls, feathers, beads
-  ITEMS.frost_axe = { name: "Frost Axe", icon: "🪓", type: "equipment", slot: "weapon", wtype: "axe", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "pierce", element: "ice", weaponRange: 1.8, weaponCd: 0.45, bonus: { atk: 68 }, price: 7200, statusHit: { type: "freeze", chance: 0.35, duration: 1.5, potency: 1.1, procCd: 12 }, desc: "+68 ATK frost axe. Freezes (35%, 1.5s, 12s cooldown). Finds gaps (pierce/ice)." };
-  ITEMS.tidebrand = { name: "Tidebrand Cutlass", icon: "🌊", type: "equipment", slot: "weapon", wtype: "sword", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blade", element: "water", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 63 }, price: 7400, statusHit: { type: "poison", chance: 0.5, pct: 0.03, potency: 1.1, procCd: 8 }, desc: "+63 ATK tide cutlass. Brine-poisons (50%, 8s cooldown). (blade/water)" };
-  ITEMS.storm_hammer = { name: "Storm Hammer", icon: "🔨", type: "equipment", slot: "weapon", wtype: "hammer", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blunt", element: "electric", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 75 }, price: 7900, statusHit: { type: "paralyze", chance: 0.4, potency: 1.1, procCd: 10 }, desc: "+75 ATK storm hammer. Paralyzes (40%, 10s cooldown). Slow, crushing blunt. (blunt/electric)" };
-  ITEMS.sanctified_maul = { name: "Sanctified Maul", icon: "😇", type: "equipment", slot: "weapon", wtype: "hammer", mat: "silver", tierMult: 1.5, undeadMult: 6, dmgType: "blunt", element: "holy", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 80 }, price: 13500, smite: true, statusHit: { type: "blind", chance: 0.5, potency: 1.2, procCd: 8 }, desc: "+80 ATK sanctified maul. 6x vs undead and demons, blinds (50%, 8s cooldown). (blunt/holy)" };
+  ITEMS.frost_axe = { name: "Frost Axe", icon: "🪓", type: "equipment", slot: "weapon", wtype: "axe", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "pierce", element: "ice", weaponRange: 1.8, weaponCd: 0.45, bonus: { atk: 85 }, price: 7200, statusHit: { type: "freeze", chance: 0.35, duration: 1.5, potency: 1.1, procCd: 12 }, desc: "+85 ATK frost axe. Freezes (35%, 1.5s, 12s cooldown). Finds gaps (pierce/ice)." };
+  ITEMS.tidebrand = { name: "Tidebrand Cutlass", icon: "🌊", type: "equipment", slot: "weapon", wtype: "sword", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blade", element: "water", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 79 }, price: 7400, statusHit: { type: "poison", chance: 0.5, pct: 0.03, potency: 1.1, procCd: 8 }, desc: "+79 ATK tide cutlass. Brine-poisons (50%, 8s cooldown). (blade/water)" };
+  ITEMS.storm_hammer = { name: "Storm Hammer", icon: "🔨", type: "equipment", slot: "weapon", wtype: "hammer", mat: "steel", tierMult: 1.5, undeadMult: 1.5, dmgType: "blunt", element: "electric", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 94 }, price: 7900, statusHit: { type: "paralyze", chance: 0.4, potency: 1.1, procCd: 10 }, desc: "+94 ATK storm hammer. Paralyzes (40%, 10s cooldown). Slow, crushing blunt. (blunt/electric)" };
+  ITEMS.sanctified_maul = { name: "Sanctified Maul", icon: "😇", type: "equipment", slot: "weapon", wtype: "hammer", mat: "silver", tierMult: 1.5, undeadMult: 6, dmgType: "blunt", element: "holy", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 100 }, price: 13500, smite: true, statusHit: { type: "blind", chance: 0.5, potency: 1.2, procCd: 8 }, desc: "+100 ATK sanctified maul. 6x vs undead and demons, blinds (50%, 8s cooldown). (blunt/holy)" };
   // mythril band (rime / inferno / tempest): the frost-enchanted mythril sword lives here
-  ITEMS.rimebrand = { name: "Rimebrand (Mythril + Frostwood + Sapphire)", icon: "❄️", type: "equipment", slot: "weapon", wtype: "sword", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "blade", element: "ice", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 128 }, price: 19000, statusHit: { type: "freeze", chance: 0.45, duration: 2, potency: 1.3, procCd: 10 }, desc: "+128 ATK frost-enchanted mythril sword. Freezes (45%, 2s, 10s cooldown). (blade/ice)" };
-  ITEMS.inferbrand = { name: "Inferbrand", icon: "🌋", type: "equipment", slot: "weapon", wtype: "sword", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "blade", element: "fire", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 128 }, price: 19000, statusHit: { type: "burn", chance: 0.6, dps: 8, potency: 1.3, procCd: 8 }, desc: "+128 ATK inferno mythril sword. Ignites (60% burn, 8s cooldown). (blade/fire)" };
-  ITEMS.tempest_spear = { name: "Tempest Spear", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "pierce", element: "electric", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 138 }, price: 19500, statusHit: { type: "paralyze", chance: 0.5, potency: 1.3, procCd: 8 }, desc: "+138 ATK tempest spear. Paralyzes (50%, 8s cooldown). Longest-reach thrust (3.0, narrow line). (electric)" };
+  ITEMS.rimebrand = { name: "Rimebrand (Mythril + Frostwood + Sapphire)", icon: "❄️", type: "equipment", slot: "weapon", wtype: "sword", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "blade", element: "ice", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 160 }, price: 19000, statusHit: { type: "freeze", chance: 0.45, duration: 2, potency: 1.3, procCd: 10 }, desc: "+160 ATK frost-enchanted mythril sword. Freezes (45%, 2s, 10s cooldown). (blade/ice)" };
+  ITEMS.inferbrand = { name: "Inferbrand", icon: "🌋", type: "equipment", slot: "weapon", wtype: "sword", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "blade", element: "fire", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 160 }, price: 19000, statusHit: { type: "burn", chance: 0.6, dps: 8, potency: 1.3, procCd: 8 }, desc: "+160 ATK inferno mythril sword. Ignites (60% burn, 8s cooldown). (blade/fire)" };
+  ITEMS.tempest_spear = { name: "Tempest Spear", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "mythril", tierMult: 2, undeadMult: 2, dmgType: "pierce", element: "electric", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 173 }, price: 19500, statusHit: { type: "paralyze", chance: 0.5, potency: 1.3, procCd: 8 }, desc: "+173 ATK tempest spear. Paralyzes (50%, 8s cooldown). Longest-reach thrust (3.0, narrow line). (electric)" };
   // dragon band (wyrm enchants): bone + horn + an elemental heart
-  ITEMS.frostwyrm_blade = { name: "Frostwyrm Blade", icon: "🐲", type: "equipment", slot: "weapon", wtype: "sword", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "blade", element: "ice", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 269 }, price: 34000, statusHit: { type: "freeze", chance: 0.5, duration: 2.5, potency: 1.5, procCd: 8 }, desc: "+269 ATK dragonbone frost blade. Freezes (50%, 2.5s, 8s cooldown). (blade/ice)" };
-  ITEMS.cinderwyrm_maul = { name: "Cinderwyrm Maul", icon: "🐲", type: "equipment", slot: "weapon", wtype: "hammer", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "blunt", element: "fire", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 294 }, price: 35000, statusHit: { type: "burn", chance: 0.7, dps: 8, potency: 1.5, procCd: 8 }, desc: "+294 ATK dragonbone ember maul. Ignites (70% burn, 8s cooldown). (blunt/fire)" };
-  ITEMS.stormwyrm_halberd = { name: "Stormwyrm Halberd", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "electric", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 284 }, price: 35000, statusHit: { type: "paralyze", chance: 0.55, potency: 1.5, procCd: 8 }, desc: "+284 ATK dragonbone storm halberd. Paralyzes (55%, 8s cooldown). Longest-reach thrust (3.0, narrow line). (electric)" };
-  ITEMS.venomwyrm_fang = { name: "Venomwyrm Fang", icon: "🐍", type: "equipment", slot: "weapon", wtype: "dagger", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "water", weaponRange: 1.4, weaponCd: 0.28, bonus: { atk: 252 }, price: 33000, statusHit: { type: "poison", chance: 0.6, pct: 0.04, potency: 1.4, procCd: 8 }, desc: "+252 ATK dragonbone venom fang. Envenoms (60%, 8s cooldown). Fast, short pierce. (water)" };
-  ITEMS.dawnwyrm_blade = { name: "Dawnwyrm Blade", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "dragonbone", tierMult: 3, undeadMult: 4, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 269, maxHp: 180 }, price: 38000, smite: true, statusHit: { type: "blind", chance: 0.6, potency: 1.4, procCd: 8 }, desc: "+269 ATK, +180 HP holy dragonbone blade. 4x vs undead and demons, blinds (60%, 8s cooldown). (blade/holy)" };
+  ITEMS.frostwyrm_blade = { name: "Frostwyrm Blade", icon: "🐲", type: "equipment", slot: "weapon", wtype: "sword", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "blade", element: "ice", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 336 }, price: 34000, statusHit: { type: "freeze", chance: 0.5, duration: 2.5, potency: 1.5, procCd: 8 }, desc: "+336 ATK dragonbone frost blade. Freezes (50%, 2.5s, 8s cooldown). (blade/ice)" };
+  ITEMS.cinderwyrm_maul = { name: "Cinderwyrm Maul", icon: "🐲", type: "equipment", slot: "weapon", wtype: "hammer", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "blunt", element: "fire", weaponRange: 1.8, weaponCd: 0.55, bonus: { atk: 368 }, price: 35000, statusHit: { type: "burn", chance: 0.7, dps: 8, potency: 1.5, procCd: 8 }, desc: "+368 ATK dragonbone ember maul. Ignites (70% burn, 8s cooldown). (blunt/fire)" };
+  ITEMS.stormwyrm_halberd = { name: "Stormwyrm Halberd", icon: "🔱", type: "equipment", slot: "weapon", wtype: "spear", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "electric", weaponRange: 3.0, weaponCd: 0.5, weaponArc: 0.35, bonus: { atk: 355 }, price: 35000, statusHit: { type: "paralyze", chance: 0.55, potency: 1.5, procCd: 8 }, desc: "+355 ATK dragonbone storm halberd. Paralyzes (55%, 8s cooldown). Longest-reach thrust (3.0, narrow line). (electric)" };
+  ITEMS.venomwyrm_fang = { name: "Venomwyrm Fang", icon: "🐍", type: "equipment", slot: "weapon", wtype: "dagger", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "water", weaponRange: 1.4, weaponCd: 0.28, bonus: { atk: 315 }, price: 33000, statusHit: { type: "poison", chance: 0.6, pct: 0.04, potency: 1.4, procCd: 8 }, desc: "+315 ATK dragonbone venom fang. Envenoms (60%, 8s cooldown). Fast, short pierce. (water)" };
+  ITEMS.dawnwyrm_blade = { name: "Dawnwyrm Blade", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "dragonbone", tierMult: 3, undeadMult: 4, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 336, maxHp: 225 }, price: 38000, smite: true, statusHit: { type: "blind", chance: 0.6, potency: 1.4, procCd: 8 }, desc: "+336 ATK, +225 HP holy dragonbone blade. 4x vs undead and demons, blinds (60%, 8s cooldown). (blade/holy)" };
   // enchanted bows (string the storm and the tide)
-  ITEMS.sparkbow = { name: "Sparkbow", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.3, bowPower: 1.6, element: "electric", bonus: { atk: 26 }, price: 7200, statusHit: { type: "paralyze", chance: 0.35, potency: 1.1, procCd: 10 }, desc: "+26 ATK spark bow. 1.6x power, paralyzes (35%, 10s cooldown). Ranged: DPS ≈ same-tier dagger. Needs arrows." };
-  ITEMS.tidebow = { name: "Tidebow", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.2, bowPower: 1.6, element: "water", bonus: { atk: 26 }, price: 6900, statusHit: { type: "poison", chance: 0.4, pct: 0.03, potency: 1.1, procCd: 10 }, desc: "+26 ATK tide bow. 1.6x power, brine-poisons (40%, 10s cooldown). Ranged: DPS ≈ same-tier dagger. Needs arrows." };
+  ITEMS.sparkbow = { name: "Sparkbow", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.3, bowPower: 1.6, element: "electric", bonus: { atk: 33 }, price: 7200, statusHit: { type: "paralyze", chance: 0.35, potency: 1.1, procCd: 10 }, desc: "+33 ATK spark bow. 1.6x power, paralyzes (35%, 10s cooldown). Ranged: DPS ≈ same-tier dagger. Needs arrows." };
+  ITEMS.tidebow = { name: "Tidebow", icon: "🏹", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 11, bowSpeed: 1.2, bowPower: 1.6, element: "water", bonus: { atk: 33 }, price: 6900, statusHit: { type: "poison", chance: 0.4, pct: 0.03, potency: 1.1, procCd: 10 }, desc: "+33 ATK tide bow. 1.6x power, brine-poisons (40%, 10s cooldown). Ranged: DPS ≈ same-tier dagger. Needs arrows." };
   // enchanted armor (plate and robes that carry an element)
-  ITEMS.dragonscale_vest = { name: "Dragonscale Vest", icon: "🐲", type: "equipment", slot: "armor", bonus: { def: 172, sdef: 54, maxHp: 720, maxStamina: 540 }, resPhys: 0.4, resMagic: 0.12, price: 16500, desc: "+172 DEF, +54 SDEF, +720 HP, +540 ST. Dragonbone scales: 40% physical, 12% magical resist." };
-  ITEMS.emberplate = { name: "Emberplate", icon: "🌋", type: "equipment", slot: "armor", bonus: { def: 60, sdef: 15, maxHp: 240, maxStamina: 300 }, resPhys: 0.4, resMagic: 0.05, price: 7300, desc: "+60 DEF, +15 SDEF, +240 HP, +300 ST. Ember-lined steel: 40% physical resist. Warm." };
-  ITEMS.rimeplate = { name: "Rimeplate", icon: "🧊", type: "equipment", slot: "armor", bonus: { def: 93, sdef: 33, maxHp: 360, maxMp: 240, maxStamina: 390 }, resPhys: 0.42, resMagic: 0.15, price: 15500, desc: "+93 DEF, +33 SDEF, +360 HP, +240 MP, +390 ST. Rime-bound mythril: 42% physical, 15% magical resist." };
-  ITEMS.tideward_robe = { name: "Tideward Robe", icon: "🌊", type: "equipment", slot: "armor", bonus: { def: 27, sdef: 48, matk: 81, maxHp: 120, maxMp: 300 }, resPhys: 0.05, resMagic: 0.42, price: 9600, desc: "+81 MATK, +27 DEF, +48 SDEF, +120 HP, +300 MP. Pearl-warded: 42% magical resist." };
+  ITEMS.dragonscale_vest = { name: "Dragonscale Vest", icon: "🐲", type: "equipment", slot: "armor", bonus: { def: 163, sdef: 175, maxHp: 2250, maxStamina: 675, spd: 0.2 }, resPhys: 0.021, resMagic: 0.017, price: 16500, desc: "+163 DEF, +175 SDEF, +2250 HP, +675 ST. Dragonbone scales: 2.1% physical, 1.7% magical resist. +0.2 SPD." };
+  ITEMS.emberplate = { name: "Emberplate", icon: "🌋", type: "equipment", slot: "armor", bonus: { def: 75, sdef: 39, maxHp: 1500, maxStamina: 375 }, resPhys: 0.028, resMagic: 0.0035, price: 7300, desc: "+75 DEF, +39 SDEF, +1500 HP, +375 ST. Ember-lined steel: 2.8% physical resist. Warm." };
+  ITEMS.rimeplate = { name: "Rimeplate", icon: "🧊", type: "equipment", slot: "armor", bonus: { def: 116, sdef: 70, maxHp: 2250, maxMp: 300, maxStamina: 488 }, resPhys: 0.0294, resMagic: 0.0105, price: 15500, desc: "+116 DEF, +70 SDEF, +2250 HP, +300 MP, +488 ST. Rime-bound mythril: 2.9% physical, 1.1% magical resist." };
+  ITEMS.tideward_robe = { name: "Tideward Robe", icon: "🌊", type: "equipment", slot: "armor", bonus: { def: 65, sdef: 70, matk: 101, maxHp: 750, maxMp: 375 }, resPhys: 0.0035, resMagic: 0.0294, price: 9600, desc: "+101 MATK, +65 DEF, +70 SDEF, +750 HP, +375 MP. Pearl-warded: 2.9% magical resist." };
   // ---- named legendaries (unique effects, dungeon/boss finds) ----
-  ITEMS.dawnbreaker = { name: "Dawnbreaker", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "holy", tierMult: 2.5, undeadMult: 4, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.36, bonus: { atk: 150, maxHp: 225 }, price: 42000, legendary: true, smite: true, statusHit: { type: "blind", chance: 0.7, potency: 1.5 }, desc: "Legendary dawn-blade. +150 ATK, +225 HP. 4x vs undead and demons, sears the blind. (blade/holy)" };
-  ITEMS.wyrmfang = { name: "Wyrmfang", icon: "🐍", type: "equipment", slot: "weapon", wtype: "dagger", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "fire", weaponRange: 1.4, weaponCd: 0.24, bonus: { atk: 255 }, price: 45000, legendary: true, statusHit: { type: "poison", chance: 0.8, pct: 0.04, potency: 1.4 }, statusHit2: { type: "burn", chance: 0.5, dps: 6, potency: 1.3 }, desc: "Legendary dragon-fang dagger. +255 ATK, venom + ember. Strikes blindingly fast." };
-  ITEMS.stormcall = { name: "Stormcall", icon: "🌩️", type: "equipment", slot: "weapon", wtype: "hammer", mat: "mythril", tierMult: 2, undeadMult: 2.5, dmgType: "blunt", element: "electric", weaponRange: 1.8, weaponCd: 0.5, bonus: { atk: 143 }, price: 44000, legendary: true, statusHit: { type: "paralyze", chance: 0.6, potency: 1.4 }, desc: "Legendary storm-hammer. +143 ATK, calls paralyzing thunder. (blunt/electric)" };
-  ITEMS.oathbow = { name: "Oathbow of Yggdrasil", icon: "🌈", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 12, bowSpeed: 1.6, bowPower: 2.5, twin: true, bonus: { atk: 273 }, price: 48000, legendary: true, desc: "Legendary oath-bow. +273 ATK. Twin arrows per shot, 2.5x power. Needs arrows." };
-  // ---- dawnstone hybrids + legend (heaven overworld-boss prizes only) ----
-  ITEMS.dawnbrand = { name: "Dawnbrand", icon: "🌟", type: "equipment", slot: "weapon", wtype: "sword", mat: "dawnstone", tierMult: 4.5, undeadMult: 5, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 600 }, price: 58000, smite: true, statusHit: { type: "blind", chance: 0.6, potency: 1.5, procCd: 8 }, desc: "+600 ATK dawnstone holy blade. 5x vs undead and demons, blinds (60%, 8s cooldown). Smite enchant. Heaven-boss prize. (blade/holy)" };
-  ITEMS.seraphsong_bow = { name: "Seraphsong Bow", icon: "🎶", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 12, bowSpeed: 1.7, bowPower: 3.1, element: "holy", bonus: { atk: 138 }, price: 52000, statusHit: { type: "blind", chance: 0.5, potency: 1.3, procCd: 8 }, desc: "+138 ATK seraph bow. 3.1x power, blinds (50%, 8s cooldown). Heaven-boss prize. Ranged: DPS ≈ same-tier dagger. Needs arrows." };
-  ITEMS.daybreak = { name: "Daybreak", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "dawnstone", tierMult: 4.5, undeadMult: 6, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.36, bonus: { atk: 705, maxHp: 450 }, price: 78000, legendary: true, smite: true, statusHit: { type: "blind", chance: 0.7, potency: 1.6 }, desc: "Legendary dawnstone greatblade. +705 ATK, +450 HP. 6x vs undead and demons, sears the blind. Heaven-boss prize. (blade/holy)" };
+  ITEMS.dawnbreaker = { name: "Dawnbreaker", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "holy", tierMult: 2.5, undeadMult: 4, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.36, bonus: { atk: 188, maxHp: 281 }, price: 42000, legendary: true, smite: true, statusHit: { type: "blind", chance: 0.7, potency: 1.5 }, desc: "Legendary dawn-blade. +188 ATK, +281 HP. 4x vs undead and demons, sears the blind. (blade/holy)" };
+  ITEMS.wyrmfang = { name: "Wyrmfang", icon: "🐍", type: "equipment", slot: "weapon", wtype: "dagger", mat: "dragonbone", tierMult: 3, undeadMult: 3, dmgType: "pierce", element: "fire", weaponRange: 1.4, weaponCd: 0.24, bonus: { atk: 319 }, price: 45000, legendary: true, statusHit: { type: "poison", chance: 0.8, pct: 0.04, potency: 1.4 }, statusHit2: { type: "burn", chance: 0.5, dps: 6, potency: 1.3 }, desc: "Legendary dragon-fang dagger. +319 ATK, venom + ember. Strikes blindingly fast." };
+  ITEMS.stormcall = { name: "Stormcall", icon: "🌩️", type: "equipment", slot: "weapon", wtype: "hammer", mat: "mythril", tierMult: 2, undeadMult: 2.5, dmgType: "blunt", element: "electric", weaponRange: 1.8, weaponCd: 0.5, bonus: { atk: 179 }, price: 44000, legendary: true, statusHit: { type: "paralyze", chance: 0.6, potency: 1.4 }, desc: "Legendary storm-hammer. +179 ATK, calls paralyzing thunder. (blunt/electric)" };
+  ITEMS.oathbow = { name: "Oathbow of Yggdrasil", icon: "🌈", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 12, bowSpeed: 1.6, bowPower: 2.5, twin: true, bonus: { atk: 341 }, price: 48000, legendary: true, desc: "Legendary oath-bow. +341 ATK. Twin arrows per shot, 2.5x power. Needs arrows." };
+  // ---- dawnstone hybrids + legend: heaven overworld-boss prizes, also surface delve floor 13+ finds (Daybreak stays boss-only) ----
+  ITEMS.dawnbrand = { name: "Dawnbrand", icon: "🌟", type: "equipment", slot: "weapon", wtype: "sword", mat: "dawnstone", tierMult: 4.5, undeadMult: 5, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.38, bonus: { atk: 750 }, price: 58000, smite: true, statusHit: { type: "blind", chance: 0.6, potency: 1.5, procCd: 8 }, desc: "+750 ATK dawnstone holy blade. 5x vs undead and demons, blinds (60%, 8s cooldown). Smite enchant. Heaven bosses + delve floor 13+. (blade/holy)" };
+  ITEMS.seraphsong_bow = { name: "Seraphsong Bow", icon: "🎶", type: "equipment", slot: "weapon", wtype: "bow", bow: true, range: 12, bowSpeed: 1.7, bowPower: 3.1, element: "holy", bonus: { atk: 173 }, price: 52000, statusHit: { type: "blind", chance: 0.5, potency: 1.3, procCd: 8 }, desc: "+173 ATK seraph bow. 3.1x power, blinds (50%, 8s cooldown). Heaven bosses + delve floor 13+. Ranged: DPS ≈ same-tier dagger. Needs arrows." };
+  ITEMS.daybreak = { name: "Daybreak", icon: "🌅", type: "equipment", slot: "weapon", wtype: "sword", mat: "dawnstone", tierMult: 4.5, undeadMult: 6, dmgType: "blade", element: "holy", weaponRange: 1.8, weaponCd: 0.36, bonus: { atk: 881, maxHp: 563 }, price: 78000, legendary: true, smite: true, statusHit: { type: "blind", chance: 0.7, potency: 1.6 }, desc: "Legendary dawnstone greatblade. +881 ATK, +563 HP. 6x vs undead and demons, sears the blind. Heaven-boss prize. (blade/holy)" };
   const TOMES = Object.keys(ITEMS).filter(id => ITEMS[id].type === "spellbook");
   // stable self-ids: melee/bow procs key their internal cooldown by weapon id
   for (const _id in ITEMS) { try { ITEMS[_id].id = _id; } catch (e) { } }
   // Loot tiers: a new tier about every 20 levels. Tiers 0-2 drop in the
-  // wild world (level-gated) and cap the overworld; tier 3 (mythril band)
-  // surfaces ONLY from floor 4+ of surface delves, tier 4 (mythril band)
-  // likewise, tier 5 (dragon band) ONLY from floor 11+ — never from shops,
-  // overworld loot, bosses above those floors, or any other source.
+  // wild world (level-gated) and cap the overworld; tier 3-4 (mythril band)
+  // surface ONLY from floor 3+ of surface delves, tier 5 (dragon band) ONLY
+  // from floor 6+, tier 6 (oblivion) ONLY from floor 8+, tier 7 (dawnstone)
+  // ONLY from floor 13+ — never from shops, overworld loot, bosses above
+  // those floors, or any other source.
   // Surface delve floor 1 caps at tier 1 (iron band) — steel (tier 2)
   // surfaces from floor 2+.
-  // Tier 6 (oblivion) is hell-only: deep hell delves and their warlords.
   // (Emerald foci live in tier 3, silver oddments in tier 2, the
   // yggdrasil bow in tier 5 — so each band gates with its own tier.)
   const EQUIP_BY_TIER = [
     ["rusted_sword", "rusted_dagger", "rusted_whip", "rusted_axe", "rusted_hammer", "rusted_spear", "wooden_sword", "cloth_robe", "leather_armor", "patched_kasaya", "novice_habit", "old_bow", "oak_bow", "apprentice_staff", "wand_quartz", "staff_quartz", "hunter_ring", "wooden_buckler"],
     ["iron_sword", "iron_dagger", "iron_whip", "iron_axe", "iron_hammer", "iron_spear", "leather_armor", "wayfarer_garb", "ironthread_kasaya", "canon_habit", "yew_bow", "fire_staff", "wand_ruby", "staff_ruby", "mage_robe", "coral_ring", "rime_ring", "iron_shield"],
-    ["steel_sword", "steel_dagger", "steel_whip", "steel_axe", "steel_hammer", "steel_spear", "silver_sword", "silver_dagger", "silver_whip", "silver_spear", "silver_hammer", "steel_plate", "iron_armor", "ironthread_kasaya", "canon_habit", "archmage_robe", "wardens_bow", "wand_sapphire", "staff_sapphire", "obsidian_ring", "piezo_ring", "scholar_amulet", "lucky_charm", "mercy_ring", "cinderbrand", "steel_shield", "silver_shield"],
+    ["steel_sword", "steel_dagger", "steel_whip", "steel_axe", "steel_hammer", "steel_spear", "silver_sword", "silver_dagger", "silver_whip", "silver_spear", "silver_hammer", "steel_plate", "iron_armor", "ranger_garb", "ironthread_kasaya", "canon_habit", "archmage_robe", "wardens_bow", "wand_sapphire", "staff_sapphire", "obsidian_ring", "piezo_ring", "scholar_amulet", "lucky_charm", "mercy_ring", "cinderbrand", "steel_shield", "silver_shield"],
     ["mythril_sword", "mythril_dagger", "mythril_whip", "mythril_axe", "mythril_hammer", "mythril_spear", "wand_emerald", "staff_emerald", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring", "frostfang_bow"],
-    ["strength_ring", "mythril_sword", "mythril_axe", "mythril_spear", "mythril_whip", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring", "mythril_shield"],
-    ["dragonbone_sword", "dragonbone_dagger", "dragonbone_whip", "dragonbone_axe", "dragonbone_hammer", "dragonbone_spear", "dragonbone_plate", "dragonhide_kasaya", "seraph_habit", "wyrmshroud_robe", "wand_dragonhorn", "staff_dragonhorn", "yggdrasil_bow", "smite_blade", "dawnbreaker", "wyrmfang", "stormcall", "oathbow", "dragonbone_shield"],
-    ["oblivion_sword", "oblivion_dagger", "oblivion_whip", "oblivion_axe", "oblivion_hammer", "oblivion_spear", "oblivion_plate", "eclipse_garb", "void_mantle", "oblivion_kasaya", "void_habit", "wand_oblivion", "staff_oblivion", "oblivion_bow", "oblivion_aegis", "arrow_oblivion"],
+    ["strength_ring", "fistwraps_ring", "mythril_sword", "mythril_axe", "mythril_spear", "mythril_whip", "mythril_plate", "shadowweave_garb", "sunsilk_kasaya", "vesper_habit", "frostwood_bow", "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring", "mythril_shield"],
+    ["dragonbone_sword", "dragonbone_dagger", "dragonbone_whip", "dragonbone_axe", "dragonbone_hammer", "dragonbone_spear", "dragonbone_plate", "dragonscale_vest", "dragonhide_kasaya", "seraph_habit", "wyrmshroud_robe", "wand_dragonhorn", "staff_dragonhorn", "yggdrasil_bow", "smite_blade", "dawnbreaker", "wyrmfang", "stormcall", "oathbow", "dragonbone_shield"],
+    ["oblivion_sword", "oblivion_dagger", "oblivion_whip", "oblivion_axe", "oblivion_hammer", "oblivion_spear", "oblivion_plate", "eclipse_garb", "void_mantle", "oblivion_kasaya", "void_habit", "wand_oblivion", "staff_oblivion", "oblivion_bow", "oblivion_aegis", "arrow_oblivion", "shuriken_oblivion"],
+    ["dawnstone_sword", "dawnstone_dagger", "dawnstone_whip", "dawnstone_axe", "dawnstone_hammer", "dawnstone_spear", "dawnstone_plate", "dawnshroud_robe", "dawnweave_garb", "dawnsilk_kasaya", "dawnchoir_habit", "wand_dawnstone", "staff_dawnstone", "dawnstone_bow", "dawnstone_aegis", "arrow_dawnstone", "shuriken_dawnstone", "dawnbrand", "seraphsong_bow"],
   ];
   const HYBRIDS = ["smite_blade", "frostfang_bow", "cinderbrand"];
   const HYBRID_EXTRA = ["ember_dagger", "venom_spear", "frost_axe", "tidebrand", "storm_hammer", "sanctified_maul", "rimebrand", "inferbrand", "tempest_spear", "frostwyrm_blade", "cinderwyrm_maul", "stormwyrm_halberd", "venomwyrm_fang", "dawnwyrm_blade", "sparkbow", "tidebow", "dragonscale_vest", "emberplate", "rimeplate", "tideward_robe"];
   for (const _h of HYBRID_EXTRA) HYBRIDS.push(_h);
   const LEGENDARIES = ["dawnbreaker", "wyrmfang", "stormcall", "oathbow", "daybreak"];
-  // ---- dimension-exclusive bands ----
-  // HELL_ONLY: oblivion finished goods (+ oblivion ammo) may exist ONLY in
-  // the hell dimension (deep hell delves + warlord drops + hell forge).
-  // Never shelved, never surfaced, never forged outside hell.
+  // ---- dimension-first bands ----
+  // HELL_ONLY: oblivion finished goods (+ oblivion ammo) live in the hell
+  // dimension (deep hell delves + warlord drops + hell forge) AND in
+  // surface delve floor 8+ finds. Never shelved; never forged outside hell.
   const HELL_ONLY = ["oblivion_sword", "oblivion_dagger", "oblivion_whip", "oblivion_axe", "oblivion_hammer", "oblivion_spear", "oblivion_plate", "eclipse_garb", "void_mantle", "oblivion_kasaya", "void_habit", "wand_oblivion", "staff_oblivion", "oblivion_bow", "oblivion_aegis", "arrow_oblivion", "shuriken_oblivion"];
-  // DAWNSTONE_ALL: dawnstone finished goods drop ONLY from heaven overworld
+  // DAWNSTONE_ALL: dawnstone finished goods drop from heaven overworld
   // bosses (Divine Dragon, Celestial Messenger, Reservoir Leviathan, Seraph
-  // Regent). Never shelved, never forged, never in chests or other drops.
-  // Dawnstone shards (the mat) drop from the same bosses and forge into gear.
-  const DAWNSTONE_ALL = ["dawnstone_sword", "dawnstone_dagger", "dawnstone_whip", "dawnstone_axe", "dawnstone_hammer", "dawnstone_spear", "dawnstone_plate", "dawnshroud_robe", "dawnsilk_kasaya", "dawnchoir_habit", "wand_dawnstone", "staff_dawnstone", "dawnstone_bow", "dawnstone_aegis", "arrow_dawnstone", "shuriken_dawnstone", "dawnbrand", "seraphsong_bow", "daybreak"];
+  // Regent) AND from surface delve floor 13+ finds. Never shelved, never
+  // forged — dawnstone takes no hammer, in any dimension.
+  const DAWNSTONE_ALL = ["dawnstone_sword", "dawnstone_dagger", "dawnstone_whip", "dawnstone_axe", "dawnstone_hammer", "dawnstone_spear", "dawnstone_plate", "dawnshroud_robe", "dawnweave_garb", "dawnsilk_kasaya", "dawnchoir_habit", "wand_dawnstone", "staff_dawnstone", "dawnstone_bow", "dawnstone_aegis", "arrow_dawnstone", "shuriken_dawnstone", "dawnbrand", "seraphsong_bow", "daybreak"];
   function isHellOnly(id) { try { return HELL_ONLY.includes(id); } catch (e) { return false; } }
-  function isDawnstone(id) { try { return DAWNSTONE_ALL.includes(id) || id === "dawnstone_shard"; } catch (e) { return false; } }
+  function isDawnstone(id) { try { return DAWNSTONE_ALL.includes(id); } catch (e) { return false; } }
   // Where does one finished item (or raw mat) come from? Single source of
   // truth for the codex where-to-find rows + guild fetch honesty.
   function lootHint(id) {
     try {
       if (!id) return "";
       if (isDawnstone(id)) {
-        if (id === "dawnstone_shard") return "🌅 Heaven overworld bosses only (Divine Dragon, Celestial Messenger, Reservoir Leviathan, Seraph Regent) — raid the kill (E). Forge shards into dawnstone gear.";
-        return "🌅 Heaven overworld bosses only (Divine Dragon, Celestial Messenger, Reservoir Leviathan, Seraph Regent) — or forged from dawnstone shards.";
+        return "🌅 Heaven overworld bosses (Divine Dragon, Celestial Messenger, Reservoir Leviathan, Seraph Regent) — or surface delve floor 13+ finds (chests, boss hoards, corpses). Dawnstone cannot be forged — bear it as it falls.";
       }
-      if (isHellOnly(id)) return "🔥 Hell only — deep hell delves, hell warlords, hell forge.";
+      if (isHellOnly(id)) return "🔥 Hell only — deep hell delves, hell warlords, hell forge — or surface delve floor 8+ finds (chests, boss hoards, corpses; forging still needs hell's embers).";
       if (isSurfGated(id)) {
-        if (SURF_FLOOR11_GEAR.includes(id) || SURF_FLOOR11_MATS.includes(id)) return "⛏️ Surface delve floor 11+ only (chests, boss hoards, corpses) — never shops or overworld.";
-        return "⛏️ Surface delve floor 4+ only (chests, boss hoards, corpses) — never shops or overworld.";
+        if (SURF_FLOOR13_GEAR.includes(id) || SURF_FLOOR13_MATS.includes(id)) return "⛏️ Surface delve floor 13+ only (chests, boss hoards, corpses) — never shops or overworld.";
+        if (SURF_FLOOR8_GEAR.includes(id) || SURF_FLOOR8_MATS.includes(id)) return "⛏️ Surface delve floor 8+ only (chests, boss hoards, corpses) — never shops or overworld.";
+        if (SURF_FLOOR6_GEAR.includes(id) || SURF_FLOOR6_MATS.includes(id)) return "⛏️ Surface delve floor 6+ only (chests, boss hoards, corpses) — never shops or overworld.";
+        return "⛏️ Surface delve floor 3+ only (chests, boss hoards, corpses) — never shops or overworld.";
       }
       return "";
     } catch (e) { return ""; }
   }
   // ---- surface delve floor-gates (user spec): the mythril/emerald/
-  // frostwood band surfaces ONLY from floor 4+ of a surface delve, the
-  // dragonbone/yggdrasil/dragon-horn band ONLY from floor 11+ — and from
-  // nowhere else in the surface world (not overworld chests/drops, not
+  // frostwood band surfaces ONLY from floor 3+ of a surface delve, the
+  // dragonbone/yggdrasil/dragon-horn band ONLY from floor 6+, the oblivion
+  // band ONLY from floor 8+, the dawnstone band ONLY from floor 13+ — and
+  // from nowhere else in the surface world (not overworld chests/drops, not
   // bosses of any level, not shops, not chopping, not contracts). Hell
   // runs its own deep rules and is exempt from these gates. The steel
   // band (tier 2: steel/silver gear, sapphire foci, archmage robes and
   // their kasaya/habitus kin) needs no list — the floor-1 tier cap keeps
   // it off the first floor, and it is free from floor 2+.
-  const SURF_FLOOR4_GEAR = [
+  const SURF_FLOOR3_GEAR = [
     "mythril_sword", "mythril_dagger", "mythril_whip", "mythril_axe", "mythril_hammer", "mythril_spear",
     "frostwood_bow", "frostfang_bow", "wand_emerald", "staff_emerald",
     "wand_holybead", "staff_holybead", "holy_vestments", "holy_ring", "shadowweave_garb",
@@ -511,45 +526,78 @@ window.Items = (() => {
     "sunsilk_kasaya", "vesper_habit",
     "stormcall", "arrow_mythril", "shuriken_mythril",
   ];
-  const SURF_FLOOR4_MATS = ["mythril_ore", "emerald_gem", "frostwood_log"];
-  const SURF_FLOOR11_GEAR = [
+  const SURF_FLOOR3_MATS = ["mythril_ore", "emerald_gem", "frostwood_log"];
+  const SURF_FLOOR6_GEAR = [
     "dragonbone_sword", "dragonbone_dagger", "dragonbone_whip", "dragonbone_axe", "dragonbone_hammer", "dragonbone_spear",
     "dragonbone_plate", "dragonbone_shield", "wyrmshroud_robe", "wand_dragonhorn", "staff_dragonhorn", "yggdrasil_bow",
     "dragonhide_kasaya", "seraph_habit",
     "frostwyrm_blade", "cinderwyrm_maul", "stormwyrm_halberd", "venomwyrm_fang", "dawnwyrm_blade",
     "dragonscale_vest", "wyrmfang", "oathbow", "arrow_dragonbone", "shuriken_dragonbone",
   ];
-  const SURF_FLOOR11_MATS = ["dragon_bone", "dragon_horn", "yggdrasil_branch"];
-  const SURF_GATED_ALL = [...new Set([...SURF_FLOOR4_GEAR, ...SURF_FLOOR4_MATS, ...SURF_FLOOR11_GEAR, ...SURF_FLOOR11_MATS])];
+  const SURF_FLOOR6_MATS = ["dragon_bone", "dragon_horn", "yggdrasil_branch"];
+  const SURF_FLOOR8_GEAR = [
+    "oblivion_sword", "oblivion_dagger", "oblivion_whip", "oblivion_axe", "oblivion_hammer", "oblivion_spear",
+    "oblivion_plate", "oblivion_aegis", "eclipse_garb", "void_mantle", "oblivion_kasaya", "void_habit",
+    "wand_oblivion", "staff_oblivion", "oblivion_bow", "arrow_oblivion", "shuriken_oblivion",
+  ];
+  const SURF_FLOOR8_MATS = [];
+  const SURF_FLOOR13_GEAR = [
+    "dawnstone_sword", "dawnstone_dagger", "dawnstone_whip", "dawnstone_axe", "dawnstone_hammer", "dawnstone_spear",
+    "dawnstone_plate", "dawnstone_aegis", "dawnshroud_robe", "dawnweave_garb", "dawnsilk_kasaya", "dawnchoir_habit",
+    "wand_dawnstone", "staff_dawnstone", "dawnstone_bow", "arrow_dawnstone", "shuriken_dawnstone",
+    "dawnbrand", "seraphsong_bow",
+  ];
+  const SURF_FLOOR13_MATS = [];
+  // legacy aliases (floor 4 mythril / floor 11 dragon callers were renumbered)
+  const SURF_FLOOR4_GEAR = SURF_FLOOR3_GEAR;
+  const SURF_FLOOR4_MATS = SURF_FLOOR3_MATS;
+  const SURF_FLOOR11_GEAR = SURF_FLOOR6_GEAR;
+  const SURF_FLOOR11_MATS = SURF_FLOOR6_MATS;
+  const SURF_GATED_ALL = [...new Set([...SURF_FLOOR3_GEAR, ...SURF_FLOOR3_MATS, ...SURF_FLOOR6_GEAR, ...SURF_FLOOR6_MATS, ...SURF_FLOOR8_GEAR, ...SURF_FLOOR8_MATS, ...SURF_FLOOR13_GEAR, ...SURF_FLOOR13_MATS])];
   function isSurfGated(id) { try { return SURF_GATED_ALL.includes(id); } catch (e) { return false; } }
   // May the surface hero obtain floor-gated tiers right now? Hell delves
   // run their own deep rules (always allowed here — hell callers keep
   // their own depth checks); every other dimension must be a surface
   // delve at the gated floor or deeper. Overworld (and shallow floors)
-  // get {low:false, mid:false, top:false}.
+  // get all-false.
   function surfFloorGate(p) {
     try {
-      try { if (window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()) return { mid: true, top: true }; } catch (e) { }
+      try { if (window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()) return { low: true, mid: true, top: true, obl: true, dawn: true }; } catch (e) { }
       const G = (window.Game && window.Game.G) || null;
       const pl = p || (G && G.player) || null;
-      if (!pl || !pl.inDungeon) return { low: false, mid: false, top: false };
+      if (!pl || !pl.inDungeon) return { low: false, mid: false, top: false, obl: false, dawn: false };
       let dim = null;
       try { dim = (G && G.dungeon && G.dungeon.dim) || null; } catch (e) { }
       if (!dim) { try { dim = (window.Game && window.Game.playerDim && window.Game.playerDim()) || "surf"; } catch (e) { dim = "surf"; } }
-      if (dim && dim !== "surf") return { low: false, mid: false, top: false };
+      if (dim && dim !== "surf") return { low: false, mid: false, top: false, obl: false, dawn: false };
       let fl = 0;
       try { fl = ((pl && pl.dungeonLevel) | 0) || (((G && G.player && G.player.dungeonLevel) | 0)) || 1; } catch (e) { fl = 1; }
-      return { low: fl >= 2, mid: fl >= 4, top: fl >= 11 };
-    } catch (e) { return { low: false, mid: false, top: false }; }
+      return { low: fl >= 2, mid: fl >= 3, top: fl >= 6, obl: fl >= 8, dawn: fl >= 13 };
+    } catch (e) { return { low: false, mid: false, top: false, obl: false, dawn: false }; }
   }
   // Is one gated item id obtainable under this gate? (Ungated ids pass.)
-  function surfGateAllows(id, gate) {
-    try {
+  function surfGateAllows(id, gate) {    try {
       if (!isSurfGated(id)) return true;
-      const g = gate || { low: false, mid: false, top: false };
-      if (SURF_FLOOR11_GEAR.includes(id) || SURF_FLOOR11_MATS.includes(id)) return !!g.top;
+      const g = gate || { low: false, mid: false, top: false, obl: false, dawn: false };
+      if (SURF_FLOOR13_GEAR.includes(id) || SURF_FLOOR13_MATS.includes(id)) return !!g.dawn;
+      if (SURF_FLOOR8_GEAR.includes(id) || SURF_FLOOR8_MATS.includes(id)) return !!g.obl;
+      if (SURF_FLOOR6_GEAR.includes(id) || SURF_FLOOR6_MATS.includes(id)) return !!g.top;
       return !!g.mid;
     } catch (e) { return false; }
+  }
+  // Surface rarity tax (user spec): in surface dungeons, oblivion-grade
+  // finished goods land 10x rarer and dawnstone-grade 50x rarer. Hell and
+  // heaven drops are untouched — pass isHell true there to skip the tax.
+  // Takes a candidate gear tier (6 = oblivion, 7 = dawnstone) and returns
+  // the tier to actually pay (downgraded to dragon, tier 5, when the tax
+  // bites, so a taxed roll still pays something).
+  function surfTaxTier(tierIdx, isHell) {
+    try {
+      if (isHell) return tierIdx;
+      if (tierIdx === 7 && Math.random() >= 1 / 50) return 5;
+      if (tierIdx === 6 && Math.random() >= 1 / 10) return 5;
+      return tierIdx;
+    } catch (e) { return tierIdx; }
   }
   const CRAFTS = [
     { id: "craft_brick", out: "brick", n: 2, cost: { clay: 2, wood: 1 }, name: "Fire Bricks (×2)", cat: "base" },
@@ -579,7 +627,6 @@ window.Items = (() => {
     { id: "craft_mythril_arrows", out: "arrow_mythril", n: 20, cost: { mythril_ore: 2, wood: 1 }, name: "Fletch Mythril Arrows (×20)" },
     { id: "craft_dragon_arrows", out: "arrow_dragonbone", n: 20, cost: { dragon_bone: 1, wood: 1 }, name: "Fletch Dragonbone Arrows (×20)" },
     { id: "craft_oblivion_arrows", out: "arrow_oblivion", n: 20, cost: { dragon_bone: 1, mythril_ore: 1, wood: 1 }, name: "Fletch Oblivion Arrows (×20)" },
-    { id: "craft_dawnstone_arrows", out: "arrow_dawnstone", n: 20, cost: { dawnstone_shard: 1, wood: 1 }, name: "Fletch Dawnstone Arrows (×20)" },
     { id: "craft_smoke", out: "smoke_bomb", n: 3, cost: { wood: 2, herb: 2 }, name: "Mix Smoke Bombs (×3)" },
     { id: "craft_shuriken_iron", out: "shuriken_iron", n: 20, cost: { iron_ore: 1 }, name: "Cast Iron Shurikens (×20)" },
     { id: "craft_shuriken_steel", out: "shuriken_steel", n: 20, cost: { iron_ore: 3 }, name: "Cast Steel Shurikens (×20)" },
@@ -587,7 +634,6 @@ window.Items = (() => {
     { id: "craft_shuriken_mythril", out: "shuriken_mythril", n: 20, cost: { mythril_ore: 2 }, name: "Cast Mythril Shurikens (×20)" },
     { id: "craft_shuriken_dragon", out: "shuriken_dragonbone", n: 20, cost: { dragon_bone: 1 }, name: "Cast Dragonbone Shurikens (×20)" },
     { id: "craft_shuriken_oblivion", out: "shuriken_oblivion", n: 20, cost: { dragon_bone: 1, mythril_ore: 1 }, name: "Cast Oblivion Shurikens (×20)" },
-    { id: "craft_shuriken_dawnstone", out: "shuriken_dawnstone", n: 20, cost: { dawnstone_shard: 1 }, name: "Cast Dawnstone Shurikens (×20)" },
     { id: "craft_antidote", out: "antidote", n: 1, cost: { sage_herb: 2 }, name: "Brew Antidote (cures poison)" },
     { id: "craft_salve", out: "burn_salve", n: 1, cost: { cinder_herb: 2 }, name: "Mix Burn Salve (cures burn)" },
     { id: "craft_warmbrew", out: "warm_brew", n: 1, cost: { cinder_herb: 1, herb: 1 }, name: "Brew Warm Draught (cures freeze)" },
@@ -613,9 +659,9 @@ window.Items = (() => {
     mythril: () => ({ mythril_ore: 4, wood: 1 }),
     dragonbone: (wt) => (wt === "dagger" ? { dragon_bone: 1, dragon_horn: 1 } : { dragon_bone: 2, dragon_horn: 1 }),
     oblivion: () => ({ dragon_bone: 2, dragon_horn: 1, mythril_ore: 2 }),
-    dawnstone: (wt) => (wt === "dagger" ? { dawnstone_shard: 2, wood: 1 } : { dawnstone_shard: 3, wood: 1 }),
   };
   for (const m of WEAPON_MATS) {
+    if (m.mat === "dawnstone") continue; // unforgeable — drops only
     for (const wt of Object.keys(WTYPES)) {
       const id = (m.mat === "rusty" && wt === "sword") ? "rusted_sword"
         : (m.mat === "iron" && wt === "sword") ? "iron_sword"
@@ -629,6 +675,7 @@ window.Items = (() => {
   forge("cloth_robe", { herb: 4 }, "Weave Cloth Robe");
   forge("leather_armor", { wolf_hide: 3 }, "Cure Leather Armor");
   forge("wayfarer_garb", { wolf_hide: 4, herb: 2 }, "Stitch Wayfarer Garb");
+  forge("ranger_garb", { iron_ore: 5, wolf_hide: 2, herb: 2 }, "Stitch Ranger Garb");
   forge("shadowweave_garb", { wolf_hide: 4, calm_herb: 2 }, "Stitch Shadowweave Garb");
   forge("iron_armor", { iron_ore: 4 }, "Forge Iron Armor");
   forge("steel_plate", { iron_ore: 6, wolf_hide: 2 }, "Forge Steel Plate");
@@ -637,8 +684,6 @@ window.Items = (() => {
   forge("eclipse_garb", { dragon_bone: 2, mythril_ore: 2, wolf_hide: 2 }, "Stitch Eclipse Garb");
   forge("oblivion_plate", { dragon_bone: 3, dragon_horn: 1, mythril_ore: 3 }, "Raise Oblivion Plate");
   forge("void_mantle", { dragon_bone: 2, unicorn_hair: 2, mythril_ore: 2 }, "Weave Void Mantle");
-  forge("dawnstone_plate", { dawnstone_shard: 4, wolf_hide: 2 }, "Raise Dawnstone Plate");
-  forge("dawnshroud_robe", { dawnstone_shard: 3, bright_herb: 2 }, "Weave Dawnshroud Robe");
   forge("wyrmshroud_robe", { dragon_bone: 2, dragon_horn: 1, bright_herb: 2 }, "Weave Wyrmshroud Robe");
   forge("mage_robe", { sage_herb: 2, bright_herb: 2 }, "Weave Mage Robe");
   // kasaya (striker wraps) + habitus (chanter tunics)
@@ -652,8 +697,6 @@ window.Items = (() => {
   forge("seraph_habit", { dragon_bone: 1, holy_bead: 2, bright_herb: 2 }, "Sew Seraph Habit");
   forge("oblivion_kasaya", { dragon_bone: 3, dragon_horn: 1, mythril_ore: 3 }, "Weave Oblivion Kasaya");
   forge("void_habit", { dragon_bone: 2, unicorn_hair: 2, mythril_ore: 2 }, "Sew Void Habit");
-  forge("dawnsilk_kasaya", { dawnstone_shard: 4, bright_herb: 2 }, "Weave Dawnsilk Kasaya");
-  forge("dawnchoir_habit", { dawnstone_shard: 3, holy_bead: 2 }, "Sew Dawnchoir Habit");
   // shields: plank, ingots and hide straps (dragonbone shields dragon-forged)
   forge("wooden_buckler", { wood: 4 }, "Shape Wooden Buckler");
   forge("iron_shield", { iron_ore: 3, wood: 1 }, "Forge Iron Shield");
@@ -662,7 +705,6 @@ window.Items = (() => {
   forge("mythril_shield", { mythril_ore: 4, wood: 1, wolf_hide: 1 }, "Forge Mythril Shield");
   forge("dragonbone_shield", { dragon_bone: 2, dragon_horn: 1 }, "Raise Dragonbone Shield");
   forge("oblivion_aegis", { dragon_bone: 2, dragon_horn: 1, mythril_ore: 2 }, "Raise Oblivion Aegis");  forge("archmage_robe", { calm_herb: 2, bright_herb: 2, ruby_gem: 1 }, "Weave Archmage Robe");
-  forge("dawnstone_aegis", { dawnstone_shard: 4, wood: 1 }, "Raise Dawnstone Aegis");
   forge("holy_vestments", { sage_herb: 2, bright_herb: 2, holy_bead: 2 }, "Bless Holy Vestments");
   // bows: staves of wood, strings of hide, hearts of rare logs
   forge("old_bow", { wood: 3 }, "Shape Old Bow");
@@ -672,7 +714,6 @@ window.Items = (() => {
   forge("wardens_bow", { emberwood_log: 3, wolf_hide: 1, ember_core: 1 }, "Shape Warden's Bow");
   forge("yggdrasil_bow", { yggdrasil_branch: 3, unicorn_hair: 2 }, "String Yggdrasil Bow");
   forge("oblivion_bow", { dragon_bone: 2, unicorn_hair: 1, mythril_ore: 2 }, "String Oblivion Bow");
-  forge("dawnstone_bow", { dawnstone_shard: 3, unicorn_hair: 1 }, "String Dawnstone Bow");
   // wands (cheap mana) / staves (power + MP): wood + a channel gem
   forge("wand_quartz", { wood: 2, stone: 2 }, "Carve Quartz Wand");
   forge("staff_quartz", { wood: 3, stone: 2 }, "Carve Quartz Staff");
@@ -688,8 +729,6 @@ window.Items = (() => {
   forge("staff_dragonhorn", { dragon_horn: 1, dragon_bone: 1, wood: 2 }, "Carve Dragon Horn Staff");
   forge("wand_oblivion", { dragon_horn: 1, mythril_ore: 2, wood: 2 }, "Carve Oblivion Wand");
   forge("staff_oblivion", { dragon_horn: 1, dragon_bone: 1, mythril_ore: 2, wood: 2 }, "Carve Oblivion Staff");
-  forge("wand_dawnstone", { dawnstone_shard: 2, wood: 2 }, "Carve Dawnstone Wand");
-  forge("staff_dawnstone", { dawnstone_shard: 3, wood: 2 }, "Carve Dawnstone Staff");
   // ---- enchanted hybrids: base mats + an elemental heart ----
   const enchant = (out, cost, name) => FORGE_CRAFTS.push({ id: "craft_" + out, out, n: 1, cost, name, cat: "enchant" });
   enchant("ember_dagger", { iron_ore: 2, cinder_herb: 2, wood: 1 }, "Enchant Ember Dagger");
@@ -716,9 +755,7 @@ window.Items = (() => {
   enchant("stormwyrm_halberd", { dragon_bone: 2, dragon_horn: 1, storm_feather: 2 }, "Enchant Stormwyrm Halberd");
   enchant("venomwyrm_fang", { dragon_bone: 1, dragon_horn: 1, tide_pearl: 2 }, "Enchant Venomwyrm Fang");
   enchant("dawnwyrm_blade", { dragon_bone: 2, dragon_horn: 1, holy_bead: 2 }, "Bless Dawnwyrm Blade");
-  enchant("dawnbrand", { dawnstone_shard: 3, holy_bead: 2, wood: 1 }, "Bless Dawnbrand");
-  enchant("seraphsong_bow", { dawnstone_shard: 3, unicorn_hair: 1, holy_bead: 1 }, "Enchant Seraphsong Bow");
-  enchant("daybreak", { dawnstone_shard: 5, holy_bead: 2, unicorn_hair: 1 }, "Bless Daybreak");
+  // dawnstone hybrids (dawnbrand, seraphsong, daybreak): unforgeable — drops only.
   for (const _f of FORGE_CRAFTS) CRAFTS.push(_f);
 
   // ---- per-copy gear identity (v235): upgraded/renamed pieces split off ----
@@ -726,6 +763,7 @@ window.Items = (() => {
   // name (max 24 chars). Stacks merge ONLY on exact (id,up,nick), so a +19
   // iron sword, a plain one and "My Blade" are three separate entries.
   function clampUp(u) { u = (u | 0) || 0; return u < 0 ? 0 : u > GEAR_UP_MAX ? GEAR_UP_MAX : u; }
+  function clampSin(s) { s = (s | 0) || 0; return s < 0 ? 0 : s > 5 ? 5 : s; }
   function normNick(s) {
     try {
       s = String(s == null ? "" : s).trim().replace(/\s+/g, " ");
@@ -734,15 +772,16 @@ window.Items = (() => {
     } catch (e) { return ""; }
   }
   function stackUp(s) { try { return clampUp(s && s.up); } catch (e) { return 0; } }
+  function stackSin(s) { try { return clampSin(s && s.sin); } catch (e) { return 0; } }
   function stackNick(s) { try { return normNick(s && s.nick); } catch (e) { return ""; } }
   // unique key for one inventory ROW (id + copy identity)
-  function stackKey(s) { try { return (s.id || "") + "|" + stackUp(s) + "|" + stackNick(s); } catch (e) { return String((s && s.id) || ""); } }
+  function stackKey(s) { try { return (s.id || "") + "|" + stackUp(s) + "|" + stackNick(s) + "|" + stackSin(s); } catch (e) { return String((s && s.id) || ""); } }
   function sameVariant(a, b) {
     try {
       const aid = (a && a.id) || (typeof a === "string" ? a : "");
       const bid = (b && b.id) || (typeof b === "string" ? b : "");
       if (aid !== bid) return false;
-      return stackUp(a) === stackUp(b) && stackNick(a) === stackNick(b);
+      return stackUp(a) === stackUp(b) && stackNick(a) === stackNick(b) && stackSin(a) === stackSin(b);
     } catch (e) { return false; }
   }
   // display name of one copy: custom name wins, base name otherwise
@@ -763,11 +802,12 @@ window.Items = (() => {
   function findStack(p, id, variant) {
     try {
       const inv = (p && p.inventory) || [];
-      if (variant && (stackUp(variant) > 0 || stackNick(variant))) {
-        return inv.find(s => s.id === id && s.n > 0 && stackUp(s) === stackUp(variant) && stackNick(s) === stackNick(variant)) || null;
+      if (variant && (stackUp(variant) > 0 || stackNick(variant) || stackSin(variant) > 0)) {
+        const wantSin = variant && variant.sin != null;
+        return inv.find(s => s.id === id && s.n > 0 && stackUp(s) === stackUp(variant) && stackNick(s) === stackNick(variant) && (!wantSin || stackSin(s) === stackSin(variant))) || null;
       }
       const cands = inv.filter(s => s.id === id && (s.n | 0) > 0);
-      cands.sort((a, b) => (stackNick(a) ? 1 : 0) - (stackNick(b) ? 1 : 0) || stackUp(a) - stackUp(b));
+      cands.sort((a, b) => (stackNick(a) ? 1 : 0) - (stackNick(b) ? 1 : 0) || stackUp(a) - stackUp(b) || stackSin(a) - stackSin(b));
       return cands[0] || null;
     } catch (e) { return null; }
   }
@@ -779,20 +819,25 @@ window.Items = (() => {
       if (!Array.isArray(p.hotbar)) return;
       const fu = clampUp(fromV && fromV.up), fn = normNick(fromV && fromV.nick);
       const tu = clampUp(toV && toV.up), tn = normNick(toV && toV.nick);
+      const fSinSpec = !!(fromV && fromV.sin != null), tSinSpec = !!(toV && toV.sin != null);
+      const fs = clampSin(fromV && fromV.sin), ts = clampSin(toV && toV.sin);
       for (let i = 0; i < p.hotbar.length; i++) {
         const s = p.hotbar[i];
         if (!s || s.kind !== "item" || s.id !== fromId) continue;
-        if (!(s.up > 0) && !s.nick) continue;
+        if (!(s.up > 0) && !s.nick && s.sin == null) continue;
         if (clampUp(s.up) !== fu || normNick(s.nick) !== fn) continue;
+        if (fSinSpec && s.sin != null && clampSin(s.sin) !== fs) continue;
         s.id = toId;
         if (tu > 0) s.up = tu; else try { delete s.up; } catch (e) { s.up = 0; }
         if (tn) s.nick = tn; else try { delete s.nick; } catch (e) { s.nick = ""; }
+        if (tSinSpec) { if (ts > 0) s.sin = ts; else try { delete s.sin; } catch (e) { s.sin = 0; } }
       }
     } catch (e) { }
   }
   function noStackLeft(p, id, v) {
     try {
-      return !(p.inventory || []).some(s => s.id === id && (s.n | 0) > 0 && stackUp(s) === clampUp(v && v.up) && stackNick(s) === normNick(v && v.nick));
+      const wantSin = !!(v && v.sin != null);
+      return !(p.inventory || []).some(s => s.id === id && (s.n | 0) > 0 && stackUp(s) === clampUp(v && v.up) && stackNick(s) === normNick(v && v.nick) && (!wantSin || stackSin(s) === clampSin(v.sin)));
     } catch (e) { return false; }
   }
   function countItem(p, id) {
@@ -800,15 +845,23 @@ window.Items = (() => {
     for (const s of (p.inventory || [])) if (s.id === id) n += (s.n | 0) || 1;
     return n;
   }
+  // id -> Date.now() of the live hero's last pickup (drives NEW badges in
+  // the inventory list; NPC/shop-side addItem calls never land here).
+  const RECENT_GOT = {};
+  const _matNudged = { done: false };
+  function recentlyGot(id) { try { return RECENT_GOT[id] || 0; } catch (e) { return 0; } }
   function countVariant(p, id, variant) {
     let n = 0;
-    // an inventory STACK (has n) or an explicit {up,nick} filters exactly;
-    // a bare id-like ({kind,id} hotbar bind) counts every copy, as before
-    const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null));
+    // an inventory STACK (has n) or an explicit {up,nick,sin} filters exactly;
+    // a bare id-like ({kind,id} hotbar bind) counts every copy, as before.
+    // sin only narrows when explicitly specified, so legacy binds/up-nick
+    // asks still match every sin level of the copy.
+    const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null || variant.sin != null));
+    const wantSin = !!(variant && variant.sin != null);
     for (const s of (p.inventory || [])) {
       if (s.id !== id) continue;
       if (exact) {
-        if (stackUp(s) === clampUp(variant.up) && stackNick(s) === normNick(variant.nick)) n += (s.n | 0) || 1;
+        if (stackUp(s) === clampUp(variant.up) && stackNick(s) === normNick(variant.nick) && (!wantSin || stackSin(s) === clampSin(variant.sin))) n += (s.n | 0) || 1;
       } else n += (s.n | 0) || 1;
     }
     return n;
@@ -818,21 +871,41 @@ window.Items = (() => {
     p.inventory = p.inventory || [];
     const up = clampUp(opts && opts.up);
     const nick = normNick(opts && opts.nick);
-    const stack = p.inventory.find(s => s.id === id && stackUp(s) === up && stackNick(s) === nick);
+    const sin = clampSin(opts && opts.sin);
+    const stack = p.inventory.find(s => s.id === id && stackUp(s) === up && stackNick(s) === nick && stackSin(s) === sin);
     if (stack) stack.n = (stack.n | 0) + n;
-    else p.inventory.push(n > 1 || up > 0 || nick ? { id, n, ...(up > 0 ? { up } : {}), ...(nick ? { nick } : {}) } : { id, n });
+    else p.inventory.push(n > 1 || up > 0 || nick || sin > 0 ? { id, n, ...(up > 0 ? { up } : {}), ...(nick ? { nick } : {}), ...(sin > 0 ? { sin } : {}) } : { id, n });
+    // Fresh-pickup tracking for the live hero only (inventory NEW badges +
+    // one first-material crafting nudge per session). Loading a save also
+    // flows through here, so the nudge fires only while actually playing.
+    try {
+      if (window.Game && window.Game.G && window.Game.G.player === p) {
+        RECENT_GOT[id] = Date.now();
+        if (!(opts && opts.noNudge) && !_matNudged.done && window.Game.G.mode === "playing") {
+          const it = ITEMS[id];
+          if (it && it.type === "material") {
+            _matNudged.done = true;
+            try { if (window.UI && window.UI.toast) window.UI.toast("Got " + (it.name || id) + " — open 🎒 Inventory → 🔨 Craft to make something with it.", 6000); } catch (e2) { }
+          }
+        }
+      }
+    } catch (e) { }
     return true;
   }
   function removeItem(p, id, n = 1, variant) {
     if (countItem(p, id) < n) return false;
     let left = n;
-    // exact variant first (when specified), then plain-first / least-worked
+    // exact variant first (when specified), then plain-first / least-worked.
+    // sin only narrows when explicitly specified.
+    const wantSin = !!(variant && variant.sin != null);
+    const wantUp = variant ? stackUp(variant) : 0, wantNick = variant ? stackNick(variant) : "";
+    const wantSinV = variant ? stackSin(variant) : 0;
     const ordered = [...p.inventory].sort((a, b) => {
-      const ae = variant ? (a.id === id && stackUp(a) === stackUp(variant) && stackNick(a) === stackNick(variant) ? 0 : 1) : 0;
-      const be = variant ? (b.id === id && stackUp(b) === stackUp(variant) && stackNick(b) === stackNick(variant) ? 0 : 1) : 0;
+      const ae = variant ? (a.id === id && stackUp(a) === wantUp && stackNick(a) === wantNick && (!wantSin || stackSin(a) === wantSinV) ? 0 : 1) : 0;
+      const be = variant ? (b.id === id && stackUp(b) === wantUp && stackNick(b) === wantNick && (!wantSin || stackSin(b) === wantSinV) ? 0 : 1) : 0;
       if (ae !== be) return ae - be;
       if (a.id !== id || b.id !== id) return 0;
-      return ((stackNick(a) ? 1 : 0) - (stackNick(b) ? 1 : 0)) || (stackUp(a) - stackUp(b));
+      return ((stackNick(a) ? 1 : 0) - (stackNick(b) ? 1 : 0)) || (stackUp(a) - stackUp(b)) || (stackSin(a) - stackSin(b));
     });
     for (const s of ordered) {
       if (left <= 0) break;
@@ -859,14 +932,15 @@ window.Items = (() => {
     if (countItem(p, id) < 1) return { ok: false, msg: "None to drop." };
     const wornV = wornVariantOf(p, it.slot);
     try {
-      if (p.equipment && p.equipment[it.slot] === id && (!wornV || sameVariant({ id, up: wornV.up, nick: wornV.nick }, variant || wornV))) {
+      if (p.equipment && p.equipment[it.slot] === id && (!wornV || sameVariant({ id, up: wornV.up, nick: wornV.nick, sin: wornV.sin }, variant || wornV))) {
         p.equipment[it.slot] = null;
         if (p.equipmentUp) p.equipmentUp[it.slot] = 0;
         if (p.equipmentNick) p.equipmentNick[it.slot] = "";
+        if (p.equipmentSin) p.equipmentSin[it.slot] = 0;
       }
     } catch (e) { }
     if (!removeItem(p, id, n, variant)) return { ok: false, msg: "Hmm, that slipped away." };
-    const dn = variantName(variant && variant.id ? { id, up: variant.up, nick: variant.nick } : { id });
+    const dn = variantName(variant && variant.id ? { id, up: variant.up, nick: variant.nick, sin: variant.sin } : { id });
     try {
       if (countItem(p, id) < 1 && Array.isArray(p.hotbar)) {
         p.hotbar.forEach((s, i) => { if (s && s.kind === "item" && s.id === id && (!variant || hotbarBindMatches(s, variant))) p.hotbar[i] = null; });
@@ -916,23 +990,26 @@ window.Items = (() => {
     }
     return r;
   }
-  // ---- worn-copy tracking (v235): equipment holds the id; equipmentUp/Nick
-  // say WHICH copy (workbench levels + custom name). Mobs/sprites/MP/quests
+  // ---- worn-copy tracking (v235): equipment holds the id; equipmentUp/Nick/Sin
+  // say WHICH copy (workbench levels + custom name + sin levels). Mobs/sprites/MP/quests
   // keep reading the plain id; bonuses read the slot helpers below.
   function wornVariantOf(p, slot) {
     try {
       return {
         up: clampUp(p && p.equipmentUp && p.equipmentUp[slot]),
         nick: normNick(p && p.equipmentNick && p.equipmentNick[slot]),
+        sin: clampSin(p && p.equipmentSin && p.equipmentSin[slot]),
       };
-    } catch (e) { return { up: 0, nick: "" }; }
+    } catch (e) { return { up: 0, nick: "", sin: 0 }; }
   }
   function setWornVariant(p, slot, variant) {
     try {
       p.equipmentUp = (p.equipmentUp && typeof p.equipmentUp === "object") ? p.equipmentUp : {};
       p.equipmentNick = (p.equipmentNick && typeof p.equipmentNick === "object") ? p.equipmentNick : {};
+      p.equipmentSin = (p.equipmentSin && typeof p.equipmentSin === "object") ? p.equipmentSin : {};
       p.equipmentUp[slot] = clampUp(variant && variant.up);
       p.equipmentNick[slot] = normNick(variant && variant.nick);
+      p.equipmentSin[slot] = clampSin(variant && variant.sin);
     } catch (e) { }
   }
   function hotbarBindMatches(s, variant) {
@@ -940,8 +1017,12 @@ window.Items = (() => {
       if (!s || s.kind !== "item" || !variant || !variant.id) return true;
       if (s.id !== variant.id) return false;
       // old binds carry no copy info: they match whatever copy is worn
-      if (!(s.up > 0) && !s.nick && !(variant.up > 0) && !variant.nick) return true;
-      return clampUp(s.up) === clampUp(variant.up) && normNick(s.nick) === normNick(variant.nick);
+      if (!(s.up > 0) && !s.nick && s.sin == null && !(variant.up > 0) && !variant.nick && variant.sin == null) return true;
+      if (clampUp(s.up) !== clampUp(variant.up) || normNick(s.nick) !== normNick(variant.nick)) return false;
+      // sin narrows only when BOTH sides name it — legacy up/nick binds keep
+      // matching every sin level of their copy.
+      if (s.sin != null && variant.sin != null && clampSin(s.sin) !== clampSin(variant.sin)) return false;
+      return true;
     } catch (e) { return true; }
   }
   function equip(p, itemId, variant) {
@@ -953,11 +1034,23 @@ window.Items = (() => {
     const slot = it.slot;
     const cur = p.equipment[slot];
     const wv = wornVariantOf(p, slot);
-    if (cur === itemId && wv.up === stackUp(stack) && wv.nick === stackNick(stack)) return { ok: false, msg: "Already equipped." };
+    if (cur === itemId && wv.up === stackUp(stack) && wv.nick === stackNick(stack) && wv.sin === stackSin(stack)) return { ok: false, msg: "Already equipped." };
+    // sacred steel refuses a tainted bearer. Replacing the tainted copy in
+    // THIS slot is purification, so only other slots count against it.
+    if (p && p.kind !== "npc" && it.type === "equipment" && isDawnstone(itemId)) {
+      const taint = dawnstoneTaintSlots(p).filter(s => s !== slot);
+      if (taint.length) {
+        const msg = `🌟 ${variantName(stack)} refuses you — sin still clings to your worn gear. Shed every sin level (or the sinful gear) before sacred dawnstone will suffer you as its bearer.`;
+        dawnstoneAlarm(msg);
+        return { ok: false, msg, dawnstone: true };
+      }
+    }
     p.equipment[slot] = itemId;
     setWornVariant(p, slot, stack);
     try { window.Entities.recalcDerived(p, true); } catch (e) { }
     try { if (p && p.kind !== "npc" && window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("equip:" + slot); } catch (e) { }
+    // a sin level landing on (or beside) worn dawnstone strips the dawnstone.
+    try { sweepDawnstoneForSin(p); } catch (e) { }
     return { ok: true, msg: `Equipped ${variantName(stack)}.` };
   }
   function unequip(p, slot) {
@@ -972,26 +1065,27 @@ window.Items = (() => {
     // Only the worn COPY's bindings clear; other copies stay bound.
     try {
       if (Array.isArray(p.hotbar)) p.hotbar.forEach((s, i) => {
-        if (s && s.kind === "item" && s.id === id && hotbarBindMatches(s, { id, up: wv.up, nick: wv.nick })) p.hotbar[i] = null;
+        if (s && s.kind === "item" && s.id === id && hotbarBindMatches(s, { id, up: wv.up, nick: wv.nick, sin: wv.sin })) p.hotbar[i] = null;
       });
     } catch (e) { }
     try { window.Entities.recalcDerived(p, true); } catch (e) { }
     try { if (p && p.kind !== "npc" && window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("unequip:" + slot); } catch (e) { }
-    return { ok: true, msg: `Unequipped ${it ? variantName({ id, up: wv.up, nick: wv.nick }) : slot}.` };
+    return { ok: true, msg: `Unequipped ${it ? variantName({ id, up: wv.up, nick: wv.nick, sin: wv.sin }) : slot}.` };
   }
   function isEquipped(p, itemId, variant) {
     if (!p.equipment) return false;
-    const worn = p.equipment.weapon === itemId || p.equipment.armor === itemId || p.equipment.trinket === itemId || p.equipment.shield === itemId;
+    const worn = p.equipment.weapon === itemId || p.equipment.armor === itemId || p.equipment.trinket === itemId || p.equipment.shield === itemId || p.equipment.focus === itemId;
     // a bare id-like (hotbar bind without copy info) matches whatever copy
-    // is worn; a stack or explicit {up,nick} must BE the worn copy
-    const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null));
+    // is worn; a stack or explicit {up,nick,sin} must BE the worn copy
+    const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null || variant.sin != null));
     if (!worn || !exact) return worn;
     try {
       const vu = clampUp(variant.up), vn = normNick(variant.nick);
-      for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+      const wantSin = variant.sin != null, vs = clampSin(variant.sin);
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
         if (p.equipment[slot] !== itemId) continue;
         const wv = wornVariantOf(p, slot);
-        if (wv.up === vu && wv.nick === vn) return true;
+        if (wv.up === vu && wv.nick === vn && (!wantSin || wv.sin === vs)) return true;
       }
       return false;
     } catch (e) { return worn; }
@@ -1010,7 +1104,7 @@ window.Items = (() => {
     try {
       let best = (p && p.gearUp && p.gearUp[id]) | 0 || 0;
       for (const s of ((p && p.inventory) || [])) if (s.id === id) best = Math.max(best, stackUp(s));
-      if (p && p.equipment) for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+      if (p && p.equipment) for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
         if (p.equipment[slot] === id) best = Math.max(best, clampUp(p.equipmentUp && p.equipmentUp[slot]));
       }
       return Math.max(0, Math.min(GEAR_UP_MAX, best));
@@ -1027,6 +1121,169 @@ window.Items = (() => {
     } catch (e) { return 0; }
   }
   function gearSlotMult(p, slot) { return 1 + gearSlotLevel(p, slot) * GEAR_UP_STEP; }
+  // ---- sin levels (hell workbenches): second multiplier on top of bench work ----
+  // Per COPY (stack.sin 0-5, worn pointer equipmentSin[slot]). Level n gives a
+  // flat mult of (1+n): 1x,2x,3x,4x,5x,6x — stacking MULTIPLICATIVELY with the
+  // regular +50%/level bench mult, so a maxed piece (3.5x) at sin 5 hits 21x
+  // its base flat stats. Each level burns one 😈 sin fragment + one distinct
+  // sin mark (the delve can be re-cleared to earn it back). Trinkets have no
+  // venue and never take sin, same as bench work.
+  const SIN_MAX = 5;
+  function gearSinLevel(p, id) {
+    try {
+      let best = 0;
+      for (const s of ((p && p.inventory) || [])) if (s.id === id) best = Math.max(best, stackSin(s));
+      if (p && p.equipment) for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
+        if (p.equipment[slot] === id) best = Math.max(best, clampSin(p.equipmentSin && p.equipmentSin[slot]));
+      }
+      return Math.max(0, Math.min(SIN_MAX, best));
+    } catch (e) { return 0; }
+  }
+  function gearSinStackMult(stack) { return 1 + stackSin(stack); }
+  function gearSinSlotLevel(p, slot) {
+    try { return clampSin(p && p.equipmentSin && p.equipmentSin[slot]); }
+    catch (e) { return 0; }
+  }
+  function gearSinSlotMult(p, slot) { return 1 + gearSinSlotLevel(p, slot); }
+  function gearCombinedSlotMult(p, slot) { return gearSlotMult(p, slot) * gearSinSlotMult(p, slot); }
+  // ---- dawnstone rejects sin (sacred gear takes no taint) ----
+  // Dawnstone pieces can never gain sin levels, and a tainted bearer — any
+  // worn copy with sin>0 — can neither wear dawnstone nor bind it to the
+  // hotbar. The moment sin lands on worn gear beside worn dawnstone (or on
+  // the dawnstone itself, via forged goods), the dawnstone strips itself off.
+  // Lore: sacred gear will not suffer a tainted bearer. Player heroes only —
+  // NPC loadouts are exempt (kind "npc").
+  // Slots whose worn copy carries sin>0.
+  function dawnstoneTaintSlots(p) {
+    const out = [];
+    try {
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
+        if (p && p.equipment && p.equipment[slot] && gearSinSlotLevel(p, slot) > 0) out.push(slot);
+      }
+    } catch (e) { }
+    return out;
+  }
+  // one unmissable flare: ticker toast (lands in the notification log) plus
+  // the blocking dawnstone overlay (click to dismiss).
+  function dawnstoneAlarm(msg) {
+    try { if (window.UI && window.UI.toast) window.UI.toast(msg, 8000); } catch (e) { }
+    try { if (window.UI && window.UI.dawnstoneAlarm) window.UI.dawnstoneAlarm(msg); } catch (e) { }
+  }
+  // strip every worn dawnstone piece. Returns display names for the warning.
+  function purgeDawnstoneForSin(p) {
+    const names = [];
+    try {
+      if (!p || p.kind === "npc") return names;
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
+        const id = p.equipment && p.equipment[slot];
+        const it = id && ITEMS[id];
+        if (id && it && it.type === "equipment" && isDawnstone(id)) {
+          try {
+            const wv = wornVariantOf(p, slot);
+            names.push(variantName({ id, up: wv.up, nick: wv.nick, sin: wv.sin }));
+          } catch (e) { try { names.push(it.name); } catch (e2) { } }
+          try { unequip(p, slot); } catch (e) { }
+        }
+      }
+    } catch (e) { }
+    return names;
+  }
+  // sweep after any worn-state change: if taint and dawnstone share the
+  // hero, the dawnstone walks off (once, with one warning).
+  function sweepDawnstoneForSin(p) {
+    try {
+      if (!p || p.kind === "npc") return;
+      if (!dawnstoneTaintSlots(p).length) return;
+      const names = purgeDawnstoneForSin(p);
+      if (names && names.length) {
+        dawnstoneAlarm(`🌟 Sacred dawnstone recoils from your sin — ${names.join(", ")} slip${names.length > 1 ? "" : "s"} from your grasp on ${names.length > 1 ? "their" : "its"} own. Dawnstone will not suffer a tainted bearer: shed every sin level (or the sinful gear) to wear it again.`);
+      }
+    } catch (e) { }
+  }
+  // true while the hero stands in the hell dimension (overworld or delve) —
+  // the only place sin work burns. Workbenches are overworld furniture, but
+  // player-placed altars also work inside hell delves, so both read.
+  function hellBenchActive() {
+    try {
+      const p = window.Game && window.Game.G && window.Game.G.player;
+      if (p && p.dim === "hell") return true;
+      if (p && p.inDungeon) {
+        try { if (window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()) return true; } catch (e) { }
+      }
+    } catch (e) { }
+    try { if (window.World && window.World.getDim && window.World.getDim() === "hell") return true; } catch (e) { }
+    return false;
+  }
+  // Burn one 😈 sin fragment (+ one distinct sin mark) onto ONE copy:
+  // a xN stack splits (1 sin-forged copy + N-1 plain). The worn pointer and
+  // hotbar binds follow the forged copy.
+  function doSinUpgrade(id, variant) {
+    try {
+      const G = window.Game && window.Game.G;
+      const p = G && G.player;
+      if (!p) return { ok: false, msg: "No hero." };
+      const it = id && ITEMS[id];
+      if (!it || it.type !== "equipment") return { ok: false, msg: "Not gear." };
+      if (!gearUpgradeVenue(id)) return { ok: false, msg: `${it.name} cannot be upgraded anywhere.` };
+      if (it.slot === "trinket") return { ok: false, msg: `${it.name} takes no sin — trinkets have no workbench.` };
+      // sacred dawnstone takes no sin, at any workbench, ever — that is why
+      // a fully-worked oblivion edge out-hits it.
+      if (isDawnstone(id)) {
+        const msg = `🌟 ${it.name} is sacred dawnstone — it takes no sin, at any workbench, ever.`;
+        dawnstoneAlarm(msg);
+        return { ok: false, msg, dawnstone: true };
+      }
+      if (!gearUpgradeStats(id).length) return { ok: false, msg: `${it.name} grants no flat stats to boost.` };
+      if (!hellBenchActive()) return { ok: false, msg: "Sin work only burns in hell — bring this to a hell workbench." };
+      const stack = findStack(p, id, variant);
+      if (!stack) return { ok: false, msg: `No ${it.name} in your pack.` };
+      const lvl = stackUp(stack);
+      const nick = stackNick(stack);
+      const sin = stackSin(stack);
+      if (sin >= SIN_MAX) return { ok: false, msg: `${variantName(stack)} is already 😈6x (max sin).` };
+      if (countItem(p, "sin_fragment") < 1) return { ok: false, msg: "Need a 😈 Sin Fragment — clear a hell delve to its bottom portal." };
+      try { window.Entities.ensureProgression(p); } catch (e) { }
+      removeItem(p, "sin_fragment", 1);
+      // keep marks and items in step: burn the oldest distinct mark too, so
+      // the delve can be re-cleared to earn the shard back.
+      try {
+        const keys = Object.keys(p.sinFragments || {});
+        if (keys.length) {
+          const k = keys[0];
+          try { delete p.sinFragments[k]; } catch (e) { }
+          try { if (p.sinEarned) delete p.sinEarned[k]; } catch (e) { }
+          try { if (p.sinClaimTs) delete p.sinClaimTs[k]; } catch (e) { }
+        }
+      } catch (e) { }
+      if ((stack.n | 0) > 1) {
+        stack.n -= 1;
+        addItem(p, id, 1, { up: lvl, nick, sin: sin + 1 });
+      } else {
+        stack.sin = sin + 1;
+        try {
+          const dup = (p.inventory || []).find(s => s !== stack && s.id === id && (s.n | 0) > 0 && stackUp(s) === lvl && stackNick(s) === nick && stackSin(s) === sin + 1);
+          if (dup) { dup.n += (stack.n | 0) || 1; p.inventory.splice(p.inventory.indexOf(stack), 1); }
+        } catch (e) { }
+      }
+      let wornFollowed = false;
+      try {
+        for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
+          if (p.equipment && p.equipment[slot] === id) {
+            const wv = wornVariantOf(p, slot);
+            if (wv.up === lvl && wv.nick === nick && wv.sin === sin) { setWornVariant(p, slot, { up: lvl, nick, sin: sin + 1 }); wornFollowed = true; }
+          }
+        }
+        if (wornFollowed || noStackLeft(p, id, { up: lvl, nick, sin })) relinkBinds(p, id, { up: lvl, nick, sin }, id, { up: lvl, nick, sin: sin + 1 });
+      } catch (e) { }
+      // sin landing on worn gear strips any worn dawnstone (with its warning).
+      try { sweepDawnstoneForSin(p); } catch (e) { }
+      try { window.Entities.recalcDerived(p, true); } catch (e) { }
+      try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) { }
+      try { if (window.UI && window.UI.updateHUD) window.UI.updateHUD(); } catch (e) { }
+      try { if (window.UI && window.UI.updateHotbar) window.UI.updateHotbar(); } catch (e) { }
+      return { ok: true, msg: `😈 Sin ${sin + 1} — ${variantName(stack)} now burns at ${sin + 2}x flat stats (${sin + 1}/${SIN_MAX}).` };
+    } catch (e) { return { ok: false, msg: "The sin work falters." }; }
+  }
   // Which venue upgrades this gear? forge (smith): melee weapons, bows,
   // mundane armor + shields. arcane: robes, staves, wands. holy (altars):
   // habitus. dojo: kasaya. Anything else (trinkets, quest goods) has no
@@ -1040,6 +1297,7 @@ window.Items = (() => {
         if (it.wtype === "staff" || it.wtype === "wand" || it.staff || it.wand) return "arcane";
         return "forge";
       }
+      if (it.slot === "focus") return "arcane";
       if (it.slot === "armor") {
         const cls = armorClassFor(id);
         if (cls === "kasaya") return "dojo";
@@ -1093,6 +1351,7 @@ window.Items = (() => {
       if (!stack) return { ok: false, msg: `No ${it.name} in your pack.` };
       const lvl = stackUp(stack);
       const nick = stackNick(stack);
+      const sin = stackSin(stack);
       const info = gearUpgradeCostFor(id, lvl);
       if (info.maxed) return { ok: false, msg: `${variantName(stack)} is already +${GEAR_UP_MAX * 10}% (max).` };
       if ((p.gold | 0) < info.cost) return { ok: false, msg: `Need ${info.cost}g (have ${p.gold | 0}g).` };
@@ -1100,21 +1359,21 @@ window.Items = (() => {
       try { window.Entities.ensureProgression(p); } catch (e) { }
       if ((stack.n | 0) > 1) {
         stack.n -= 1;
-        addItem(p, id, 1, { up: lvl + 1, nick });
+        addItem(p, id, 1, { up: lvl + 1, nick, sin });
       } else {
         if (lvl + 1 > 0) stack.up = lvl + 1; else try { delete stack.up; } catch (e) { }
       }
       let wornFollowed = false;
       try {
-        for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+        for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
           if (p.equipment && p.equipment[slot] === id) {
             const wv = wornVariantOf(p, slot);
-            if (wv.up === lvl && wv.nick === nick) { setWornVariant(p, slot, { up: lvl + 1, nick }); wornFollowed = true; }
+            if (wv.up === lvl && wv.nick === nick && wv.sin === sin) { setWornVariant(p, slot, { up: lvl + 1, nick, sin }); wornFollowed = true; }
           }
         }
         // binds naming the old copy follow it — the worn pointer moved, or
         // the old identity is gone entirely (nothing left to point at)
-        if (wornFollowed || noStackLeft(p, id, { up: lvl, nick })) relinkBinds(p, id, { up: lvl, nick }, id, { up: lvl + 1, nick });
+        if (wornFollowed || noStackLeft(p, id, { up: lvl, nick, sin })) relinkBinds(p, id, { up: lvl, nick, sin }, id, { up: lvl + 1, nick, sin });
       } catch (e) { }
       try { window.Entities.recalcDerived(p, true); } catch (e) { }
       try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) { }
@@ -1136,21 +1395,21 @@ window.Items = (() => {
       if (!gearUpgradeVenue(id)) return { ok: false, msg: `${it.name} has no workbench — only bench gear can be named.` };
       const stack = findStack(p, id, variant);
       if (!stack) return { ok: false, msg: `No ${it.name} in your pack.` };
-      const up = stackUp(stack), nick = stackNick(stack);
+      const up = stackUp(stack), nick = stackNick(stack), sin = stackSin(stack);
       const clean = normNick(newName);
       if (!clean) {
         if (!nick) return { ok: false, msg: "Type a name for it first." };
-        if ((stack.n | 0) > 1) { stack.n -= 1; addItem(p, id, 1, { up }); }
+        if ((stack.n | 0) > 1) { stack.n -= 1; addItem(p, id, 1, { up, sin }); }
         else { try { delete stack.nick; } catch (e) { stack.nick = ""; } }
         let wornFollowed = false;
         try {
-          for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+          for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
             if (p.equipment && p.equipment[slot] === id) {
               const wv = wornVariantOf(p, slot);
-              if (wv.up === up && wv.nick === nick) { setWornVariant(p, slot, { up, nick: "" }); wornFollowed = true; }
+              if (wv.up === up && wv.nick === nick && wv.sin === sin) { setWornVariant(p, slot, { up, nick: "", sin }); wornFollowed = true; }
             }
           }
-          if (wornFollowed || noStackLeft(p, id, { up, nick })) relinkBinds(p, id, { up, nick }, id, { up, nick: "" });
+          if (wornFollowed || noStackLeft(p, id, { up, nick, sin })) relinkBinds(p, id, { up, nick, sin }, id, { up, nick: "", sin });
         } catch (e) { }
         try { window.Entities.recalcDerived(p, true); } catch (e) { }
         try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) { }
@@ -1161,26 +1420,26 @@ window.Items = (() => {
       if (clean === nick) return { ok: false, msg: `Already called "${clean}".` };
       if ((stack.n | 0) > 1) {
         stack.n -= 1;
-        addItem(p, id, 1, { up, nick: clean });
+        addItem(p, id, 1, { up, nick: clean, sin });
       } else {
         stack.up = up > 0 ? up : undefined;
         try { if (!(up > 0)) delete stack.up; } catch (e) { }
         stack.nick = clean;
         // merge: an identical named copy may already exist
         try {
-          const dup = (p.inventory || []).find(s => s !== stack && s.id === id && (s.n | 0) > 0 && stackUp(s) === up && stackNick(s) === clean);
+          const dup = (p.inventory || []).find(s => s !== stack && s.id === id && (s.n | 0) > 0 && stackUp(s) === up && stackNick(s) === clean && stackSin(s) === sin);
           if (dup) { dup.n += (stack.n | 0) || 1; p.inventory.splice(p.inventory.indexOf(stack), 1); }
         } catch (e) { }
       }
       try {
         let wornFollowed = false;
-        for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+        for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
           if (p.equipment && p.equipment[slot] === id) {
             const wv = wornVariantOf(p, slot);
-            if (wv.up === up && wv.nick === nick) { setWornVariant(p, slot, { up, nick: clean }); wornFollowed = true; }
+            if (wv.up === up && wv.nick === nick && wv.sin === sin) { setWornVariant(p, slot, { up, nick: clean, sin }); wornFollowed = true; }
           }
         }
-        if (wornFollowed || noStackLeft(p, id, { up, nick })) relinkBinds(p, id, { up, nick }, id, { up, nick: clean });
+        if (wornFollowed || noStackLeft(p, id, { up, nick, sin })) relinkBinds(p, id, { up, nick, sin }, id, { up, nick: clean, sin });
       } catch (e) { }
       try { window.Entities.recalcDerived(p, true); } catch (e) { }
       try { if (window.Game && window.Game.saveGame) window.Game.saveGame(true); } catch (e) { }
@@ -1364,13 +1623,16 @@ window.Items = (() => {
     }
     return { ok: false, msg: "Nothing happens." };
   }
-  function craft(p, recipeId) {
+  function craft(p, recipeId, opts) {
     const r = CRAFTS.find(c => c.id === recipeId);
     if (!r) return { ok: false, msg: "No such recipe." };
     // Dimension locks: oblivion finished goods forge ONLY in hell.
-    // Dawnstone needs no forge gate — its shards drop only from heaven
-    // overworld bosses, so any forge is already boss-gated.
+    // Dawnstone finished goods forge NOWHERE — drops only (bosses, floor 13+).
     try {
+      if (DAWNSTONE_ALL.includes(r.out)) {
+        const nm = (ITEMS[r.out] && ITEMS[r.out].name) || r.out;
+        return { ok: false, msg: `🌅 ${nm} cannot be forged — dawnstone takes no hammer. Bear it as it falls.` };
+      }
       if (isHellOnly(r.out)) {
         let hell = false;
         try { if (window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()) hell = true; } catch (e) {}
@@ -1390,11 +1652,15 @@ window.Items = (() => {
       if (countItem(p, id) < n) return { ok: false, msg: `Need ${n}× ${ITEMS[id].name}.` };
     }
     for (const [id, n] of Object.entries(r.cost)) removeItem(p, id, n);
-    addItem(p, r.out, r.n);
-    try { window.Sfx.coin(); } catch (e) { }
-    try { if (window.Game && window.Game.announceLoot) window.Game.announceLoot("🔨 Crafted", 0, [{ id: r.out, n: r.n }]); } catch (e) { }
-    try { if (p && p.kind !== "npc" && window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("craft"); } catch (e) { }
-    return { ok: true, msg: `Crafted ${r.n}x ${ITEMS[r.out].name}.` };
+    addItem(p, r.out, r.n, { noNudge: true });
+    // quiet mode (bulk crafting): the caller plays one sound + one loot
+    // popup for the whole batch instead of one per craft.
+    if (!(opts && opts.quiet)) {
+      try { window.Sfx.coin(); } catch (e) { }
+      try { if (window.Game && window.Game.announceLoot) window.Game.announceLoot("🔨 Crafted", 0, [{ id: r.out, n: r.n }]); } catch (e) { }
+      try { if (p && p.kind !== "npc" && window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("craft"); } catch (e) { }
+    }
+    return { ok: true, msg: `Crafted ${r.n}x ${ITEMS[r.out].name}.`, n: r.n, out: r.out };
   }
   function priceMult(p) {
     // Charm shop-price reduction retired (Nov 2026: Charm now grants party/tame stats instead).
@@ -1455,7 +1721,7 @@ window.Items = (() => {
   }
   // Civilized demon NPCs (hell townsfolk roles) + every hell-fiend
   // template flagged demon (hell_mobs.js install + the config hell rows).
-  const DEMON_ROLES = new Set(["civilized_succubus", "civilized_infernal", "civilized_hellbeast", "civilized_doom", "hell_priest", "hell_merchant", "hell_guard"]);
+  const DEMON_ROLES = new Set(["civilized_succubus", "civilized_infernal", "civilized_hellbeast", "civilized_doom", "hell_priest", "hell_merchant", "hell_guard", "mistress of pride", "mistress of envy", "mistress of greed", "mistress of gluttony", "mistress of lust", "mistress of sloth", "mistress of wrath"]);
   function isDemon(ent) {
     try {
       if (!ent) return false;
@@ -1480,10 +1746,19 @@ window.Items = (() => {
   function abilityElement(abId) {
     try { return (window.CFG.ABILITIES[abId] || {}).element || "physical"; } catch (e) { return "physical"; }
   }
-  // First wand/staff in hotbar slot order counts (hotbar slots 1..N). Falls back
-  // to the wielded weapon, then (NPCs) the first in their pack.
+  // Player foci live in the FOCUS slot (one at a time — no ordering games).
+  // NPCs keep the old resolution: first wand/staff in hotbar slot order,
+  // then the wielded weapon, then the first in their pack.
   function hotbarFocus(ent, kind) {
     try {
+      // Pinned sim fighters (coliseum + arena tools) keep the legacy
+      // resolution: hotbar slot order, then the wielded weapon, then pack.
+      if (ent && ent.kind === "player" && !ent._coliseum && !ent._simFighter) {
+        const fid = ent.equipment && ent.equipment.focus;
+        const fit = fid && ITEMS[fid];
+        if (fit && fit[kind]) return fit;
+        return null;
+      }
       const hb = ent && ent.hotbar;
       if (Array.isArray(hb)) {
         for (let i = 0; i < hb.length; i++) {
@@ -1498,6 +1773,12 @@ window.Items = (() => {
       const wid = ent && ent.equipment && ent.equipment.weapon;
       const wit = wid && ITEMS[wid];
       if (wit && wit[kind]) return wit;
+      // allies wear foci in the focus slot (worn copy counts even at 0 pack)
+      try {
+        const fid = ent && ent.equipment && ent.equipment.focus;
+        const fit = fid && ITEMS[fid];
+        if (fit && fit[kind]) return fit;
+      } catch (e) { }
       if (ent && ent.kind !== "player") {
         for (const s of (ent.inventory || [])) {
           const it = s && ITEMS[s.id];
@@ -1548,8 +1829,29 @@ window.Items = (() => {
   function equippedWeapon(ent) {
     try { const id = ent && ent.equipment && ent.equipment.weapon; return (id && ITEMS[id]) || null; } catch (e) { return null; }
   }
+  // The player's equipped focus (wand/staff in the FOCUS slot). NPC foci
+  // still resolve through hotbarFocus (hotbar order / wielded / pack).
+  function equippedFocus(ent) {
+    try { const id = ent && ent.equipment && ent.equipment.focus; return (id && ITEMS[id]) || null; } catch (e) { return null; }
+  }
+  // Steel lock: a live (non-sim) player with a wand/staff in the FOCUS slot
+  // cannot swing steel or loose arrows — unequip the focus first. Pinned
+  // coliseum/arena sim fighters keep legacy behavior (never blocked).
+  function focusBlocksSteel(ent) {
+    try {
+      if (!ent || ent.kind !== "player" || ent._coliseum || ent._simFighter) return null;
+      const fid = ent.equipment && ent.equipment.focus;
+      if (!fid || !ITEMS[fid]) return null;
+      const fit = ITEMS[fid];
+      if (fit && (fit.slot === "focus" || fit.wand || fit.staff || fit.wtype === "wand" || fit.wtype === "staff")) return fit;
+    } catch (e) { }
+    return null;
+  }
   function meleeWeapon(ent) {
     const w = equippedWeapon(ent);
+    // foci never swing for the player — they work from the FOCUS slot
+    // (pinned coliseum/arena sim fighters still swing them)
+    try { if (ent && ent.kind === "player" && !ent._coliseum && !ent._simFighter && w && (w.wand || w.staff || w.wtype === "wand" || w.wtype === "staff")) return null; } catch (e) { }
     if (w && w.wtype && ["dagger", "sword", "axe", "hammer", "spear", "wand", "staff"].includes(w.wtype)) return w;
     if (w && w.bow) return null;
     return w && w.slot === "weapon" ? w : null;
@@ -1748,7 +2050,7 @@ window.Items = (() => {
     try { return Math.min(1.05, Math.max(0.85, 1 - 0.05 * (tm - 1))); } catch (e) { return 1; }
   }
   // Normal-swing cadence for whoever holds the weapon (unarmed: 0.38s).
-  // Agility: +0.25% weapon speed per point (cooldown shrinks; flurry uses the same).
+  // Agility: +0.05% weapon speed per point (cooldown shrinks; flurry uses the same).
   // Quansalbar Shellblitz: unarmed strikes hit 2x as fast, ignoring the normal
   // 0.08s floor (a 0.02s absolute floor stays as an engine safety minimum).
   function attackCadence(ent) {
@@ -1778,6 +2080,7 @@ window.Items = (() => {
       // family DPS ladder: slower families hit slightly harder per swing
       try { if (st.item && st.item.wtype) m *= famDmgMult(st.item.wtype); } catch (e) { }
       if (st.element) m *= ringMult(att, st.element);
+      else if (!st.item) m *= Math.max(ringMult(att, "unarmed"), ringMult(att, "physical"));
       else m *= ringMult(att, "physical");
       if (st.item && st.item.smite && undead) m *= 1.25;
       return { mult: m, stats: st, undead };
@@ -1812,17 +2115,20 @@ window.Items = (() => {
   }
   // Light/heavy cut physical, enchanted robes cut magical.
   // Guard-tree shell classes: robes (and vestments/mantles) feed the
-  // Wardweave tree; kasaya feed Ascetic, habitus feed Devotion; every
-  // other worn body armor feeds Stoneskin.
+  // Evocation tree; kasaya feed Ascetic, habitus feed Wardweave; light
+  // leather and garb feed Zephyr; every other worn body armor (heavy
+  // plate) feeds Stoneskin.
   const ROBE_IDS = { cloth_robe: 1, mage_robe: 1, archmage_robe: 1, holy_vestments: 1, wyrmshroud_robe: 1, void_mantle: 1, dawnshroud_robe: 1, tideward_robe: 1 };
   const KASAYA_IDS = { patched_kasaya: 1, ironthread_kasaya: 1, sunsilk_kasaya: 1, dragonhide_kasaya: 1, oblivion_kasaya: 1, dawnsilk_kasaya: 1 };
   const HABITUS_IDS = { novice_habit: 1, canon_habit: 1, vesper_habit: 1, seraph_habit: 1, void_habit: 1, dawnchoir_habit: 1 };
+  const LIGHT_IDS = { leather_armor: 1, wayfarer_garb: 1, ranger_garb: 1, shadowweave_garb: 1, eclipse_garb: 1, dawnweave_garb: 1, dragonscale_vest: 1 };
   function armorClassFor(itemId) {
     try {
       if (!itemId) return null;
       if (ROBE_IDS[itemId]) return "robe";
       if (KASAYA_IDS[itemId]) return "kasaya";
       if (HABITUS_IDS[itemId]) return "habitus";
+      if (LIGHT_IDS[itemId]) return "light";
       const it = ITEMS[itemId];
       if (it && it.slot === "armor") return "armor";
       return null;
@@ -1841,21 +2147,22 @@ window.Items = (() => {
       const it = aid && ITEMS[aid];
       if (it) { phys += it.resPhys || 0; magic += it.resMagic || 0; }
     } catch (e) { }
-    // Stoneskin / Wardweave ranks harden the worn shell further.
+    // Stoneskin / Wardweave / Zephyr ranks harden the worn shell further.
     try {
       if (ent && ent.kind === "player" && window.Entities) {
         if (window.Entities.armorResistBonus) phys += window.Entities.armorResistBonus(ent) || 0;
-        if (window.Entities.robeResistBonus) magic += window.Entities.robeResistBonus(ent) || 0;
+        if (window.Entities.habitusResistBonus) magic += window.Entities.habitusResistBonus(ent) || 0;
+        if (window.Entities.lightResistBonus) { const lr = window.Entities.lightResistBonus(ent) || 0; phys += lr; magic += lr; }
       }
     } catch (e) { }
-    return { phys: Math.min(0.65, phys), magic: Math.min(0.65, magic) };
+    return { phys: Math.min(0.05, phys), magic: Math.min(0.05, magic) };
   }
   // Dawnstone ward: dawn-forged shells turn the unholy blow. Wearing any
-  // dawnstone-tier garb (plate, shroud, kasaya, habit) or bearing the
+  // dawnstone-tier garb (plate, shroud, weave, kasaya, habit) or bearing the
   // Dawnstone Aegis cuts damage from undead and demons by 30% (x0.7,
   // non-stacking — one warded piece is enough). Multiplicative with armor
   // resists, applied after them in dealDamage.
-  const DAWNSTONE_WARD_IDS = { dawnstone_plate: 1, dawnshroud_robe: 1, dawnsilk_kasaya: 1, dawnchoir_habit: 1, dawnstone_aegis: 1 };
+  const DAWNSTONE_WARD_IDS = { dawnstone_plate: 1, dawnshroud_robe: 1, dawnweave_garb: 1, dawnsilk_kasaya: 1, dawnchoir_habit: 1, dawnstone_aegis: 1 };
   function wardForId(id) { try { return DAWNSTONE_WARD_IDS[id] ? 0.7 : 1; } catch (e) { return 1; } }
   function unholyWard(ent) {
     try {
@@ -1883,6 +2190,7 @@ window.Items = (() => {
   // the boss path below — random rolls can never reach it).
   function tierForLevel(lv, dist, depth) {
     const eff = (lv || 1) + (dist || 0) / 100 + (depth || 0) * 8;
+    if (eff >= 170) return 7;
     if (eff >= 150) return 6;
     if (eff >= 115) return 5;
     if (eff >= 80) return 4;
@@ -1911,7 +2219,9 @@ window.Items = (() => {
   // steel/silver no matter the level; deeper delves go higher, only the
   // last floors of the hardest delves (effective depth 10+) touch dragon —
   // and only DEEP HELL delves (hell ground or hell delve, eff 10+) touch
-  // oblivion (tier 6). Surface never rolls oblivion.
+  // oblivion (tier 6) there. Surface delves gate by FLOOR instead (see the
+  // surface cap in lootChest/mobDrop) and now reach oblivion (tier 6, floor
+  // 8+) and dawnstone (tier 7, floor 13+).
   function gearTierCap(inDungeon, effDepth) {
     if (!inDungeon) return 2;
     const d = effDepth | 0;
@@ -1927,9 +2237,13 @@ window.Items = (() => {
   // below the location cap, so no dragon-blades from roadside caches).
   function hybridTier(id) {
     try {
+      if (isDawnstone(id)) return 7;
+      if (isHellOnly(id)) return 6;
       for (let t = 0; t < EQUIP_BY_TIER.length; t++) if (EQUIP_BY_TIER[t].includes(id)) return t;
       const it = (typeof ITEMS !== "undefined" && ITEMS[id]) || {};
-      const m = Math.max(it.tierMult || 1, it.undeadMult || 1);
+      // band by base power only: anti-unholy bonuses are situational, not
+      // a tier (a silver holy maul is steel-band, a dragon holy blade dragon-band)
+      const m = it.tierMult || 1;
       if (m >= 4) return 6;
       if (m >= 3) return 5;
       if (m >= 2) return 3;
@@ -1947,7 +2261,7 @@ window.Items = (() => {
     ruby_gem: 10, sapphire_gem: 10, emerald_gem: 10,
     mythril_ore: 35,
     rime_crystal: 35, ember_core: 35, storm_feather: 35, tide_pearl: 35, holy_bead: 35,
-    unicorn_hair: 50, yggdrasil_branch: 50, dawnstone_shard: 60,
+    unicorn_hair: 50, yggdrasil_branch: 50,
   };
   function matNeedBossLv(id) { return BOSS_MAT_GATE[id] || 0; }
   // 0 = the player may find it; otherwise the boss level they must beat first.
@@ -1989,38 +2303,55 @@ window.Items = (() => {
     const matOk = (id) => !matLocked(p, id);
     if (Math.random() < (opts.dungeon ? 0.4 : 0.15)) drops.push({ id: "iron_ore", n: 1 + ((Math.random() * 2) | 0) });
     if (effD >= 2 && Math.random() < 0.18) drops.push({ id: "silver_ore", n: 1 });
-    // mythril surfaces ONLY from floor 4+ of surface delves (hell delves
+    // mythril surfaces ONLY from floor 3+ of surface delves (hell delves
     // keep their own depth rule) — never overworld, never shallow floors.
     if (matOk("mythril_ore") && Math.random() < 0.10 && ((hellGold && effD >= 4) || gate.mid)) drops.push({ id: "mythril_ore", n: 1 });
     if (effD >= 2 && matOk("ruby_gem") && Math.random() < 0.12) {
-      // emeralds join the gem find ONLY from floor 4+ (same band as mythril)
+      // emeralds join the gem find ONLY from floor 3+ (same band as mythril)
       const gpool = (gate.mid && matOk("emerald_gem")) ? ["ruby_gem", "sapphire_gem", "emerald_gem"] : ["ruby_gem", "sapphire_gem"];
       drops.push({ id: gpool[(Math.random() * gpool.length) | 0], n: 1 });
     }
     if (effD >= 2 && Math.random() < 0.10) {
-      // frostwood joins the log find ONLY from floor 4+ (mythril band)
+      // frostwood joins the log find ONLY from floor 3+ (mythril band)
       const lpool = gate.mid ? ["frostwood_log", "emberwood_log", "wolf_hide"] : ["emberwood_log", "wolf_hide"];
       drops.push({ id: lpool[(Math.random() * lpool.length) | 0], n: 1 });
     }
     if (effD >= 5 && matOk("rime_crystal") && Math.random() < 0.08) drops.push({ id: ["rime_crystal", "ember_core", "storm_feather", "tide_pearl", "holy_bead"][(Math.random() * 5) | 0], n: 1 });
     if (effD >= 3 && matOk("unicorn_hair") && Math.random() < 0.05) drops.push({ id: "unicorn_hair", n: 1 });
-    // yggdrasil surfaces ONLY from floor 11+ of surface delves (dragon band)
+    // yggdrasil surfaces ONLY from floor 6+ of surface delves (dragon band)
     if (effD >= 4 && matOk("yggdrasil_branch") && Math.random() < 0.06 && gate.top) drops.push({ id: "yggdrasil_branch", n: 1 });
     if (hellGold && effD >= 6 && Math.random() < 0.10) drops.push({ id: "dragon_bone", n: 1 });
     if (hellGold && effD >= 8 && Math.random() < 0.06) drops.push({ id: "dragon_horn", n: 1 });
+    // surface dragon-band raw: dragon bone + horn from floor 6+ chests
+    if (!hellGold && gate.top && Math.random() < 0.08) drops.push({ id: "dragon_bone", n: 1 });
+    if (!hellGold && gate.top && Math.random() < 0.05) drops.push({ id: "dragon_horn", n: 1 });
     if (Math.random() < (opts.dungeon ? 0.5 : 0.3)) drops.push({ id: "potion", n: 1 });
     if (Math.random() < (opts.dungeon ? 0.35 : 0.2)) drops.push({ id: "mana_potion", n: 1 });
     if (Math.random() < (opts.dungeon ? 0.35 : 0.12)) {
-      // shafts scale with depth: steel past the shallows, dragonbone at the bottom
+      // shafts scale with depth: steel past the shallows, mythril from
+      // floor 3+, dragonbone from floor 6+, oblivion from floor 8+,
+      // dawnstone from floor 13+ (hell keeps its own deep rule)
       const apool = ["arrow_iron", "arrow_iron", "arrow_poison"];
       if (effD >= 2) apool.push("arrow_steel");
       if (effD >= 4) apool.push("arrow_silver");
-      // fletched tiers gate with their bands: mythril floor 4+, dragonbone 11+
+      // fletched tiers gate with their bands: mythril floor 3+, dragonbone
+      // 6+, oblivion 8+, dawnstone 13+
       if (effD >= 6 && gate.mid) apool.push("arrow_mythril");
       if (effD >= 8 && gate.top) apool.push("arrow_dragonbone");
-      if (effD >= 10 && hellGold) apool.push("arrow_oblivion", "arrow_oblivion");
+      // taxed on the surface (10x / 50x rarer); hell keeps full odds
+      if ((effD >= 10 && hellGold) || (gate.obl && (hellGold || Math.random() < 1 / 10))) apool.push("arrow_oblivion", "arrow_oblivion");
+      if (gate.dawn && (hellGold || Math.random() < 1 / 50)) apool.push("arrow_dawnstone");
       drops.push({ id: apool[(Math.random() * apool.length) | 0], n: 2 + ((Math.random() * 3) | 0) });
       if (Math.random() < 0.12) drops.push({ id: "shuriken_iron", n: 4 + ((Math.random() * 4) | 0) });
+      // tiered stars ride with the fletched bands (dungeon chests only)
+      if (opts.dungeon && Math.random() < 0.12) {
+        const spool = [];
+        if (gate.mid) spool.push("shuriken_mythril");
+        if (gate.top) spool.push("shuriken_dragonbone");
+        if ((gate.obl && (hellGold || Math.random() < 1 / 10)) || (hellGold && effD >= 10)) spool.push("shuriken_oblivion");
+        if (gate.dawn && (hellGold || Math.random() < 1 / 50)) spool.push("shuriken_dawnstone");
+        if (spool.length) drops.push({ id: spool[(Math.random() * spool.length) | 0], n: 4 + ((Math.random() * 4) | 0) });
+      }
     }
     if (Math.random() < (opts.dungeon ? 0.12 : 0.05)) drops.push({ id: "smoke_bomb", n: 1 + ((Math.random() * 2) | 0) });
     if (Math.random() < 0.3) drops.push({ id: "torch", n: 1 + ((Math.random() * 2) | 0) });
@@ -2053,13 +2384,15 @@ window.Items = (() => {
     let cap = gearTierCap(inDungeon, depth);
     if (hell && !inDungeon) cap = 4;
     // surface delves gate by FLOOR, not remoteness: floor 1 caps at iron
-    // (tier 1), floors 2-3 reach the steel band (tier 2), floors 4-10
-    // reach the mythril band (tier 4), floors 11+ reach the dragon band
-    // (tier 5). Overworld stays capped at steel.
-    if (!hell) cap = !inDungeon ? 2 : gate.top ? 5 : gate.mid ? 4 : gate.low ? 2 : 1;
+    // (tier 1), floor 2 reaches the steel band (tier 2), floors 3-5 reach
+    // the mythril band (tier 4), floors 6-7 reach the dragon band (tier 5),
+    // floors 8-12 reach oblivion (tier 6), floors 13+ reach dawnstone
+    // (tier 7). Overworld stays capped at steel.
+    if (!hell) cap = !inDungeon ? 2 : gate.dawn ? 7 : gate.obl ? 6 : gate.top ? 5 : gate.mid ? 4 : gate.low ? 2 : 1;
     const eqP = hell ? (inDungeon ? 1 : 0.6) : (inDungeon ? 0.34 : 0.1);
     if (Math.random() < eqP) {
       let tierIdx = randomEquipTier(p, null, inDungeon ? Math.max(depth, 1) : 0, cap);
+      tierIdx = surfTaxTier(tierIdx, hell); // surface: oblivion 10x, dawnstone 50x rarer (downgraded to dragon)
       if (hell) tierIdx = Math.max(tierIdx, inDungeon ? 4 : 3);
       const tier = EQUIP_BY_TIER[tierIdx];
       let pool = tier.filter(id => !(HYBRIDS.includes(id) || LEGENDARIES.includes(id)));
@@ -2074,16 +2407,22 @@ window.Items = (() => {
     }
     // dungeon depths can hide a legend (deep) or dragon cache (last floors
     // of the hardest delves only) — overworld never sees either. Deep hell
-    // delves add an oblivion cache on top.
+    // delves add an oblivion cache on top; deep surface delves (floor 8+)
+    // cache oblivion too, floor 13+ dawnstone.
     if (hell && inDungeon && depth >= 10 && Math.random() < 0.08) {
       drops.push({ id: EQUIP_BY_TIER[6][(Math.random() * EQUIP_BY_TIER[6].length) | 0], n: 1 });
     }
-    // dragon caches (tier 5) surface ONLY from floor 11+ — even the last
+    // bonus oblivion/dawnstone caches taxed on the surface (10x / 50x)
+    if (!hell && inDungeon && gate.obl && depth >= 10 && Math.random() < (gate.dawn ? 0.08 / 50 : 0.08 / 10)) {
+      const obt = gate.dawn ? EQUIP_BY_TIER[7] : EQUIP_BY_TIER[6];
+      drops.push({ id: obt[(Math.random() * obt.length) | 0], n: 1 });
+    }
+    // dragon caches (tier 5) surface ONLY from floor 6+ — even the last
     // floors of the hardest delves pay steel/mythril before that. Legend
-    // caches (7+) pay stormcall from floor 4+, the rest from floor 11+.
+    // caches (7+) pay stormcall from floor 3+, the rest from floor 8+.
     // Dawnstone legend (daybreak) NEVER surfaces from chests — heaven
     // overworld bosses only.
-    const legendPool = (gate.top ? LEGENDARIES : gate.mid ? LEGENDARIES.filter(id => SURF_FLOOR4_GEAR.includes(id)) : []).filter(id => !isDawnstone(id));
+    const legendPool = ((gate.obl || gate.dawn) ? LEGENDARIES : gate.mid ? LEGENDARIES.filter(id => SURF_FLOOR3_GEAR.includes(id)) : []).filter(id => !isDawnstone(id));
     if (inDungeon && depth >= 10 && Math.random() < 0.05 && (hell || gate.top)) {
       drops.push({ id: EQUIP_BY_TIER[5][(Math.random() * EQUIP_BY_TIER[5].length) | 0], n: 1 });
     } else if (inDungeon && depth >= 7 && Math.random() < 0.03 && (hell || legendPool.length)) {
@@ -2109,14 +2448,14 @@ window.Items = (() => {
         const cata = unknownCataTomes(p);
         if (cata.length) drops.push({ id: cata[(Math.random() * cata.length) | 0], n: 1 });
       }
-      // ---- heaven overworld bosses: the ONLY dawnstone source ----
+      // ---- heaven overworld bosses: the main dawnstone source (surface
+      // delve floor 13+ also pays dawnstone gear) ----
       // Divine Dragon, Celestial Messenger, Reservoir Leviathan, Seraph
-      // Regent — shards every kill, a dawnstone prize, sometimes Daybreak.
+      // Regent — a dawnstone prize every kill, sometimes Daybreak.
       try {
         const hk = (mob && mob.kind) || "";
         const HB = (window.CFG && window.CFG.HEAVEN_BOSS_KINDS) || ["divine_dragon", "celestial_messenger", "reservoir_leviathan", "seraph_regent"];
         if (HB.indexOf(hk) >= 0) {
-          drops.push({ id: "dawnstone_shard", n: 2 + ((Math.random() * 2) | 0) });
           const dpool = DAWNSTONE_ALL.filter(id => id !== "daybreak");
           drops.push({ id: dpool[(Math.random() * dpool.length) | 0], n: 1 });
           if (Math.random() < 0.25) drops.push({ id: "daybreak", n: 1 });
@@ -2127,17 +2466,19 @@ window.Items = (() => {
       } catch (e) {}
       // gear follows the BOSS's level, but never above the delve's tier cap:
       // dragon tier from level 110+ bosses (the ancient horrors) at floor
-      // 11+, oblivion from hell warlords — never from shops or open loot,
-      // and on the surface never above the floor-gate (floor 1 iron,
-      // 2-3 steel, 4-10 mythril band, 11+ dragon band), whatever the
-      // boss's level
+      // 6+, oblivion at floor 8+, dawnstone at floor 13+, oblivion from
+      // hell warlords — never from shops or open loot, and on the surface
+      // never above the floor-gate (floor 1 iron, 2 steel, 3-5 mythril
+      // band, 6-7 dragon band, 8-12 oblivion, 13+ dawnstone), whatever
+      // the boss's level
       const blv = (mob && mob.lv) || 1;
       let hellBoss = false;
       try { hellBoss = !!(window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()); } catch (e) {}
-      const bgate = hellBoss ? { low: true, mid: true, top: true } : surfFloorGate(p);
-      const bcap = hellBoss ? Math.max(2, gearTierCap(true, depth)) : (bgate.top ? 5 : bgate.mid ? 4 : bgate.low ? 2 : 1);
+      const bgate = hellBoss ? { low: true, mid: true, top: true, obl: true, dawn: true } : surfFloorGate(p);
+      const bcap = hellBoss ? Math.max(2, gearTierCap(true, depth)) : (bgate.dawn ? 7 : bgate.obl ? 6 : bgate.top ? 5 : bgate.mid ? 4 : bgate.low ? 2 : 1);
       let bTier = Math.min(tierForLevel(blv, 0, depth), bcap);
       if (blv >= 110 && !hellBoss && bgate.top) bTier = Math.max(bTier, 5); // ancient horrors hoard dragon-tier steel
+      bTier = surfTaxTier(bTier, hellBoss); // surface: oblivion 10x, dawnstone 50x rarer (downgraded to dragon)
       const tier = EQUIP_BY_TIER[bTier];
       let pool = tier.filter(id => !(HYBRIDS.includes(id) || LEGENDARIES.includes(id)));
       if (!pool.length) pool = tier;
@@ -2146,17 +2487,26 @@ window.Items = (() => {
         // hell warlords hoard oblivion-tier steel — and often a legend
         drops.push({ id: EQUIP_BY_TIER[6][(Math.random() * EQUIP_BY_TIER[6].length) | 0], n: 1 });
         if (Math.random() < 0.4) { const _lp = LEGENDARIES.filter(id => !isDawnstone(id)); drops.push({ id: _lp[(Math.random() * _lp.length) | 0], n: 1 }); }
+      } else if (blv >= 115 && bgate.dawn) {
+        // floor-13+ ancients hoard dawnstone-tier steel (50x taxed) — and often a legend
+        if (Math.random() < 1 / 50) drops.push({ id: EQUIP_BY_TIER[7][(Math.random() * EQUIP_BY_TIER[7].length) | 0], n: 1 });
+        if (Math.random() < 0.4) { const _lp3 = LEGENDARIES.filter(id => !isDawnstone(id)); drops.push({ id: _lp3[(Math.random() * _lp3.length) | 0], n: 1 }); }
+      } else if (blv >= 115 && bgate.obl) {
+        // floor-8+ ancients hoard oblivion-tier steel (10x taxed) — and often a legend
+        if (Math.random() < 1 / 10) drops.push({ id: EQUIP_BY_TIER[6][(Math.random() * EQUIP_BY_TIER[6].length) | 0], n: 1 });
+        if (Math.random() < 0.4) { const _lp4 = LEGENDARIES.filter(id => !isDawnstone(id)); drops.push({ id: _lp4[(Math.random() * _lp4.length) | 0], n: 1 }); }
       } else if (blv >= 115 && bgate.top) {
         // ancient bosses always hoard dragon-tier steel — and often a legend
         drops.push({ id: EQUIP_BY_TIER[5][(Math.random() * EQUIP_BY_TIER[5].length) | 0], n: 1 });
         if (Math.random() < 0.4) { const _lp2 = LEGENDARIES.filter(id => !isDawnstone(id)); drops.push({ id: _lp2[(Math.random() * _lp2.length) | 0], n: 1 }); }
       } else {
         // lesser bosses can drop the good stuff, gated by their own level —
-        // and by the surface floor-gates (no mythril band before floor 4,
-        // no dragon band before floor 11, even for bosses)
+        // and by the surface floor-gates (no mythril band before floor 3,
+        // no dragon band before floor 6, no oblivion before floor 8, no
+        // dawnstone before floor 13, even for bosses)
         const hyA = HYBRIDS.filter(h => hybridTier(h) <= bcap && surfGateAllows(h, bgate) && !isDawnstone(h) && !isHellOnly(h));
         if (blv >= 40 && Math.random() < 0.3 && hyA.length) drops.push({ id: hyA[(Math.random() * hyA.length) | 0], n: 1 });
-        const lgA = (bgate.top ? LEGENDARIES : bgate.mid ? LEGENDARIES.filter(id => SURF_FLOOR4_GEAR.includes(id)) : []).filter(id => !isDawnstone(id));
+        const lgA = ((bgate.obl || bgate.dawn) ? LEGENDARIES : bgate.mid ? LEGENDARIES.filter(id => SURF_FLOOR3_GEAR.includes(id)) : []).filter(id => !isDawnstone(id));
         if (blv >= 80 && Math.random() < 0.18 && lgA.length) drops.push({ id: lgA[(Math.random() * lgA.length) | 0], n: 1 });
       }
       drops.push({ id: "potion", n: 2 });
@@ -2171,8 +2521,8 @@ window.Items = (() => {
       }
       // tough wilds can drop real gear: tier follows the victim's level but
       // never above the location cap (overworld stops at steel; surface
-      // delves gate by floor — 1 iron, 2-3 steel, 4-10 mythril band,
-      // 11+ dragon)
+      // delves gate by floor — 1 iron, 2 steel, 3-5 mythril band,
+      // 6-7 dragon, 8-12 oblivion, 13+ dawnstone)
       let depth = lootDepth(0);
       const mobLv = (mob && mob.lv) || (p && p.lv) || 1;
       const eqP = 0.05 + Math.min(0.2, mobLv * 0.015) + lukB;
@@ -2180,13 +2530,13 @@ window.Items = (() => {
         const fake = { lv: mobLv };
         const inDun = !!(p && p.inDungeon);
         let ncap = 2;
+        let isHellCorpse = false;
         if (inDun) {
-          let isHell = false;
-          try { isHell = !!(window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()); } catch (e) { }
-          if (isHell) ncap = gearTierCap(true, depth);
-          else { const ng = surfFloorGate(p); ncap = ng.top ? 5 : ng.mid ? 4 : ng.low ? 2 : 1; }
+          try { isHellCorpse = !!(window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()); } catch (e) { }
+          if (isHellCorpse) ncap = gearTierCap(true, depth);
+          else { const ng = surfFloorGate(p); ncap = ng.dawn ? 7 : ng.obl ? 6 : ng.top ? 5 : ng.mid ? 4 : ng.low ? 2 : 1; }
         }
-        const tier = EQUIP_BY_TIER[randomEquipTier(fake, null, depth, ncap)];
+        const tier = EQUIP_BY_TIER[surfTaxTier(randomEquipTier(fake, null, depth, ncap), isHellCorpse)];
         let pool = tier.filter(id => !(HYBRIDS.includes(id) || LEGENDARIES.includes(id)));
         if (!pool.length) pool = tier;
         drops.push({ id: pool[(Math.random() * pool.length) | 0], n: 1 });
@@ -2207,18 +2557,18 @@ window.Items = (() => {
         const R = Math.random;
         const matOk = (id) => !matLocked(p, id);
         // surface floor-gate for corpse mats (hell delves always open):
-        // mythril/emerald/frostwood need floor 4+, dragonbone/yggdrasil/
-        // dragon-horn floor 11+ — overworld corpses never pay them.
+        // mythril/emerald/frostwood need floor 3+, dragonbone/yggdrasil/
+        // dragon-horn floor 6+ — overworld corpses never pay them.
         const ngate = surfFloorGate(p);
         // dragons + drakes: bone + horn (the only source — never shops/chests).
         // Deep-dark stock only: dragonbone is high-tier forge material, so on
-        // the surface it flows ONLY from delve floor 11+ (even boss dragons
+        // the surface it flows ONLY from delve floor 6+ (even boss dragons
         // and overworld kills pay nothing anywhere else). Hell keeps its own
         // depth rule below.
         // A fledgling torched on level 1 leaves no dragonbone behind; boss
         // dragons and overworld dragons pay nothing on the surface — the
-        // floor-11+ delve kill is the only source.
-        if (/peak_dragon|lesser_wyvern|wyvern_fledgling|wyvern_matriarch|hydra_spawn|hydra_broodmother|lindworm/i.test(k)) {
+        // floor-6+ delve kill is the only source.
+        if (/peak_dragon|lesser_wyvern|wyvern_fledgling|wyvern_matriarch|hydra_spawn|hydra_broodmother|lindworm|black_dragon|bone_dragon|void_dragon|cloud_dragon|ground_dragon/i.test(k)) {
           let hellDn = false;
           try { hellDn = !!(window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()); } catch (e) { }
           const eff = hellDn ? lootDepth(0) : 0;
@@ -2229,7 +2579,7 @@ window.Items = (() => {
             if (R() < 0.7) drops.push({ id: "dragon_horn", n: 1 });
           }
         }
-        // winter hunters: rime + frostwood (frostwood needs floor 4+)
+        // winter hunters: rime + frostwood (frostwood needs floor 3+)
         if (/yeti|rime_wolf|shiver_owl|yuki_onna|jotunn_jarl/i.test(k)) {
           if (matOk("rime_crystal") && R() < 0.5) drops.push({ id: "rime_crystal", n: 1 });
           if (ngate.mid && R() < 0.3) drops.push({ id: "frostwood_log", n: 1 });
@@ -2252,7 +2602,7 @@ window.Items = (() => {
         if (/wolf|fenrir|anubite|sandmaw|centaur|satyr|tanuki|minotaur|chimera|lamassu|umbral_stag|velociraptor|sphinx_cub|wild_horse|tide_turtle|cinder_steed|cinder_maw|mire_lurker|magma_tortoise|burrow_mole/i.test(k) && R() < 0.45) drops.push({ id: "wolf_hide", n: 1 + ((R() * 2) | 0) });
         // fey-shy magic: unicorn hair (vale's rarest bowstring)
         if (/kitsune|gloomspinner|umbral_stag|hulder|puca|lamassu/i.test(k) && matOk("unicorn_hair") && R() < 0.2) drops.push({ id: "unicorn_hair", n: 1 });
-        // delvers + goblinoids: iron, stone, old gems (emeralds need floor 4+)
+        // delvers + goblinoids: iron, stone, old gems (emeralds need floor 3+)
         if (/goblin|kobold|redcap|nurikabe|troll|domovoi|khepri|scarab|nurikabe|oni|bandit|outlaw|murderer|burrow_mole/i.test(k)) {
           if (R() < 0.3) drops.push({ id: "iron_ore", n: 1 + ((R() * 2) | 0) });
           if (R() < 0.2) drops.push({ id: "stone", n: 1 + ((R() * 2) | 0) });
@@ -2261,12 +2611,12 @@ window.Items = (() => {
             drops.push({ id: dpool[(R() * dpool.length) | 0], n: 1 });
           }
         }
-        // old-forest wardens sometimes carry the world-tree's kin (floor 11+)
+        // old-forest wardens sometimes carry the world-tree's kin (floor 6+)
         if (/leshy|satyr|tanuki|puca/i.test(k) && matOk("yggdrasil_branch") && ngate.top && R() < 0.08) drops.push({ id: "yggdrasil_branch", n: 1 });
       } catch (e) { }
     }
     // boss dragons always leave their bones behind (plus the horn, usually) —
-    // on the surface ONLY from delve floor 11+ (never overworld, never
+    // on the surface ONLY from delve floor 6+ (never overworld, never
     // shallow floors, even for bosses); hell keeps its own depth rule.
     try {
       if (mob.isBoss && /peak_dragon|wyvern_matriarch|hydra_broodmother|lindworm|lesser_wyvern/i.test(String(mob.kind || mob.name || ""))) {
@@ -2301,21 +2651,31 @@ window.Items = (() => {
   // (they use Entities.ensureProgression + recalcDerived instead).
   function ensureNpcLoadout(npc) {
     if (!npc || npc.kind === "player" || npc === (window.Game && window.Game.G && window.Game.G.player)) return npc;
+    // old-save Mistress repair: true role, individual name, warlord body.
+    try { if (window.Sin && window.Sin.fixupJoined && (npc.sinMistressJoin || (npc.sin && npc.mistressWarlord) || (window.Entities && window.Entities.isMistressRole && window.Entities.isMistressRole(npc.role)))) window.Sin.fixupJoined(npc); } catch (e) {}
     if (!Array.isArray(npc.inventory)) npc.inventory = [];
-    if (!npc.equipment || typeof npc.equipment !== "object") npc.equipment = { weapon: null, armor: null, trinket: null, shield: null };
-    else for (const s of ["weapon", "armor", "trinket", "shield"]) if (!(s in npc.equipment)) npc.equipment[s] = null;
+    if (!npc.equipment || typeof npc.equipment !== "object") npc.equipment = { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+    else for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) if (!(s in npc.equipment)) npc.equipment[s] = null;
     // per-copy identity piggybacks on every pack (v235): sanitize, never drop
     try {
       if (!npc.equipmentUp || typeof npc.equipmentUp !== "object") npc.equipmentUp = {};
       if (!npc.equipmentNick || typeof npc.equipmentNick !== "object") npc.equipmentNick = {};
-      for (const s of ["weapon", "armor", "trinket", "shield"]) {
+      if (!npc.equipmentSin || typeof npc.equipmentSin !== "object") npc.equipmentSin = {};
+      for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) {
         npc.equipmentUp[s] = clampUp(npc.equipmentUp[s]);
+        npc.equipmentSin[s] = clampSin(npc.equipmentSin[s]);
         npc.equipmentNick[s] = normNick(npc.equipmentNick[s]);
       }
       for (const s of (npc.inventory || [])) {
         if (!s || typeof s !== "object") continue;
-        if ((s.up | 0) > 0 || s.nick) { s.up = stackUp(s); s.nick = stackNick(s); if (!(s.up > 0)) delete s.up; if (!s.nick) delete s.nick; }
+        if ((s.up | 0) > 0 || s.nick || (s.sin | 0) > 0) { s.up = stackUp(s); s.nick = stackNick(s); s.sin = stackSin(s); if (!(s.up > 0)) delete s.up; if (!s.nick) delete s.nick; if (!(s.sin > 0)) delete s.sin; }
       }
+    } catch (e) { }
+    // explicit Take off (party panel) sticks: auto-gear (blade/archer/armor
+    // backfill below) must never re-wear a slot the player stripped. Plain
+    // object so it survives saves; cleared by equipOnNpc on re-equip.
+    try {
+      if (!npc.gearManualOff || typeof npc.gearManualOff !== "object") npc.gearManualOff = {};
     } catch (e) { }
     if (!Array.isArray(npc.disabledAbilities)) npc.disabledAbilities = [];
     // retired Slash + Quick Shot never come back (old saves, taught NPCs)
@@ -2333,6 +2693,7 @@ window.Items = (() => {
     try { ensureNpcBlade(npc); } catch (e) { }
     try { ensureNpcArcher(npc); } catch (e) { }
     try { ensureNpcArmor(npc); } catch (e) { }
+    try { ensureTowerMageGear(npc); } catch (e) { }
     try { ensureNpcSpells(npc); } catch (e) { }
     // stamina pool backfill (Dec 2026): steel hands run on it now
     try {
@@ -2349,18 +2710,94 @@ window.Items = (() => {
       }
       if (npc.baseMaxStamina == null) npc.baseMaxStamina = Math.max(0, (npc.maxStamina | 0) - (npcBonus(npc).maxStamina || 0));
     } catch (e) { }
+    // old saves predate MATK/SDEF: backfill once from ATK/DEF (the old
+    // fallback values, so spells hit and resist exactly as before), then
+    // every later read uses the stats directly. Runs BEFORE the base
+    // snapshot below so the snapshot captures the migrated body.
+    try { if (typeof npc.matk !== "number" && typeof npc.atk === "number") npc.matk = npc.atk; } catch (e) { }
+    try { if (typeof npc.sdef !== "number") npc.sdef = (typeof npc.def === "number" ? npc.def : 0); } catch (e) { }
     if (npc.baseMaxHp == null) {
       const b = npcBonus(npc);
       npc.baseMaxHp = (npc.maxHp | 0) - (b.maxHp || 0);
       npc.baseMaxMp = (npc.maxMp | 0) - (b.maxMp || 0);
       npc.baseAtk = (npc.atk | 0) - (b.atk || 0);
-      npc.baseMatk = ((npc.matk != null ? npc.matk : npc.atk) | 0) - (b.matk || 0);
+      npc.baseMatk = (npc.matk | 0) - (b.matk || 0);
       npc.baseDef = (npc.def | 0) - (b.def || 0);
+      // NPC spell defence lives on its own base now (gear still counts at
+      // combat time via combatSdef, never baked in — npcBonus has no sdef).
+      npc.baseSdef = (npc.sdef | 0);
       npc.baseSpd = (typeof npc.spd === "number" ? npc.spd : 3) - (b.spd || 0);
     }
-    // old saves predate MATK: mirror ATK so their spells hit as before
-    try { if (typeof npc.matk !== "number" && typeof npc.atk === "number") npc.matk = npc.atk; } catch (e) { }
     try { if (typeof npc.baseMatk !== "number" && typeof npc.baseAtk === "number") npc.baseMatk = npc.baseAtk; } catch (e) { }
+    try { if (typeof npc.baseSdef !== "number") npc.baseSdef = (typeof npc.baseDef === "number" ? npc.baseDef : (typeof npc.def === "number" ? npc.def : 0)); } catch (e) { }
+    // Mistresses of Sin never wear dawnstone (old saves may predate the
+    // refusal): strip any searing piece back to her pack, then make sure the
+    // blade backfill above still sees a wearable weapon — packed dawnstone
+    // does not count, so mint her a real blade if she has nothing else.
+    try {
+      if (npc && (npc.sinMistressJoin || npc.sinMistress)) {
+        const stripped = [];
+        for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) {
+          const wid = npc.equipment && npc.equipment[s];
+          if (wid && isDawnstone(wid)) {
+            try {
+              const wv = wornVariantOf(npc, s);
+              npc.equipment[s] = null;
+              setWornVariant(npc, s, null);
+              addItem(npc, wid, 1, { up: wv.up, nick: wv.nick, sin: wv.sin });
+              stripped.push(s);
+            } catch (e2) { try { npc.equipment[s] = null; stripped.push(s); } catch (e3) {} }
+          }
+        }
+        // Seat her back in wearable steel: every slot the strip emptied takes
+        // the best packed piece of that slot (an explicit Take off still
+        // sticks — those slots stay empty).
+        for (const s of stripped) {
+          try {
+            if (npc.equipment && npc.equipment[s]) continue;
+            if (npc.gearManualOff && npc.gearManualOff[s]) continue;
+            let best = null, bestTier = -1;
+            for (const st of (npc.inventory || [])) {
+              try {
+                if (!st || st.id == null) continue;
+                const it = ITEMS[st.id];
+                if (!it || it.type !== "equipment" || it.slot !== s || isDawnstone(st.id)) continue;
+                let t = 0;
+                try {
+                  if (s === "weapon") { const q = npcWeaponTierOf(st.id); t = (q && q.tier) || 0; }
+                  else if (s === "armor") { const q = npcArmorTierOf(st.id); t = (q && q.tier) || 0; }
+                } catch (eT) { t = 0; }
+                if (!best || t > bestTier) { best = st; bestTier = t; }
+              } catch (eS) {}
+            }
+            if (best) {
+              npc.equipment[s] = best.id;
+              setWornVariant(npc, s, best);
+            }
+          } catch (eS2) {}
+        }
+        // Nothing wearable at all (dawnstone only in the pack): mint her a
+        // level-fit blade outright — ensureNpcBlade would see the dawnstone as
+        // "storied steel" and leave her bare-handed.
+        try {
+          if (!npc.equipment.weapon && !(npc.gearManualOff && npc.gearManualOff.weapon)) {
+            const wearable = (npcOwnedWeapons(npc) || []).some(o => {
+              try { return o && o.id && !isDawnstone(o.id); } catch (e4) { return false; }
+            });
+            if (!wearable) {
+              try {
+                const tier = npcGearTierFor(npc.lv || 1);
+                const id = (NPC_WEAPON_TIERS.sword || [])[tier] || "rusted_sword";
+                if (id && ITEMS[id]) {
+                  addItem(npc, id, 1);
+                  if (!npc.equipment.weapon) npc.equipment.weapon = id;
+                }
+              } catch (e5) {}
+            }
+          }
+        } catch (e6) {}
+      }
+    } catch (e) { }
     recalcNpc(npc);
     return npc;
   }
@@ -2372,10 +2809,16 @@ window.Items = (() => {
     try {
       const eq = npc.equipment && npc.equipment.weapon;
       const eit = eq && ITEMS[eq];
-      if (eit && eit.type === "equipment" && eit.slot === "weapon") return true;
+      if (eit && eit.type === "equipment" && (eit.slot === "weapon" || eit.slot === "focus")) return true;
+      // foci ride the focus slot now (casters count as armed through it)
+      try {
+        const fid = npc.equipment && npc.equipment.focus;
+        const fit = fid && ITEMS[fid];
+        if (fit && fit.type === "equipment" && fit.slot === "focus") return true;
+      } catch (e) { }
       const has = (arr) => (arr || []).some(s => {
         const it = s && ITEMS[s.id];
-        return it && it.type === "equipment" && it.slot === "weapon";
+        return it && it.type === "equipment" && (it.slot === "weapon" || it.slot === "focus");
       });
       if (has(npc.inventory)) return true;
       if (has(npc.stock)) return true;
@@ -2410,7 +2853,7 @@ window.Items = (() => {
   const NPC_ARMOR_TRACKS = {
     robe: ["cloth_robe", "mage_robe", "archmage_robe", "tideward_robe", "holy_vestments", "wyrmshroud_robe"],
     habitus: ["novice_habit", "canon_habit", "canon_habit", "vesper_habit", "vesper_habit", "seraph_habit"],
-    light: ["leather_armor", "leather_armor", "wayfarer_garb", "wayfarer_garb", "shadowweave_garb", "shadowweave_garb"],
+    light: ["leather_armor", "wayfarer_garb", "ranger_garb", "shadowweave_garb", "shadowweave_garb", "dragonscale_vest"],
     heavy: ["leather_armor", "iron_armor", "steel_plate", "mythril_plate", "mythril_plate", "dragonbone_plate"],
     kasaya: ["patched_kasaya", "ironthread_kasaya", "ironthread_kasaya", "sunsilk_kasaya", "sunsilk_kasaya", "dragonhide_kasaya"],
   };
@@ -2431,7 +2874,7 @@ window.Items = (() => {
       }
       // storied steel (smite blades, dawnbreakers, legendaries): never replaced
       const it = itemId && ITEMS[itemId];
-      if (it && it.type === "equipment" && it.slot === "weapon") return { fam: npcFamOfWeapon(itemId), tier: 9 };
+      if (it && it.type === "equipment" && (it.slot === "weapon" || it.slot === "focus")) return { fam: npcFamOfWeapon(itemId), tier: 9 };
       return null;
     } catch (e) { return null; }
   }
@@ -2449,16 +2892,99 @@ window.Items = (() => {
     try {
       const eq = npc.equipment && npc.equipment.weapon;
       if (eq && ITEMS[eq]) out.push({ id: eq, worn: true });
+      // focus-slot foci count as held arms (never upgraded, never replaced)
+      try {
+        const fq = npc.equipment && npc.equipment.focus;
+        if (fq && ITEMS[fq] && !out.some(o => o.id === fq)) out.push({ id: fq, worn: true });
+      } catch (e) { }
       for (const arr of [npc.inventory, npc.stock]) for (const s of (arr || [])) {
-        if (s && s.id && ITEMS[s.id] && ITEMS[s.id].type === "equipment" && ITEMS[s.id].slot === "weapon") {
+        if (s && s.id && ITEMS[s.id] && ITEMS[s.id].type === "equipment" && (ITEMS[s.id].slot === "weapon" || ITEMS[s.id].slot === "focus")) {
           if (!out.some(o => o.id === s.id)) out.push({ id: s.id, worn: false });
         }
       }
     } catch (e) { }
     return out;
   }
+  // ---- Hell-tower shin mages dress oblivion-tier (v417): a void mantle robe
+  // + an oblivion focus (staff or wand, deterministic per mage), and NEVER a
+  // physical weapon — no minting, no wielding, no packed steel. Runs inside
+  // ensureNpcLoadout (so every load path backfills old saves the same way);
+  // the blade/archer/armor backfills below defer to it for tower mages.
+  const TOWER_MAGE_ROBE = "void_mantle";
+  function towerMageFocusFor(npc) {
+    try {
+      const id = String((npc && npc.id) || "");
+      let h = 2166136261;
+      for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
+      return ((h >>> 0) % 2 === 0) ? "staff_oblivion" : "wand_oblivion";
+    } catch (e) { return "staff_oblivion"; }
+  }
+  // physical weapon-art lines (sword/axe/.../bow/shield). Unarmed arts stay —
+  // bare hands are not a weapon. Stripped from tower kits with the steel.
+  const TOWER_MAGE_BANNED_ARTS = ["glancing_arc", "splinter_hewn", "wasp_sting", "knockback_tap", "short_lunge", "twin_nock", "wrist_snap", "brace_bash", "viper_flurry", "cinder_edge", "skullsplitter", "avalanche", "spiral_pike", "thorn_reign", "stalwart_reflector", "hammerfell_impact", "thundering_crack", "holy_sword"];
+  function ensureTowerMageGear(npc) {
+    if (!npc || !npc.towerMage || npc.kind === "player" || npc.role === "mob") return npc;
+    try {
+      npc.equipment = npc.equipment || {};
+      for (const s of ["weapon", "armor", "trinket", "shield", "focus"]) if (!(s in npc.equipment)) npc.equipment[s] = null;
+      // no physical weapon ever: unwield + confiscate every weapon-slot pack
+      // copy (foci ride the focus slot; shop stock is merchandise, untouched).
+      try { npc.equipment.weapon = null; } catch (e) { }
+      try {
+        npc.inventory = npc.inventory || [];
+        for (let i = npc.inventory.length - 1; i >= 0; i--) {
+          const s = npc.inventory[i];
+          const it = s && ITEMS[s.id];
+          if (it && it.type === "equipment" && it.slot === "weapon") npc.inventory.splice(i, 1);
+        }
+      } catch (e) { }
+      // oblivion robe, unless the player deliberately took it off (Take-off
+      // sticks — same contract as every other NPC's attire).
+      try {
+        const robeOff = npc.gearManualOff && npc.gearManualOff.armor;
+        if (!robeOff && TOWER_MAGE_ROBE && ITEMS[TOWER_MAGE_ROBE]) {
+          if (npc.equipment.armor !== TOWER_MAGE_ROBE) {
+            try { if (countItem(npc, TOWER_MAGE_ROBE) < 1) addItem(npc, TOWER_MAGE_ROBE, 1); } catch (e2) { }
+            npc.equipment.armor = TOWER_MAGE_ROBE;
+          }
+        }
+      } catch (e) { }
+      // oblivion focus (staff or wand), same Take-off respect.
+      try {
+        const focusOff = npc.gearManualOff && npc.gearManualOff.focus;
+        const fid = towerMageFocusFor(npc);
+        if (!focusOff && fid && ITEMS[fid] && npc.equipment.focus !== fid) {
+          try { if (countItem(npc, fid) < 1) addItem(npc, fid, 1); } catch (e2) { }
+          npc.equipment.focus = fid;
+        }
+      } catch (e) { }
+      // steel arts without steel are dead weight: unlearn the physical weapon
+      // lines (hotbar bindings cleared like the slash retirement).
+      try {
+        if (Array.isArray(npc.abilities) && npc.abilities.length) {
+          const banned = new Set(TOWER_MAGE_BANNED_ARTS);
+          if (npc.abilities.some(a => banned.has(a))) {
+            npc.abilities = npc.abilities.filter(a => !banned.has(a));
+            try {
+              if (Array.isArray(npc.hotbar)) for (let i = 0; i < npc.hotbar.length; i++) {
+                const s = npc.hotbar[i];
+                if (s && s.kind === "ability" && banned.has(s.id)) npc.hotbar[i] = null;
+              }
+            } catch (e2) { }
+          }
+        }
+      } catch (e) { }
+      recalcNpc(npc);
+    } catch (e) { }
+    return npc;
+  }
   function ensureNpcBlade(npc) {
     if (!npc || npc.kind === "player" || npc.role === "mob") return npc;
+    // tower shin mages never touch steel (no mint, no wield, no upgrade) —
+    // their robe + oblivion focus are enforced by ensureTowerMageGear.
+    if (npc.towerMage) return npc;
+    // explicit Take off sticks: never mint, wield or upgrade past it
+    try { if (npc.gearManualOff && npc.gearManualOff.weapon) return npc; } catch (e) { }
     // keep the fighter's own family: upgrade what they own, never swap an
     // axe-hand to swords. Archers keep their bow on top (blade stays packed).
     const owned = npcOwnedWeapons(npc);
@@ -2502,7 +3028,7 @@ window.Items = (() => {
         return npc;
       }
       addItem(npc, nid, 1);
-      npc.equipment = npc.equipment || { weapon: null, armor: null, trinket: null };
+      npc.equipment = npc.equipment || { weapon: null, armor: null, trinket: null, shield: null, focus: null };
       if (npcFamOfWeapon(npc.equipment.weapon) !== "bow") npc.equipment.weapon = nid;
     } catch (e) { }
     return npc;
@@ -2536,6 +3062,13 @@ window.Items = (() => {
   function ensureNpcArcher(npc) {
     if (!npc || npc.kind === "player" || npc.role === "mob") return npc;
     if (!ARCHER_ROLES.includes(npc.role)) return npc;
+    // tower shin mages never touch steel (no bow mint/wield either).
+    if (npc.towerMage) return npc;
+    // explicit Take off sticks: no bow mint/wield past it (arrows still top
+    // up — they are harmless until a bow is deliberately put back on).
+    let manualOff = false;
+    try { manualOff = !!(npc.gearManualOff && npc.gearManualOff.weapon); } catch (e) { }
+    if (!manualOff) {
     const want = npcGearTierFor(npc.lv || 1);
     const bid = (NPC_WEAPON_TIERS.bow || [])[want] || "oak_bow";
     if (!npcHasBow(npc)) {
@@ -2560,6 +3093,7 @@ window.Items = (() => {
         } else if (best && npc.equipment && npc.equipment.weapon !== best) npc.equipment.weapon = best;
       } catch (e) { }
     }
+    } // end if (!manualOff): arrows still top up below
     if (npcArrowCount(npc) < 8) { try { addItem(npc, "arrow_iron", 15); } catch (e) { } }
     return npc;
   }
@@ -2593,6 +3127,12 @@ window.Items = (() => {
     // lv-60 guard wears mythril plate. Upgrades in place (old suit stays
     // packed). Never strips a gifted storied piece.
     if (!npc || npc.kind === "player" || npc.role === "mob") return npc;
+    // tower shin mages wear the oblivion robe track (void mantle), never the
+    // level-fit suits — enforced (with Take-off respect) in
+    // ensureTowerMageGear, which runs right after this in the loadout.
+    if (npc.towerMage) return npc;
+    // explicit Take off sticks: never re-wear past it
+    try { if (npc.gearManualOff && npc.gearManualOff.armor) return npc; } catch (e) { }
     try {
       npc.equipment = npc.equipment || { weapon: null, armor: null, trinket: null, shield: null };
       const want = npcGearTierFor(npc.lv || 1);
@@ -2636,13 +3176,13 @@ window.Items = (() => {
     const out = { atk: 0, matk: 0, def: 0, maxHp: 0, maxMp: 0, spd: 0, maxStamina: 0 };
     try {
       if (!npc || !npc.equipment) return out;
-      for (const slot of ["weapon", "armor", "trinket", "shield"]) {
+      for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
         const id = npc.equipment[slot];
         const it = id && ITEMS[id];
         // allies keep the bench-work of gifted gear (worn copy's levels)
         let mult = 1;
         if (slot !== "trinket") {
-          try { mult = 1 + clampUp(npc.equipmentUp && npc.equipmentUp[slot]) * GEAR_UP_STEP; } catch (e) { mult = 1; }
+          try { mult = (1 + clampUp(npc.equipmentUp && npc.equipmentUp[slot]) * GEAR_UP_STEP) * (1 + clampSin(npc.equipmentSin && npc.equipmentSin[slot])); } catch (e) { mult = 1; }
         }
         if (it && it.bonus) for (const k of Object.keys(out)) if (it.bonus[k]) out[k] += it.bonus[k] * mult;
       }
@@ -2655,8 +3195,11 @@ window.Items = (() => {
     npc.maxHp = Math.max(1, Math.round(npc.baseMaxHp + (b.maxHp || 0)));
     npc.maxMp = Math.max(0, Math.round(npc.baseMaxMp + (b.maxMp || 0)));
     npc.atk = Math.max(1, Math.round(npc.baseAtk + (b.atk || 0)));
-    npc.matk = Math.max(1, Math.round((npc.baseMatk != null ? npc.baseMatk : npc.baseAtk) + (b.matk || 0)));
+    npc.matk = Math.max(1, Math.round(npc.baseMatk + (b.matk || 0)));
     npc.def = Math.max(0, Math.round(npc.baseDef + (b.def || 0)));
+    // every NPC carries its own spell defence now (old saves backfill in
+    // ensureNpcLoadout); gear still counts at combat time, never baked in.
+    try { if (typeof npc.baseSdef === "number") npc.sdef = Math.max(0, Math.round(npc.baseSdef)); } catch (e) {}
     npc.spd = Math.max(1.5, (npc.baseSpd || 3) + (b.spd || 0));
     npc.maxStamina = Math.max(20, Math.round((npc.baseMaxStamina != null ? npc.baseMaxStamina : 100) + (b.maxStamina || 0)));
     if (npc.stamina == null) npc.stamina = npc.maxStamina;
@@ -2671,30 +3214,58 @@ window.Items = (() => {
     // makeNpcStatBlock — a sword-and-plate guard gains ATK + stamina, a
     // robe-and-focus scholar gains MATK + mana), then level-gated spells +
     // arts join the kit. Gear is re-applied on top so nothing is lost.
+    // Mistresses of Sin keep their warlord base: the curve rebuild below is
+    // skipped for them (their throne body rides base*, gear + race still apply).
     if (!npc) return npc;
+    let isMistress = false;
+    try {
+      isMistress = !!(npc && (npc.sinMistressJoin || npc.sinMistress ||
+        (window.Entities && window.Entities.isMistressRole && window.Entities.isMistressRole(npc.role))));
+    } catch (e) {}
     try { ensureNpcBlade(npc); } catch (e) { }
     try { ensureNpcArcher(npc); } catch (e) { }
     try { ensureNpcArmor(npc); } catch (e) { }
-    try {
-      const E = window.Entities;
-      if (E && E.makeNpcStatBlock) {
-        const st = E.makeNpcStatBlock(npc.lv, npc.role, 0, { abilities: npc.abilities, weapon: (npc.equipment && npc.equipment.weapon) || null, armor: (npc.equipment && npc.equipment.armor) || null });
-        if (st) {
-          npc.baseMaxHp = Math.max(1, st.maxHp | 0);
-          npc.baseMaxMp = Math.max(0, st.maxMp | 0);
-          npc.baseAtk = Math.max(1, st.atk | 0);
-          npc.baseMatk = Math.max(1, st.matk | 0);
-          npc.baseDef = Math.max(0, st.def | 0);
-          // no baseSdef: NPC spell defence falls back to DEF + gear
-          npc.baseSpd = (typeof st.spd === "number" ? st.spd : 3);
-          npc.baseMaxStamina = Math.max(20, st.maxStamina | 0 || 100);
-          if (npc.stamina == null) npc.stamina = npc.maxStamina != null ? npc.maxStamina : st.stamina;
+    if (!isMistress) {
+      try {
+        const E = window.Entities;
+        if (E && E.makeNpcStatBlock) {
+          const st = E.makeNpcStatBlock(npc.lv, npc.role, 0, { abilities: npc.abilities, weapon: (npc.equipment && npc.equipment.weapon) || null, armor: (npc.equipment && npc.equipment.armor) || null });
+          if (st) {
+            npc.baseMaxHp = Math.max(1, st.maxHp | 0);
+            npc.baseMaxMp = Math.max(0, st.maxMp | 0);
+            npc.baseAtk = Math.max(1, st.atk | 0);
+            npc.baseMatk = Math.max(1, st.matk | 0);
+            npc.baseDef = Math.max(0, st.def | 0);
+            npc.baseSdef = Math.max(0, st.sdef | 0);
+            npc.baseSpd = (typeof st.spd === "number" ? st.spd : 3);
+            npc.baseMaxStamina = Math.max(20, st.maxStamina | 0 || 100);
+            if (npc.stamina == null) npc.stamina = npc.maxStamina != null ? npc.maxStamina : st.stamina;
+          }
         }
-      }
-    } catch (e) {}
+      } catch (e) {}
+    }
     try { ensureNpcSpells(npc); } catch (e) { }
     try { ensureNpcLoadout(npc); } catch (e) { }
+    // racial layers ride on top of the fresh base body (never stacked).
+    // The base was just rebuilt race-free above, so drop the applied-layer
+    // snapshots first — otherwise syncNpcRace trusts them and the race
+    // would silently wash out on every level-up. Mistresses skip the rebuild,
+    // so their race layers stay untouched here.
+    if (!isMistress) {
+      try { if (window.Entities && window.Entities.invalidateNpcRace) window.Entities.invalidateNpcRace(npc); } catch (e) { }
+      try { if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(npc); } catch (e) { }
+    } else {
+      try { if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(npc); } catch (e) { }
+    }
     recalcNpc(npc);
+    // tower shin mages keep their hot body across level-ups: the curve above
+    // rebuilds the base from scratch, so reset the flag and re-apply.
+    try {
+      if (npc && npc.towerMage && window.Entities && window.Entities.applyTowerMageBulk) {
+        try { npc.towerMageBulk = 0; } catch (e2) { }
+        window.Entities.applyTowerMageBulk(npc, false);
+      }
+    } catch (e) { }
     return npc;
   }
   function countNpcItem(npc, id) {
@@ -2705,10 +3276,20 @@ window.Items = (() => {
     ensureNpcLoadout(npc);
     const it = ITEMS[itemId];
     if (!it || it.type !== "equipment") return { ok: false, msg: "Not equipment." };
+    // Mistresses of Sin are demons: sacred dawnstone sears their flesh, so a
+    // Mistress refuses it utterly — it can sit in her pack, never on her body.
+    try {
+      if (it && isDawnstone(itemId) && npc && (npc.sinMistressJoin || npc.sinMistress)) {
+        const msg = `🌟 Sacred dawnstone sears ${npc.name || "her"} — a Mistress of Sin will never wear it.`;
+        try { if (window.UI && window.UI.toast) window.UI.toast(msg, 5000); } catch (e) {}
+        return { ok: false, msg, dawnstone: true };
+      }
+    } catch (e) {}
     const stack = findStack(npc, itemId, variant);
     if (!stack) return { ok: false, msg: `No ${it.name} in their pack.` };
     npc.equipment[it.slot] = itemId;
     setWornVariant(npc, it.slot, stack);
+    try { if (npc.gearManualOff && typeof npc.gearManualOff === "object") npc.gearManualOff[it.slot] = false; } catch (e) { }
     recalcNpc(npc);
     return { ok: true, msg: `${npc.name} equipped ${variantName(stack)}.` };
   }
@@ -2720,33 +3301,49 @@ window.Items = (() => {
     const wv = wornVariantOf(npc, slot);
     npc.equipment[slot] = null;
     setWornVariant(npc, slot, null);
+    // explicit player choice: the auto-gear backfill (blade/archer/armor)
+    // must not re-wear this slot on the next refresh/tick/level-up.
+    try {
+      if (slot === "weapon" || slot === "armor") {
+        if (!npc.gearManualOff || typeof npc.gearManualOff !== "object") npc.gearManualOff = {};
+        npc.gearManualOff[slot] = true;
+      }
+    } catch (e) { }
     recalcNpc(npc);
-    return { ok: true, msg: `${npc.name} unequipped ${it ? variantName({ id, up: wv.up, nick: wv.nick }) : slot}.` };
+    return { ok: true, msg: `${npc.name} unequipped ${it ? variantName({ id, up: wv.up, nick: wv.nick, sin: wv.sin }) : slot}.` };
   }
   function giveToNpc(player, npc, id, n = 1, variant) {
     ensureNpcLoadout(npc);
     n = Math.max(1, n | 0);
+    // A Mistress of Sin will not even take sacred steel into her hands.
+    try {
+      if (id && isDawnstone(id) && npc && (npc.sinMistressJoin || npc.sinMistress)) {
+        const msg = `🌟 ${npc.name || "She"} hisses and steps back — sacred dawnstone sears demon flesh. She will not carry it.`;
+        try { if (window.UI && window.UI.toast) window.UI.toast(msg, 5000); } catch (e) {}
+        return { ok: false, msg, dawnstone: true };
+      }
+    } catch (e) {}
     const src = findStack(player, id, variant);
     if (!src || countItem(player, id) < n) return { ok: false, msg: `You only have ${countItem(player, id)}×.` };
-    if (player.equipment && (player.equipment.weapon === id || player.equipment.armor === id || player.equipment.trinket === id) && countItem(player, id) <= n) {
+    if (player.equipment && (player.equipment.weapon === id || player.equipment.armor === id || player.equipment.trinket === id || player.equipment.shield === id || player.equipment.focus === id) && countItem(player, id) <= n) {
       // taking their last copy of something you're wearing — allowed, gear stays until unequipped
     }
-    const giveUp = stackUp(src), giveNick = stackNick(src);
+    const giveUp = stackUp(src), giveNick = stackNick(src), giveSin = stackSin(src);
     if (!removeItem(player, id, n, src)) return { ok: false, msg: "Hmm, that slipped away." };
-    addItem(npc, id, n, { up: giveUp, nick: giveNick });
+    addItem(npc, id, n, { up: giveUp, nick: giveNick, sin: giveSin });
     return { ok: true, msg: `Gave ${n}× ${variantName(src)} to ${npc.name}.` };
   }
   function takeFromNpc(npc, player, id, n = 1, variant) {
     ensureNpcLoadout(npc);
     n = Math.max(1, n | 0);
-    if (npc.equipment && (npc.equipment.weapon === id || npc.equipment.armor === id || npc.equipment.trinket === id)) {
+    if (npc.equipment && (npc.equipment.weapon === id || npc.equipment.armor === id || npc.equipment.trinket === id || npc.equipment.shield === id || npc.equipment.focus === id)) {
       return { ok: false, msg: `${npc.name} is wearing that — unequip it first.` };
     }
     const src = findStack(npc, id, variant);
     if (!src || countItem(npc, id) < n) return { ok: false, msg: `${npc.name} only has ${countItem(npc, id)}×.` };
-    const takeUp = stackUp(src), takeNick = stackNick(src);
+    const takeUp = stackUp(src), takeNick = stackNick(src), takeSin = stackSin(src);
     if (!removeItem(npc, id, n, src)) return { ok: false, msg: "Hmm, that slipped away." };
-    addItem(player, id, n, { up: takeUp, nick: takeNick });
+    addItem(player, id, n, { up: takeUp, nick: takeNick, sin: takeSin });
     return { ok: true, msg: `Took ${n}× ${variantName(src)} from ${npc.name}.` };
   }
   function useNpcItem(npc, itemId, variant) {
@@ -2758,10 +3355,10 @@ window.Items = (() => {
         try {
           // a row stack (or explicit identity) toggles only its own copy;
           // a bare id toggles whatever is worn (legacy binds)
-          const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null));
+          const exact = !!(variant && typeof variant === "object" && (variant.up != null || variant.nick != null || variant.n != null || variant.sin != null));
           if (!exact) return unequipNpcSlot(npc, it.slot);
           const wv = wornVariantOf(npc, it.slot);
-          if (wv.up === clampUp(variant.up) && wv.nick === normNick(variant.nick)) return unequipNpcSlot(npc, it.slot);
+          if (wv.up === clampUp(variant.up) && wv.nick === normNick(variant.nick) && (variant.sin == null || wv.sin === clampSin(variant.sin))) return unequipNpcSlot(npc, it.slot);
         } catch (e) { }
       }
       return equipOnNpc(npc, itemId, variant);
@@ -2885,28 +3482,81 @@ window.Items = (() => {
   }
   function syncPlayerAttackWeapon(p) {
     try {
-      if (!p || p.kind !== "player" || !Array.isArray(p.hotbar)) return;
+      if (!p || p.kind !== "player" || !Array.isArray(p.hotbar) || p._coliseum || p._simFighter) return;
       // temporary side-slot swings suspend the authority while swapped
       if (p._suspendAttackSync) return;
+      // legacy rescue (focus slot, 2026-12): foci used to be wielded as the
+      // default weapon — move the worn copy to the FOCUS slot once.
+      try {
+        p.equipment = p.equipment || { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+        if (!("focus" in p.equipment)) p.equipment.focus = null;
+        if (!p.equipment.focus && p.equipment.weapon) {
+          const wid = p.equipment.weapon, wit = wid && ITEMS[wid];
+          if (wit && (wit.slot === "focus" || wit.wand || wit.staff)) {
+            p.equipment.focus = wid;
+            try {
+              const wv = wornVariantOf(p, "weapon");
+              setWornVariant(p, "focus", { up: wv.up, nick: wv.nick, sin: wv.sin });
+              setWornVariant(p, "weapon", null);
+            } catch (e2) { }
+            // the old default slot still binds the focus — point the attack
+            // at a real weapon (or bare fists) so the attack button swings
+            // instead of re-equipping the focus every press
+            try {
+              const di = getDefaultWeaponSlot(p);
+              const s0 = p.hotbar && p.hotbar[di];
+              if (s0 && s0.kind === "item" && s0.id === wid) {
+                let ni = -1;
+                for (let i = 0; i < p.hotbar.length; i++) {
+                  if (i === di) continue;
+                  const s = p.hotbar[i];
+                  if (!s || s.kind !== "item" || !s.id) continue;
+                  const it = ITEMS[s.id];
+                  if (it && it.type === "equipment" && it.slot === "weapon") { ni = i; break; }
+                }
+                setDefaultWeaponSlot(p, ni, true);
+              }
+            } catch (e3) { }
+          }
+        }
+      } catch (e) { }
       const s0 = p.hotbar[getDefaultWeaponSlot(p)];
-      let want = null, wantV = { up: 0, nick: "" };
+      let want = null, wantV = { up: 0, nick: "", sin: 0 };
       if (s0 && s0.kind === "item" && s0.id) {
         const it = ITEMS[s0.id];
         if (it && it.type === "equipment" && it.slot === "weapon") {
           try {
             // bound copies carry their identity; old binds match the worn copy
             let stack = null;
-            if ((s0.up | 0) > 0 || s0.nick) stack = findStack(p, s0.id, s0);
-            if (stack) { want = s0.id; wantV = { up: stackUp(stack), nick: stackNick(stack) }; }
+            if ((s0.up | 0) > 0 || s0.nick || (s0.sin | 0) > 0) stack = findStack(p, s0.id, s0);
+            if (stack) { want = s0.id; wantV = { up: stackUp(stack), nick: stackNick(stack), sin: stackSin(stack) }; }
             else if (countItem(p, s0.id) >= 1 || (p.equipment && p.equipment.weapon === s0.id)) {
               want = s0.id;
               if (p.equipment && p.equipment.weapon === s0.id) wantV = wornVariantOf(p, "weapon");
-              else { const fst = findStack(p, s0.id, null); if (fst) wantV = { up: stackUp(fst), nick: stackNick(fst) }; }
+              else { const fst = findStack(p, s0.id, null); if (fst) wantV = { up: stackUp(fst), nick: stackNick(fst), sin: stackSin(fst) }; }
             }
           } catch (e) { want = s0.id; }
         }
       }
-      p.equipment = p.equipment || { weapon: null, armor: null, trinket: null };
+      p.equipment = p.equipment || { weapon: null, armor: null, trinket: null, shield: null, focus: null };
+      if (!("focus" in p.equipment)) p.equipment.focus = null;
+      // sacred steel will not rise for a tainted bearer: a bound dawnstone
+      // stays seated while sin clings to the worn gear (the weapon slot
+      // itself is being (re)seated here, so it does not count). Throttled
+      // flare — this runs on every hotbar change, so it must not spam.
+      try {
+        if (want && ITEMS[want] && ITEMS[want].type === "equipment" && isDawnstone(want)) {
+          const taint = dawnstoneTaintSlots(p).filter(s => s !== "weapon");
+          if (taint.length) {
+            want = null;
+            const now = Date.now();
+            if (!p._dawnAlarmT || now - p._dawnAlarmT > 60000) {
+              p._dawnAlarmT = now;
+              dawnstoneAlarm(`🌟 Your bound dawnstone refuses to rise — sin still clings to your worn gear. Shed every sin level (or the sinful gear) before sacred steel will suffer you.`);
+            }
+          }
+        }
+      } catch (e) {}
       if ((p.equipment.weapon || null) !== want) {
         p.equipment.weapon = want;
         setWornVariant(p, "weapon", want ? wantV : null);
@@ -2924,7 +3574,7 @@ window.Items = (() => {
         // same blade, but the bound COPY may differ (renamed twin in the slot)
         try {
           const wv = wornVariantOf(p, "weapon");
-          if (wv.up !== wantV.up || wv.nick !== wantV.nick) {
+          if (wv.up !== wantV.up || wv.nick !== wantV.nick || wv.sin !== wantV.sin) {
             setWornVariant(p, "weapon", wantV);
             try { if (window.Entities && window.Entities.recalcDerived) window.Entities.recalcDerived(p, true); } catch (e) {}
           }
@@ -2936,19 +3586,24 @@ window.Items = (() => {
     ITEMS, TOMES, CRAFTS, EQUIP_BY_TIER, HYBRIDS, LEGENDARIES, WEAPON_MATS, WTYPES,
     CATA_TOMES, isCataTome, unknownCataTomes,
     countItem, addItem, removeItem, dropItem, utilityClass, UTILITY_CLASS, bindable, learnSpell, readTome,
+    recentlyGot,
     equip, unequip, isEquipped, useItem, craft, priceMult, syncPlayerAttackWeapon, getDefaultWeaponSlot, setDefaultWeaponSlot, getOffhandSlot, setOffhandSlot, firstFreeHotbarSlot, isShieldItem, SHURIKEN_ORDER, bestShuriken,
-    GEAR_UP_MAX, GEAR_UP_STEP, GEAR_UP_PCT, gearUpLevel, gearUpMult, gearUpgradeVenue, gearUpgradeStats, gearBasePrice, gearUpgradeCost, gearUpgradeCostFor, doGearUpgrade, renameGear,
-    clampUp, normNick, stackUp, stackNick, stackKey, sameVariant, variantName, findStack, countVariant, wornVariantOf, setWornVariant, hotbarBindMatches, relinkBinds, noStackLeft, gearStackMult, gearSlotLevel, gearSlotMult,
+    GEAR_UP_MAX, GEAR_UP_STEP, GEAR_UP_PCT, gearUpLevel, gearUpMult, gearUpgradeVenue, gearUpgradeStats, gearBasePrice, gearUpgradeCost, gearUpgradeCostFor, doGearUpgrade, doSinUpgrade, hellBenchActive, renameGear,
+    SIN_MAX, gearSinLevel, gearSinStackMult, gearSinSlotLevel, gearSinSlotMult, gearCombinedSlotMult,
+    dawnstoneTaintSlots, purgeDawnstoneForSin, sweepDawnstoneForSin, dawnstoneAlarm,
+    clampUp, clampSin, normNick, stackUp, stackSin, stackNick, stackKey, sameVariant, variantName, findStack, countVariant, wornVariantOf, setWornVariant, hotbarBindMatches, relinkBinds, noStackLeft, gearStackMult, gearSlotLevel, gearSlotMult,
     lootChest, mobDrop, unknownTomes, ensureMasterLoot,
     ensureNpcLoadout, npcBonus, recalcNpc, npcLevelUp, countNpcItem,
     ensureNpcBlade, npcHasWeapon, ensureNpcArcher, ensureNpcArmor, ensureNpcSpells, npcGearTierFor,
+    ensureTowerMageGear, towerMageFocusFor, TOWER_MAGE_ROBE, TOWER_MAGE_BANNED_ARTS,
     equipOnNpc, unequipNpcSlot, giveToNpc, takeFromNpc, useNpcItem,
     teachNpcFromPlayer, setNpcAbilityEnabled, npcAbilityEnabled,
     isUndead, isDemon, isUnholy, abilityElement, wandFocus, staffFocus, wandManaMult, staffPowerMult,
-    ringMult, mercyWorn, equippedWeapon, meleeWeapon, meleeStats, swingFx, dmgTypeMult, elemMult, PHYS_BY_BODY, ELEM_BY_BODY, PHYS_BY_KIND, ELEM_BY_KIND, meleeMult,
+    ringMult, mercyWorn, equippedWeapon, equippedFocus, focusBlocksSteel, meleeWeapon, meleeStats, swingFx, dmgTypeMult, elemMult, PHYS_BY_BODY, ELEM_BY_BODY, PHYS_BY_KIND, ELEM_BY_KIND, meleeMult,
     unholyWard, wardForId,
     bowStats, bowMult, arrowElement, armorResist, armorClass, armorClassFor, describeFocus, tierForLevel, randomEquipTier, gearTierCap, hybridTier, matNeedBossLv, matLocked,
     attackCadence, famDmgMult, weaponTierMult,
+    SURF_FLOOR3_GEAR, SURF_FLOOR3_MATS, SURF_FLOOR6_GEAR, SURF_FLOOR6_MATS, SURF_FLOOR8_GEAR, SURF_FLOOR8_MATS, SURF_FLOOR13_GEAR, SURF_FLOOR13_MATS,
     SURF_FLOOR4_GEAR, SURF_FLOOR4_MATS, SURF_FLOOR11_GEAR, SURF_FLOOR11_MATS, SURF_GATED_ALL, isSurfGated, surfFloorGate, surfGateAllows,
     HELL_ONLY, DAWNSTONE_ALL, isHellOnly, isDawnstone, lootHint,
   };

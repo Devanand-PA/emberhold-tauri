@@ -17,7 +17,7 @@
     r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
     return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
   }
-  function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+  function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
   const D2 = {};
   function N(ph){
     if (ph && typeof ph === "object" && typeof ph.f === "number") return ph;
@@ -214,59 +214,92 @@
     px(g,19,16,5,2,"#c9a227");
   };
 
-  // FENRIR ALPHA v3.1: full wolf rebuild — taller legs, deep chest, big
-  // wedge head carried HIGH above the back line, open-jaw snarl on atk,
-  // slashed (not windowed) ice runes, large brush tail, hackled ridge.
+  // FENRIR ALPHA v4 "stormfire" — near-black storm wolf, ember mane fire
+  // flickering along the hackles, one glowing cyan eye, ember-lit snarling
+  // maw, drifting mist. Same skeleton/poses as v3 (hitboxes unchanged).
   D2.fenrir_alpha = (g,tint,ph)=>{
     const P=N(ph);
     void tint;
-    const fur="#23232e", dk="#101016", lite="#3d3d52", ice="#7fd4ff", deep="#0a2a3a";
+    const fur="#21212e", dk="#08080d", rim="#6a8aa5", ice="#7fd4ff", deep="#0a2a3a";
+    const glow="#7ff3ff", halo="#2a9aba", embD="#a02a08", emb="#ff7b2e", embH="#ffcf5e";
+    const mist="#9ab8cc", mistL="#d8e8f2", maw="#4a0a10";
     let f1=0,f2=0,h1=0,h2=0,sx1=0,sx2=0;
     if (P.hurt) { f1=-1; h1=1; }
     else if (P.atk) { f1=1; f2=1; sx1=-2; sx2=2; }
     else if (P.moving) { const f=P.f&3; f1=[0,-1,-2,-1][f]; h1=f1; f2=[-2,-1,0,-1][f]; h2=f2; sx1=[2,1,-2,-1][f]; sx2=[-2,-1,2,1][f]; }
     const wag = P.moving ? [0,2,-1,1][P.f&3] : (P.idle?1:-1);
     const cr = P.hurt?1:0;
-    // BRUSH TAIL: big and bushy, carried high
-    px(g,0,15+cr+wag,5,5,fur); px(g,0,14+cr+wag,4,2,lite);
-    px(g,1,19+cr+wag,4,2,fur); px(g,2,20+cr+wag,3,1,ice);
+    const fl = P.atk?2:(P.hurt?0:1); // mane flare: atk inferno, hurt banked
+    const fk = (P.f+P.idle)&1; // ember flicker phase
+    // BRUSH TAIL: big, smoke-dark, ember tip
+    px(g,0,15+cr+wag,5,5,fur); px(g,0,14+cr+wag,4,2,rim);
+    px(g,1,19+cr+wag,4,2,fur);
     px(g,0,16+cr+wag,1,3,dk);
-    // HIND LEGS: long, frost-pawed
+    px(g,2,20+cr+wag,3,1,fl?emb:embD);
+    if (P.atk) px(g,1,20+cr+wag,1,1,embH);
+    // HIND LEGS: long, frost-pawed, storm-rimmed
     px(g,20+sx1,27+h1,4,7,fur); px(g,21+sx2,27+h2,4,7,dk);
     px(g,19+sx1,33+h1,6,2,ice); px(g,20+sx2,33+h2,6,2,deep);
+    px(g,20+sx1,27+h1,1,7,rim);
     // FRONT LEGS: long, straight columns
     px(g,8+sx1,27+f1,4,7,fur); px(g,9+sx2,27+f2,4,7,dk);
     px(g,7+sx1,33+f1,6,2,ice); px(g,8+sx2,33+f2,6,2,deep);
-    // BODY: deep barrel carried HIGH (belly at y29, back at y20)
+    px(g,8+sx1,27+f1,1,7,rim);
+    // BODY: deep barrel, storm-dark with blue rim light
     px(g,4,20+cr,22,9,fur);
-    px(g,4,20+cr,22,1,lite);
-    for(let i=0;i<6;i++) px(g,5+i*3,19+cr,2,2,dk); // hackled ridge
-    // ICE-RUNE SLASHES: diagonal, broken rhythm — not windows
+    px(g,4,20+cr,22,1,rim);
+    px(g,4,21+cr,1,8,rim);
+    px(g,4,28+cr,22,1,dk);
+    // MANE FIRE: ember hackles along the spine, flickering
+    for(let i=0;i<6;i++){
+      const x=5+i*3, lit=(i+fk)&1;
+      px(g,x,19+cr,2,2,embD);
+      if (fl && (lit||P.atk)) px(g,x,18+cr-(P.atk?1:0),2,1,emb);
+      if (P.atk && lit) px(g,x,17+cr,2,1,embH);
+    }
+    // ICE-RUNE SLASHES: broken storm marks on the flank
     px(g,7,23+cr,1,3,ice); px(g,8,25+cr,1,1,ice);
     px(g,12,23+cr,2,1,ice); px(g,13,24+cr,1,2,ice);
     px(g,17,24+cr,1,3,ice);
-    px(g,21,23+cr,2,1,ice); px(g,22,24+cr,1,2,"#d8f4ff");
-    // CHEST ruff + throat ice
-    px(g,24,22+cr,3,7,lite); px(g,25,24+cr,2,4,ice);
+    px(g,21,23+cr,2,1,ice); px(g,22,24+cr,1,2,mistL);
+    // CHEST ruff + fire within + throat ice
+    px(g,24,22+cr,3,7,rim); px(g,25,24+cr,2,4,ice);
+    px(g,25,26+cr,1,2,emb);
     // NECK: thick, sloped forward to a HIGH head (no llama column)
     const hb = hby(P);
-    px(g,21,13+hb+cr,6,9,fur); px(g,21,14+hb+cr,2,7,lite);
+    px(g,21,13+hb+cr,6,9,fur); px(g,21,14+hb+cr,2,7,rim);
+    // ember mane tufts on the neck
+    px(g,21,13+hb+cr,1,3,embD); px(g,22+(fk?0:1),12+hb+cr,1,2,emb);
     px(g,23,8+hb+cr,8,7,fur); // skull: big block
-    px(g,24,9+hb+cr,6,2,lite); // brow plate
-    // EARS: tall, erect, angled slightly outward, ice-lined
+    px(g,24,9+hb+cr,6,2,rim); // brow plate
+    // EARS: tall, erect, rim-lit tips
     px(g,22,3+hb+cr,3,6,fur); px(g,28,3+hb+cr,3,6,fur);
-    px(g,23,4+hb+cr,1,4,ice); px(g,29,4+hb+cr,1,4,ice);
-    // SNOUT: long, jutting east
+    px(g,22,4+hb+cr,1,5,rim); px(g,30,4+hb+cr,1,5,rim);
+    px(g,23,3+hb+cr,1,2,ice); px(g,29,3+hb+cr,1,2,ice);
+    // SNOUT: long, jutting east, lit along the top
     px(g,28,11+hb+cr,4,4,fur);
-    px(g,29,13+hb+cr,3,P.atk?3:2,dk); // open gape on atk
+    px(g,28,11+hb+cr,4,1,rim);
     px(g,30,11+hb+cr,2,2,"#000"); // nose at snout tip
+    // GAPE: ember-lit snarl, wider + hotter on atk
+    px(g,28,13+hb+cr,4,P.atk?4:2,maw);
+    px(g,28,13+hb+cr,4,1,emb);
+    if (P.atk) px(g,29,15+hb+cr,2,1,embH);
     // fangs: upper row down, lower row up, more of them on atk
-    px(g,28,13+hb+cr,1,2,"#fff"); px(g,30,13+hb+cr,1,2,"#fff");
-    if (P.atk) { px(g,29,14+hb+cr,1,2,"#fff"); px(g,28,15+hb+cr,2,1,"#fff"); }
-    else { px(g,29,14+hb+cr,1,1,"#fff"); }
-    // ALPHA GLARE: big cyan eye + scar brow
-    px(g,24,11+hb+cr,3,3,ice); px(g,25,12+hb+cr,2,2,"#062a3a"); px(g,25,12+hb+cr,1,1,"#fff");
+    px(g,28,13+hb+cr,1,2,"#fff"); px(g,31,13+hb+cr,1,2,"#fff");
+    px(g,30,13+hb+cr,1,2,"#fff");
+    px(g,29,14+hb+cr,1,P.atk?3:1,"#fff");
+    if (P.atk) px(g,28,16+hb+cr,2,1,"#fff");
+    // STORM EYE: glowing cyan with halo + amber corner glint + scar brow
+    px(g,24,11+hb+cr,3,3,glow); px(g,25,12+hb+cr,1,1,"#fff");
+    px(g,25,10+hb+cr,1,1,halo); px(g,25,14+hb+cr,1,1,halo);
+    px(g,23,12+hb+cr,1,1,halo); px(g,27,12+hb+cr,1,1,halo);
     px(g,24,10+hb+cr,4,1,dk);
+    px(g,27,10+hb+cr,1,1,embH);
+    // DRIFTING MIST: storm smoke curling off the back
+    const mx=(P.f*2+P.idle)&3;
+    px(g,6+mx,15+cr,3,1,mist); px(g,12-mx,13+cr,2,1,mistL);
+    px(g,2,12+cr+wag,2,1,mist);
+    if (P.atk){ px(g,20,6+hb+cr,2,1,mistL); px(g,30,6+hb+cr,1,2,glow); }
   };
 
   // LEVIATHAN v3: no more blue box — a coiled deep-sea serpent king.
@@ -993,7 +1026,7 @@
         let hit = null; try { hit = cache.get(ck); } catch(e){}
         if (hit) return hit;
         const c = cv(); const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-        g.clearRect(0,0,32,40);
+        try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
         g.fillStyle = "rgba(0,0,0,0.3)"; g.beginPath(); g.ellipse(16,37,9,3,0,0,7); g.fill();
         try { D2[kind](g, tint || "#fff", P); } catch(e){}
         let out = c;

@@ -32,8 +32,8 @@
 #      comes from depth (Game.bossLevelFor), NOT from this file.
 #   c. Tier bulk (tier_bulk below): flat per-tier multipliers applied AFTER
 #      growth. HP carries tier identity (low tiers pool UP, hell tiers pool
-#      DOWN vs the old x100 band); ATK/MATK climb gently; DEF is a flat
-#      band. The codex mirrors this exact math, so codex numbers match
+#      DOWN vs the old x100 band); ATK/MATK run ~1.5x past the old gentle
+#      curve (teeth to match buffed gear); DEF is a flat band. The codex mirrors this exact math, so codex numbers match
 #      spawned numbers.
 #   d. hp_trim: per-boss fine correction so each spawn pool lands ON the
 #      distribution table (pools vary beyond what the level curve
@@ -61,12 +61,13 @@
 #   hp/mp/atk/def/spd/xp
 #             Level-1 template body (see pipeline above). def is the base
 #             physical DEF before the tier DEF band; spd in tiles/sec-ish.
-#   matk      Spell-power base (default: atk). Baked per boss so casters and
-#             bruisers tune independently — every row below carries the same
-#             value as its atk, which is exactly the old behavior.
-#   sdef      Spell-defence base. OMIT IT: without an sdef row the bulwark
-#             derivation (e) still governs, bit-for-bit as before. Setting it
-#             takes manual control (bulwark yields for that boss).
+#   matk      Spell-power base (REQUIRED — no default: every row carries its
+#             own value; rows predating the requirement kept their old
+#             behavior with matk = atk). Tune casters and bruisers
+#             independently.
+#   sdef      Spell-defence base (REQUIRED — every row carries its own,
+#             baked as def x tier-band x frail: mag-frail rows ~0.85x,
+#             others ~1.15x. No derivation runs at spawn anymore).
 #   abilities Signatures, always kept (see h). Spell/technique ids from
 #             CFG.ABILITIES / techniques — must exist or they are skipped.
 #   body      Mover + art plan: humanoid | brute | beast | serpent |
@@ -91,6 +92,9 @@
 #             omit the line. The boss tick reads them for adds/waves.
 #   flags     Boolean extras (omit the line when empty):
 #               archer  — fires arrows as well as spells
+#               bomber  — lobs powder bombs at range (brigands, tinkerers)
+#               hurler  — hurls shurikens at range (skirmishers, tricksters)
+#               smoker  — blinds foes with smoke bombs (killers, tricksters)
 #               aquatic + diver — dives (leviathan deep, drowned lords)
 #               burrower — land-digger (implies diver on solid ground)
 #               undead  — holy-vulnerable, rises only at night/dark
@@ -119,62 +123,87 @@
 #   Set warlord: false + themes: [] — it stops spawning but stays
 #   summonable from practice and visible in the codex.
 #
-# =============================================================================
+# NOTE (hand-tuned per boss): every warlord's hp/mp/atk/matk/def/sdef/spd
+# below was set individually for that boss — no formula, no shared role
+# template. Same-tier bosses differ on purpose; atk and matk were raised
+# the board so warlords out-hit regular mobs. When retuning, adjust one
+# boss's numbers at a time and leave hp_trim: 1 so the template stays
+# honest.
+#
+# ============================================================================
 
 meta:
   version: 1   # bump when you change this file's SHAPE (loader warns on mismatch)
 
 # ---- per-tier warlord bulk: flat multipliers over the level-grown body ----
-# HP carries tier identity; ATK/MATK climb gently; DEF is a flat band.
-# Read by the spawner (entities.js makeMob) AND the codex — single source.
+# HP carries tier identity (v317: T1-T3 cut ~50-70x from the v316 raid
+# ladder — v316 tuned every tier at the 125 cap with 300-stat heroes, which
+# made shallow fights impossible: 0.02-0.12% per maxed-steel crit, 800-6000
+# swings. Actual early heroes run forge-bought steel+5 (gold is abundant
+# early, scarce late) at STR 20-80, so T1-T3 are tuned at REALISTIC fight
+# levels instead: skeleton@13 / troll@34 / medusa@62 with steel+5.
+# Targets mirror the raid spec at realistic levels: T1 ~4% (~25 swings),
+# T2 ~3% (~33 swings), T3 ~1% (~100 swings, party helps).
+# v387: T3 eased a notch (940->650) and the T4-T7 cliff flattened to the
+# same curve — the raid ladder's 52-128x jumps (T4+ tuned at the 125 cap)
+# put 0.5-1.4B HP on lv90-100 surface warlords, hundreds of dawnstone hits
+# past what any hero can chew. T4-T6 now step ~3-4x per tier like T1-T3 do;
+# T1-T2 and hell tiers 8+ untouched. Pure stats, no ward, no cap.
+# v388: eased a touch more across T3-T7 (HP ~-27%: 650->475 / 2200->1600 /
+# 6500->4750 / 16000->11500 / 40000->29000; ATK/MATK trimmed a notch).
+# v389: the same ~-27% eased onto DEF too (band 3.0->2.2 T3, 2.6->1.9
+# T4-T7) — but ATK/MATK stay at the light v388 trim, NOT the full cut,
+# so warlords still hit nearly as hard. (SDEF is baked per row, untouched.)
+# DEF is a flat band (eased 3.0->2.6 for T4-T7 with the HP). Read by the
+# spawner (entities.js makeMob) AND the codex — single source.
 tier_bulk:
   hp:
-    1: 33.27
-    2: 33.12
-    3: 25.45
-    4: 17.52
-    5: 15.15
-    6: 16.17
-    7: 26
-    8: 5.44
-    9: 26
-    10: 26
-    11: 1.92
-    12: 1.35
+    1: 300
+    2: 320
+    3: 475
+    4: 1600
+    5: 4750
+    6: 11500
+    7: 29000
+    8: 43723.7
+    9: 252626.4
+    10: 325372.2
+    11: 137932.8
+    12: 10674.5
   atk:
-    1: 0.99
-    2: 1.08
-    3: 1.16
-    4: 1.24
-    5: 1.33
-    6: 1.41
-    7: 1.48
-    8: 1.64
-    9: 1.48
-    10: 1.48
-    11: 1.8
-    12: 1.89
+    1: 1.49
+    2: 1.62
+    3: 1.65
+    4: 1.74
+    5: 1.85
+    6: 1.94
+    7: 2.01
+    8: 3.69
+    9: 3.33
+    10: 3.33
+    11: 4.05
+    12: 2.84
   matk:
-    1: 1.01
-    2: 1.09
-    3: 1.17
-    4: 1.24
-    5: 1.32
-    6: 1.4
-    7: 1.48
-    8: 1.63
-    9: 1.48
-    10: 1.48
-    11: 1.81
-    12: 1.87
+    1: 1.52
+    2: 1.64
+    3: 1.67
+    4: 1.74
+    5: 1.83
+    6: 1.92
+    7: 2.01
+    8: 2.45
+    9: 2.22
+    10: 2.22
+    11: 2.72
+    12: 2.81
   def:
     1: 2.5
     2: 2.5
-    3: 3
-    4: 3
-    5: 3
-    6: 3
-    7: 3
+    3: 2.2
+    4: 1.9
+    5: 1.9
+    6: 1.9
+    7: 1.9
     8: 3
     9: 3
     10: 3
@@ -193,20 +222,21 @@ magic_tier:
   6: 4
 
 # =============================================================================
-# THE WARLORDS
+# THE WARLORDS (ordered by tier 1-12; specials last)
 # =============================================================================
 
 bosses:
 
-  # ---- surface warlords (tiers 1-6, delve roster) ----
+  # ---- tier 1 warlords (surface delve roster) ----
   boss:
     name: Dungeon Lord
-    hp: 320
-    mp: 60
-    atk: 42
-    matk: 42
+    hp: 235
+    mp: 45
+    atk: 84
+    matk: 62
     def: 4
-    spd: 3
+    sdef: 10
+    spd: 2.6
     xp: 300
     abilities: [fireball, whirlwind, frostbite, heal, panacea]
     body: brute
@@ -215,17 +245,19 @@ bosses:
     themes: [crypt, shadow, tomb]
     frail: mag
     weak: holy
-    hp_trim: 1.152
+    hp_trim: 1
     flags: [undead]
     roster: surface
   goblin_king:
     name: Goblin King
-    hp: 380
-    mp: 80
-    atk: 45
-    matk: 45
-    def: 4
-    spd: 3.2
+    hp: 150
+    mp: 110
+    atk: 72
+    matk: 88
+    def: 2
+    sdef: 5
+    spd: 4.2
+    hp_trim: 1
     xp: 380
     abilities: [whirlwind, heal, panacea]
     body: humanoid
@@ -234,35 +266,18 @@ bosses:
     themes: [cavern, fungal, grove]
     frail: mag
     weak: fire
-    flags: [archer]
-    roster: surface
-  skeleton_warlord:
-    name: Skeleton Warlord
-    hp: 420
-    mp: 80
-    atk: 45
-    matk: 45
-    def: 4
-    spd: 3
-    xp: 430
-    abilities: [whirlwind, shieldwall, heal, panacea]
-    body: undead
-    tint: "#f0f0f0"
-    tier: 1
-    themes: [crypt, tomb]
-    frail: phys
-    weak: holy
-    hp_trim: 0.928
-    flags: [undead]
+    flags: [archer, bomber]
     roster: surface
   kobold_king:
     name: Kobold King
-    hp: 360
-    mp: 90
-    atk: 39
-    matk: 39
-    def: 4
-    spd: 3.6
+    hp: 155
+    mp: 95
+    atk: 74
+    matk: 86
+    def: 2
+    sdef: 5
+    spd: 4.6
+    hp_trim: 1
     xp: 400
     abilities: [whirlwind, fireball, heal, panacea]
     body: humanoid
@@ -271,32 +286,18 @@ bosses:
     themes: [cavern, hive, clockwork]
     frail: mag
     weak: ice
-    roster: surface
-  bandit_warlord:
-    name: Bandit Warlord
-    hp: 380
-    mp: 50
-    atk: 39
-    matk: 39
-    def: 4
-    spd: 3.4
-    xp: 380
-    abilities: [whirlwind, venom, heal, panacea]
-    body: humanoid
-    tint: "#5a2a1a"
-    tier: 1
-    themes: [cavern, briar, clockwork, wreck, flooded]
-    frail: phys
-    weak: electric
+    flags: [bomber]
     roster: surface
   gnoll_alpha:
     name: Gnoll Alpha
-    hp: 400
-    mp: 60
-    atk: 42
-    matk: 42
-    def: 4
-    spd: 4.4
+    hp: 195
+    mp: 40
+    atk: 92
+    matk: 44
+    def: 3
+    sdef: 8
+    spd: 4.8
+    hp_trim: 1
     xp: 410
     abilities: [whirlwind, venom, heal, panacea]
     body: beast
@@ -306,49 +307,57 @@ bosses:
     frail: mag
     weak: fire
     roster: surface
-  cultist_hierophant:
-    name: Hierophant of the Pit
-    hp: 380
-    mp: 160
-    atk: 48
-    matk: 48
-    def: 4
-    spd: 2.8
-    xp: 450
-    abilities: [fireball, immolate, lightning, line_of_fire, heal, panacea]
+  bandit_warlord:
+    name: Bandit Warlord
+    hp: 180
+    mp: 85
+    atk: 86
+    matk: 74
+    def: 3
+    sdef: 10
+    spd: 3.9
+    xp: 380
+    abilities: [whirlwind, venom, heal, panacea]
     body: humanoid
-    tint: "#4a1a6a"
+    tint: "#5a2a1a"
     tier: 1
-    themes: [ember, shadow, inferno, abyss, library, flooded, flesh]
+    themes: [cavern, briar, clockwork, wreck, flooded]
+    frail: phys
+    weak: electric
+    hp_trim: 1
+    flags: [bomber, smoker]
+    roster: surface
+  skeleton_warlord:
+    name: Skeleton Warlord
+    hp: 225
+    mp: 50
+    atk: 80
+    matk: 60
+    def: 5
+    sdef: 17
+    spd: 2.4
+    xp: 430
+    abilities: [whirlwind, shieldwall, heal, panacea]
+    body: undead
+    tint: "#f0f0f0"
+    tier: 1
+    themes: [crypt, tomb]
     frail: phys
     weak: holy
+    hp_trim: 1
+    flags: [archer]
     roster: surface
-  drowned_captain:
-    name: Drowned Captain
-    hp: 380
-    mp: 80
-    atk: 45
-    matk: 45
-    def: 4
-    spd: 3.2
-    xp: 390
-    abilities: [tideburst, whirlwind, whirlpool, heal, panacea]
-    body: undead
-    tint: "#2a5a6a"
-    tier: 1
-    themes: [wreck, flooded, shadow]
-    frail: mag
-    weak: electric
-    flags: [aquatic, diver, undead]
-    roster: surface
+
+  # ---- tier 2 warlords (surface delve roster) ----
   slime_sovereign:
     name: Slime Sovereign
-    hp: 1600
-    mp: 200
-    atk: 51
-    matk: 51
-    def: 10
-    spd: 5
+    hp: 420
+    mp: 150
+    atk: 68
+    matk: 80
+    def: 5
+    sdef: 17
+    spd: 3
     xp: 420
     abilities: [tideburst, venom, whirlwind, toxic_stab, heal, panacea]
     body: blob
@@ -357,16 +366,18 @@ bosses:
     themes: [fungal, flooded, flesh, hive, wreck]
     frail: phys
     weak: ice
-    hp_trim: 0.819
+    hp_trim: 1
     roster: surface
   kappa_king:
     name: Kappa King
-    hp: 1400
-    mp: 100
-    atk: 54
-    matk: 54
-    def: 10
-    spd: 4
+    hp: 250
+    mp: 220
+    atk: 70
+    matk: 88
+    def: 6
+    sdef: 15
+    spd: 3.6
+    hp_trim: 1
     xp: 400
     abilities: [tideburst, venom, whirlwind, whirlpool, heal, panacea]
     body: humanoid
@@ -377,14 +388,36 @@ bosses:
     weak: electric
     flags: [aquatic, diver]
     roster: surface
+  drowned_captain:
+    name: Drowned Captain
+    hp: 350
+    mp: 90
+    atk: 88
+    matk: 62
+    def: 11
+    sdef: 28
+    spd: 2.6
+    xp: 390
+    abilities: [tideburst, whirlwind, whirlpool, heal, panacea]
+    body: undead
+    tint: "#2a5a6a"
+    tier: 2
+    themes: [wreck, flooded, shadow]
+    frail: mag
+    weak: electric
+    hp_trim: 1
+    flags: [aquatic, diver, undead]
+    roster: surface
   orc_warchief:
     name: Orc Warchief
-    hp: 1400
-    mp: 70
-    atk: 54
-    matk: 54
-    def: 10
-    spd: 3
+    hp: 300
+    mp: 40
+    atk: 94
+    matk: 46
+    def: 9
+    sdef: 23
+    spd: 3.4
+    hp_trim: 1
     xp: 420
     abilities: [whirlwind, immolate, heal, panacea]
     body: brute
@@ -394,32 +427,15 @@ bosses:
     frail: mag
     weak: water
     roster: surface
-  troll_king:
-    name: Troll King
-    hp: 1900
-    mp: 50
-    atk: 54
-    matk: 54
-    def: 10
-    spd: 2.2
-    xp: 430
-    abilities: [whirlwind, shieldwall, heal, panacea]
-    body: brute
-    tint: "#4a6a4a"
-    tier: 2
-    themes: [cavern, glacier, briar, grove]
-    frail: mag
-    weak: fire
-    hp_trim: 1.098
-    roster: surface
   harpy_matriarch:
     name: Harpy Matriarch
-    hp: 1500
-    mp: 200
-    atk: 57
-    matk: 57
-    def: 10
-    spd: 5
+    hp: 240
+    mp: 150
+    atk: 78
+    matk: 86
+    def: 6
+    sdef: 21
+    spd: 6.2
     xp: 430
     abilities: [whirlwind, lightning, wind_cutter, heal, panacea]
     body: winged
@@ -428,55 +444,59 @@ bosses:
     themes: [storm, briar, cavern, hive]
     frail: phys
     weak: ice
-    hp_trim: 1.11
+    hp_trim: 1
     flags: [archer]
     roster: surface
-  rusalka_queen:
-    name: Rusalka Queen
-    hp: 5000
-    mp: 500
-    atk: 63
-    matk: 63
-    def: 20
-    spd: 3.6
-    xp: 440
-    abilities: [tideburst, dazzle, thunder_hex, heal, panacea]
-    body: ghost
-    tint: "#7ad9c9"
-    tier: 3
-    themes: [flooded, wreck, mirror, leviathan]
-    frail: phys
-    weak: electric
-    hp_trim: 1.062
-    flags: [aquatic, diver, undead]
+  troll_king:
+    name: Troll King
+    hp: 410
+    mp: 35
+    atk: 90
+    matk: 52
+    def: 10
+    sdef: 25
+    spd: 2
+    xp: 430
+    abilities: [whirlwind, shieldwall, heal, panacea]
+    body: brute
+    tint: "#4a6a4a"
+    tier: 2
+    themes: [cavern, glacier, briar, grove]
+    frail: mag
+    weak: fire
+    hp_trim: 1
     roster: surface
-  wraith_sovereign:
-    name: Wraith Sovereign
-    hp: 6600
-    mp: 570
-    atk: 63
-    matk: 63
-    def: 24
-    spd: 5
-    xp: 510
-    abilities: [frostbite, fireball, thunder_hex, icicle_line, life_drain, heal, panacea]
-    body: ghost
-    tint: "#59d6d6"
+
+  # ---- tier 3 warlords (surface delve roster) ----
+  siege_queen:
+    name: Siege Ant Queen
+    hp: 460
+    mp: 220
+    atk: 82
+    matk: 60
+    def: 22
+    sdef: 56
+    spd: 2.2
+    xp: 680
+    abilities: [shieldwall, whirlwind, venom, heal, panacea]
+    body: swarm
+    tint: "#5a2a0a"
     tier: 3
-    themes: [crypt, shadow, abyss, mirror, glacier]
-    frail: phys
-    weak: holy
-    hp_trim: 0.871
-    flags: [undead]
+    themes: [hive, cavern, clockwork, tomb]
+    frail: mag
+    weak: water
+    hp_trim: 1
+    flags: [diver, burrower]
     roster: surface
   tarantula_broodmother:
     name: Tarantula Broodmother
-    hp: 7020
-    mp: 450
-    atk: 69
-    matk: 69
-    def: 17
-    spd: 8
+    hp: 380
+    mp: 300
+    atk: 88
+    matk: 68
+    def: 11
+    sdef: 38
+    spd: 8.5
     xp: 600
     abilities: [venom, glacier, whirlwind, heal, panacea]
     body: swarm
@@ -485,16 +505,17 @@ bosses:
     themes: [hive, cavern, fungal, flesh, grove]
     frail: phys
     weak: fire
-    hp_trim: 1.064
+    hp_trim: 1
     roster: surface
   joker:
     name: The Joker
-    hp: 5180
-    mp: 580
-    atk: 66
-    matk: 66
-    def: 19
-    spd: 6
+    hp: 300
+    mp: 380
+    atk: 76
+    matk: 84
+    def: 12
+    sdef: 41
+    spd: 6.8
     xp: 600
     abilities: [dazzle, thunder_hex, fireball, tamisra, heal, panacea]
     body: humanoid
@@ -503,53 +524,38 @@ bosses:
     themes: [mirror, library, clockwork]
     frail: phys
     weak: holy
-    hp_trim: 0.867
+    hp_trim: 1
+    flags: [hurler]
     roster: surface
-  minotaur_warlord:
-    name: Minotaur Warlord
-    hp: 7040
-    mp: 590
-    atk: 63
-    matk: 63
-    def: 22
-    spd: 3
-    xp: 580
-    abilities: [whirlwind, shieldwall, heal, panacea]
-    body: brute
-    tint: "#5a3a22"
+  wraith_sovereign:
+    name: Wraith Sovereign
+    hp: 340
+    mp: 480
+    atk: 70
+    matk: 88
+    def: 13
+    sdef: 45
+    spd: 5.2
+    xp: 510
+    abilities: [frostbite, fireball, thunder_hex, icicle_line, life_drain, heal, panacea]
+    body: ghost
+    tint: "#59d6d6"
     tier: 3
-    themes: [cavern, tomb, clockwork, library]
-    frail: mag
-    weak: nature
-    hp_trim: 1.178
-    roster: surface
-  draugr_king:
-    name: Draugr King
-    hp: 6020
-    mp: 500
-    atk: 60
-    matk: 60
-    def: 22
-    spd: 2.6
-    xp: 590
-    abilities: [shieldwall, venom, heal, panacea]
-    body: undead
-    tint: "#4a5a4a"
-    tier: 3
-    themes: [crypt, glacier, tomb, wreck]
-    frail: mag
+    themes: [crypt, shadow, abyss, mirror, glacier]
+    frail: phys
     weak: holy
-    hp_trim: 1.182
+    hp_trim: 1
     flags: [undead]
     roster: surface
   cursed_pharaoh:
     name: Cursed Pharaoh
-    hp: 5290
-    mp: 490
-    atk: 63
-    matk: 63
-    def: 25
-    spd: 5
+    hp: 430
+    mp: 350
+    atk: 78
+    matk: 84
+    def: 20
+    sdef: 69
+    spd: 3
     xp: 610
     abilities: [thunder_hex, fireball, shieldwall, heal, panacea]
     body: undead
@@ -558,17 +564,18 @@ bosses:
     themes: [tomb, library]
     frail: phys
     weak: holy
-    hp_trim: 0.92
+    hp_trim: 1
     flags: [undead]
     roster: surface
   medusa_queen:
     name: Medusa Queen
-    hp: 5170
-    mp: 670
-    atk: 63
-    matk: 63
+    hp: 330
+    mp: 430
+    atk: 84
+    matk: 82
     def: 14
-    spd: 5
+    sdef: 38
+    spd: 4.6
     xp: 560
     abilities: [venom, glacier, dazzle, toxic_stab, icicle_line, heal, panacea]
     body: serpent
@@ -577,89 +584,20 @@ bosses:
     themes: [tomb, cavern, fungal, mirror]
     frail: phys
     weak: ice
-    hp_trim: 0.863
+    hp_trim: 1
     roster: surface
-  oni_daimyo:
-    name: Oni Daimyō
-    hp: 16640
-    mp: 1440
-    atk: 75
-    matk: 75
-    def: 54
-    spd: 7
-    xp: 660
-    abilities: [whirlwind, immolate, heal, panacea]
-    body: brute
-    tint: "#c93b3b"
-    tier: 4
-    themes: [ember, inferno]
-    frail: mag
-    weak: water
-    hp_trim: 1.066
-    roster: surface
-  tengu_stormlord:
-    name: Tengu Stormlord
-    hp: 15500
-    mp: 1500
-    atk: 72
-    matk: 72
-    def: 49
-    spd: 6
-    xp: 620
-    abilities: [lightning, tornado, wind_cutter, storm_of_blades, heal, panacea]
-    body: winged
-    tint: "#1a1a2a"
-    tier: 4
-    themes: [storm, library]
-    frail: phys
-    weak: fire
-    hp_trim: 0.924
-    roster: surface
-  kitsune_ninetails:
-    name: Nine-Tailed Kitsune
-    hp: 11510
-    mp: 2420
-    atk: 72
-    matk: 72
-    def: 35
-    spd: 11
-    xp: 670
-    abilities: [fireball, dazzle, glacier, heal, panacea]
-    body: beast
-    tint: "#f08a2a"
-    tier: 4
-    themes: [grove, fungal, briar, library]
-    frail: phys
-    weak: water
-    hp_trim: 0.941
-    roster: surface
-  siege_queen:
-    name: Siege Ant Queen
-    hp: 21640
-    mp: 1250
-    atk: 63
-    matk: 63
-    def: 56
-    spd: 2.4
-    xp: 680
-    abilities: [shieldwall, whirlwind, venom, heal, panacea]
-    body: swarm
-    tint: "#5a2a0a"
-    tier: 4
-    themes: [hive, cavern, clockwork, tomb]
-    frail: mag
-    weak: water
-    hp_trim: 1.087
-    flags: [diver, burrower]
-    roster: surface
+
+  # ---- tier 4 warlords (surface delve roster) ----
   scorpion_emperor:
     name: Scorpion Emperor
-    hp: 15580
-    mp: 1450
-    atk: 66
-    matk: 66
-    def: 46
-    spd: 5
+    hp: 520
+    mp: 500
+    atk: 84
+    matk: 52
+    def: 45
+    sdef: 115
+    spd: 4.2
+    hp_trim: 1
     xp: 660
     abilities: [venom, immolate, whirlwind, heal, panacea]
     body: swarm
@@ -669,83 +607,275 @@ bosses:
     frail: mag
     weak: ice
     roster: surface
-  naga_raja:
-    name: Nāga Rājā
-    hp: 21560
-    mp: 2000
-    atk: 78
-    matk: 78
-    def: 43
-    spd: 3.6
-    xp: 650
-    abilities: [venom, lightning, tideburst, toxic_stab, whirlpool, heal, panacea]
-    body: serpent
-    tint: "#2a8a5a"
-    tier: 4
-    themes: [flooded, wreck, leviathan]
-    frail: mag
-    weak: electric
-    roster: surface
-  rakshasa_maharaja:
-    name: Rakshasa Maharaja
-    hp: 18560
-    mp: 2140
-    atk: 84
+  rusalka_queen:
+    name: Rusalka Queen
+    hp: 420
+    mp: 1050
+    atk: 62
     matk: 84
-    def: 44
-    spd: 4
-    xp: 670
-    abilities: [fireball, dazzle, heal, panacea]
-    body: humanoid
-    tint: "#c96a1a"
+    def: 30
+    sdef: 104
+    spd: 3.2
+    xp: 440
+    abilities: [tideburst, dazzle, thunder_hex, heal, panacea]
+    body: ghost
+    tint: "#7ad9c9"
     tier: 4
-    themes: [library, mirror, ember, clockwork]
+    themes: [flooded, wreck, mirror, leviathan]
+    frail: phys
+    weak: electric
+    hp_trim: 1
+    flags: [aquatic, diver, undead]
+    roster: surface
+  cultist_hierophant:
+    name: Hierophant of the Pit
+    hp: 440
+    mp: 1100
+    atk: 64
+    matk: 88
+    def: 32
+    sdef: 110
+    spd: 2.6
+    xp: 450
+    abilities: [fireball, immolate, lightning, line_of_fire, heal, panacea]
+    body: humanoid
+    tint: "#4a1a6a"
+    tier: 4
+    themes: [ember, shadow, inferno, abyss, library, flooded, flesh]
     frail: phys
     weak: holy
+    hp_trim: 1
+    roster: surface
+  draugr_king:
+    name: Draugr King
+    hp: 540
+    mp: 700
+    atk: 78
+    matk: 60
+    def: 44
+    sdef: 112
+    spd: 2.4
+    xp: 590
+    abilities: [shieldwall, venom, heal, panacea]
+    body: undead
+    tint: "#4a5a4a"
+    tier: 4
+    themes: [crypt, glacier, tomb, wreck]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    flags: [undead]
+    roster: surface
+  minotaur_warlord:
+    name: Minotaur Warlord
+    hp: 500
+    mp: 600
+    atk: 86
+    matk: 54
+    def: 40
+    sdef: 102
+    spd: 3.8
+    xp: 580
+    abilities: [whirlwind, shieldwall, heal, panacea]
+    body: brute
+    tint: "#5a3a22"
+    tier: 4
+    themes: [cavern, tomb, clockwork, library]
+    frail: mag
+    weak: nature
+    hp_trim: 1
     roster: surface
   dullahan_lord:
     name: Dullahan Lord
-    hp: 68080
-    mp: 4180
-    atk: 75
-    matk: 75
-    def: 82
-    spd: 7
+    hp: 460
+    mp: 750
+    atk: 82
+    matk: 66
+    def: 32
+    sdef: 82
+    spd: 7.5
     xp: 640
     abilities: [frostbite, thunder_hex, heal, panacea]
     body: undead
     tint: "#1a1a24"
-    tier: 5
+    tier: 4
     themes: [shadow, crypt, abyss, tomb, clockwork]
     frail: mag
     weak: holy
+    hp_trim: 1
     flags: [undead]
     roster: surface
+  mirage_dancer:
+    name: Mirage Dancer
+    hp: 430
+    mp: 950
+    atk: 68
+    matk: 82
+    def: 30
+    sdef: 104
+    spd: 6
+    xp: 620
+    abilities: [dazzle, shadowstep, whirlwind, tideburst, heal, panacea]
+    body: humanoid
+    tint: "#e88bb0"
+    tier: 4
+    themes: [mirage]
+    frail: phys
+    weak: water
+    hp_trim: 1
+    say: "Oh? You stepped INTO the dream, hero. Stay... dance... or bleed."
+    tricks: [charm, blink]
+    flags: [passive, docile]
+    roster: surface
+
+  # ---- tier 5 warlords (surface delve roster) ----
+  fenrir_alpha:
+    name: Fenrir Alpha
+    hp: 520
+    mp: 1100
+    atk: 68
+    matk: 48
+    def: 78
+    sdef: 199
+    spd: 7.8
+    xp: 570
+    abilities: [whirlwind, lightning, heal, panacea]
+    body: beast
+    tint: "#23232e"
+    tier: 5
+    themes: [glacier, fungal, cavern, crypt, briar]
+    frail: phys
+    weak: electric
+    hp_trim: 1
+    roster: surface
+  oni_daimyo:
+    name: Oni Daimyō
+    hp: 500
+    mp: 900
+    atk: 72
+    matk: 46
+    def: 82
+    sdef: 209
+    spd: 5
+    xp: 660
+    abilities: [whirlwind, immolate, heal, panacea]
+    body: brute
+    tint: "#c93b3b"
+    tier: 5
+    themes: [ember, inferno]
+    frail: mag
+    weak: water
+    hp_trim: 1
+    flags: [archer, bomber]
+    roster: surface
+  tengu_stormlord:
+    name: Tengu Stormlord
+    hp: 380
+    mp: 1700
+    atk: 58
+    matk: 68
+    def: 64
+    sdef: 221
+    spd: 7
+    xp: 620
+    abilities: [lightning, tornado, wind_cutter, storm_of_blades, heal, panacea]
+    body: winged
+    tint: "#1a1a2a"
+    tier: 5
+    themes: [storm, library]
+    frail: phys
+    weak: fire
+    hp_trim: 1
+    flags: [hurler, smoker]
+    roster: surface
+  naga_raja:
+    name: Nāga Rājā
+    hp: 480
+    mp: 1500
+    atk: 56
+    matk: 66
+    def: 76
+    sdef: 194
+    spd: 3
+    xp: 650
+    abilities: [venom, lightning, tideburst, toxic_stab, whirlpool, heal, panacea]
+    body: serpent
+    tint: "#2a8a5a"
+    tier: 5
+    themes: [flooded, wreck, leviathan]
+    frail: mag
+    weak: electric
+    hp_trim: 1
+    roster: surface
+  rakshasa_maharaja:
+    name: Rakshasa Maharaja
+    hp: 400
+    mp: 1650
+    atk: 56
+    matk: 70
+    def: 68
+    sdef: 235
+    spd: 4.2
+    xp: 670
+    abilities: [fireball, dazzle, heal, panacea]
+    body: humanoid
+    tint: "#c96a1a"
+    tier: 5
+    themes: [library, mirror, ember, clockwork]
+    frail: phys
+    weak: holy
+    hp_trim: 1
+    roster: surface
+  kitsune_ninetails:
+    name: Nine-Tailed Kitsune
+    hp: 360
+    mp: 1750
+    atk: 54
+    matk: 72
+    def: 62
+    sdef: 214
+    spd: 11.5
+    xp: 670
+    abilities: [fireball, dazzle, glacier, heal, panacea]
+    body: beast
+    tint: "#f08a2a"
+    tier: 5
+    themes: [grove, fungal, briar, library]
+    frail: phys
+    weak: water
+    hp_trim: 1
+    flags: [hurler, smoker]
+    roster: surface
+
+  # ---- tier 6 warlords (surface delve roster) ----
   baba_yaga:
     name: Baba Yaga
-    hp: 52060
-    mp: 4250
-    atk: 81
-    matk: 81
-    def: 96
-    spd: 10
+    hp: 190
+    mp: 2600
+    atk: 32
+    matk: 42
+    def: 28
+    sdef: 97
+    spd: 9
     xp: 700
     abilities: [immolate, thunder_hex, venom, heal, panacea]
     body: humanoid
     tint: "#5a3a6a"
-    tier: 5
+    tier: 6
     themes: [briar, fungal, mirror, flesh, grove, tomb, library]
     frail: phys
     weak: fire
+    hp_trim: 1
     roster: surface
   wyvern_matriarch:
     name: Wyvern Matriarch
-    hp: 120700
-    mp: 10190
-    atk: 93
-    matk: 93
-    def: 120
-    spd: 14
+    hp: 230
+    mp: 900
+    atk: 42
+    matk: 26
+    def: 36
+    sdef: 92
+    spd: 14.5
     xp: 700
     abilities: [fireball, immolate, whirlwind, heal, panacea]
     body: winged
@@ -754,16 +884,38 @@ bosses:
     themes: [storm, ember, inferno, hive]
     frail: mag
     weak: ice
-    hp_trim: 0.939
+    hp_trim: 1
+    roster: surface
+  hydra_broodmother:
+    name: Hydra Broodmother
+    hp: 250
+    mp: 2000
+    atk: 36
+    matk: 30
+    def: 35
+    sdef: 89
+    spd: 11
+    xp: 780
+    abilities: [venom, whirlwind, tideburst, tidal_wave, toxic_stab, heal, panacea]
+    body: serpent
+    tint: "#1e6a36"
+    tier: 6
+    themes: [flooded, fungal, flesh, wreck, leviathan]
+    frail: mag
+    weak: fire
+    hp_trim: 1
+    flags: [aquatic, diver]
     roster: surface
   jotunn_jarl:
     name: Jötunn Jarl
-    hp: 122740
-    mp: 17000
-    atk: 96
-    matk: 96
-    def: 130
-    spd: 12.8
+    hp: 240
+    mp: 1700
+    atk: 38
+    matk: 28
+    def: 38
+    sdef: 131
+    spd: 10.5
+    hp_trim: 1
     xp: 720
     abilities: [glacier, whirlwind, frostbite, icicle_line, crystal_prison, heal, panacea]
     body: brute
@@ -773,50 +925,15 @@ bosses:
     frail: phys
     weak: fire
     roster: surface
-  hydra_broodmother:
-    name: Hydra Broodmother
-    hp: 122800
-    mp: 21000
-    atk: 102
-    matk: 102
-    def: 127
-    spd: 15
-    xp: 780
-    abilities: [venom, whirlwind, tideburst, tidal_wave, toxic_stab, heal, panacea]
-    body: serpent
-    tint: "#1e6a36"
-    tier: 6
-    themes: [flooded, fungal, flesh, wreck, leviathan]
-    frail: mag
-    weak: fire
-    hp_trim: 1.059
-    flags: [aquatic, diver]
-    roster: surface
- fenrir_alpha:
-   name: Fenrir Alpha
-    hp: 6200
-    mp: 550
-    atk: 54
-    matk: 54
-    def: 19
-    spd: 7
-    xp: 570
-   abilities: [whirlwind, lightning, heal, panacea]
-   body: beast
-   tint: "#23232e"
-   tier: 3
-    themes: [glacier, fungal, cavern, crypt, briar]
-   frail: phys
-   weak: electric
-   roster: surface
   voidstalker:
     name: Voidstalker
-    hp: 122640
-    mp: 20030
-    atk: 135
-    matk: 135
-    def: 119
-    spd: 18
+    hp: 170
+    mp: 2100
+    atk: 44
+    matk: 34
+    def: 26
+    sdef: 66
+    spd: 18.5
     xp: 760
     abilities: [shadowstep, venom, lightning, whirlwind, void_hole, heal, panacea]
     body: humanoid
@@ -825,16 +942,18 @@ bosses:
     themes: [abyss, shadow, crypt, mirror, library]
     frail: mag
     weak: holy
-    hp_trim: 0.883
+    hp_trim: 1
+    flags: [smoker]
     roster: surface
   leviathan:
     name: Leviathan
-    hp: 188000
-    mp: 23000
-    atk: 120
-    matk: 120
-    def: 130
-    spd: 13.6
+    hp: 300
+    mp: 2300
+    atk: 40
+    matk: 32
+    def: 34
+    sdef: 117
+    spd: 12
     xp: 850
     abilities: [tideburst, tidal_wave, lightning, glacier, whirlwind, whirlpool, primordial_sea, heal, panacea]
     body: serpent
@@ -843,19 +962,23 @@ bosses:
     themes: [leviathan]
     frail: phys
     weak: electric
-    hp_trim: 1.138
+    hp_trim: 1
     flags: [aquatic, diver]
     roster: surface
 
-  # ---- hell warlords: the deep-hell court (tier 7) + the fallen god (12) ----
+  # ---- tier 7 warlords (hell court + heaven serenes) ----
+
+  # ---- tier 7 warlords (hell court + heaven serenes) ----
   infernal_overlord:
     name: Infernal Overlord
-    hp: 1856352
-    mp: 109897
-    atk: 198
-    matk: 198
-    def: 827
-    spd: 3
+    hp: 230
+    mp: 1800
+    atk: 30
+    matk: 22
+    def: 20
+    sdef: 30
+    spd: 2.6
+    hp_trim: 1
     xp: 1200
     abilities: [immolate, meteorfall, whirlwind, line_of_fire, raging_volcano, heal, panacea]
     body: brute
@@ -868,12 +991,14 @@ bosses:
     roster: hell
   succubus_matriarch:
     name: Succubus Matriarch
-    hp: 1769336
-    mp: 160619
-    atk: 180
-    matk: 180
-    def: 620
-    spd: 4.4
+    hp: 150
+    mp: 3400
+    atk: 22
+    matk: 32
+    def: 8
+    sdef: 32
+    spd: 5
+    hp_trim: 1
     xp: 1250
     abilities: [dazzle, venom, thunder_hex, tamisra, toxic_stab, panacea, heal]
     body: humanoid
@@ -885,12 +1010,13 @@ bosses:
     roster: hell
   doom_tyrant:
     name: Doom Tyrant
-    hp: 6198881
-    mp: 325878
-    atk: 261
-    matk: 261
-    def: 1924
-    spd: 3.2
+    hp: 210
+    mp: 5500
+    atk: 32
+    matk: 26
+    def: 18
+    sdef: 30
+    spd: 3
     xp: 1400
     abilities: [immolate, energy_beam, whirlwind, heal, panacea]
     body: brute
@@ -899,16 +1025,17 @@ bosses:
     themes: [inferno, abyss, crypt]
     frail: mag
     weak: holy
-    hp_trim: 1.147
+    hp_trim: 1
     roster: hell
   hell_magus:
     name: Hell Magus
-    hp: 5628869
-    mp: 488816
-    atk: 231
-    matk: 231
-    def: 1154
-    spd: 3.6
+    hp: 140
+    mp: 9500
+    atk: 20
+    matk: 34
+    def: 7
+    sdef: 38
+    spd: 3.8
     xp: 1300
     abilities: [immolate, thunder_hex, whiteout, heal, panacea]
     body: humanoid
@@ -917,37 +1044,18 @@ bosses:
     themes: [abyss, library, mirror, inferno]
     frail: phys
     weak: holy
-    hp_trim: 0.876
+    hp_trim: 1
     roster: hell
-  # Peter brings his FULL kit awake (heal + panacea included) — no heal strip.
-  # Practice summoner grants him every spell in the book on top.
-  peter_the_fallen:
-    name: Peter the Fallen
-    hp: 8225
-    mp: 850
-    atk: 330
-    matk: 330
-    def: 4
-    spd: 4.8
-    xp: 8000
-    abilities: [immolate, meteorfall, energy_beam, tideburst, heal, panacea, wind_cutter, storm_of_blades, whirlpool, primordial_sea, line_of_fire, raging_volcano, icicle_line, crystal_prison, burning_light, toxic_stab, barbed_plague, tamisra, void_hole, life_drain, blood_hole]
-    body: brute
-    tint: "#0a0a0a"
-    tier: 12
-    themes: [abyss, inferno, flesh]
-    frail: phys
-    weak: holy
-    roster: hell
-
-  # ---- hell theme warlords (tiers 7-8, ash/blood/obsidian/bone/flesh) ----
   ash_tyrant:
     name: Ash Tyrant
-    hp: 19202552
-    mp: 853407
-    atk: 312
-    matk: 312
-    def: 3434
-    spd: 3.2
+    hp: 240
+    mp: 14000
+    atk: 30
+    matk: 24
+    def: 18
+    sdef: 30
+    spd: 3
+    hp_trim: 1
     xp: 1350
     abilities: [meteorfall, immolate, whirlwind, heal]
     body: brute
@@ -959,33 +1067,15 @@ bosses:
     say: 🔥 Kneel in the ash!
     tricks: [meteor, nova]
     roster: hell
-  cinder_emperor:
-    name: Cinder Emperor
-    hp: 61753679
-    mp: 3375925
-    atk: 417
-    matk: 417
-    def: 5954
-    spd: 3
-    xp: 1450
-    abilities: [meteorfall, ember_weapon, warcry, heal, panacea]
-    body: brute
-    tint: "#6a2a10"
-    tier: 8
-    themes: [inferno]
-    frail: mag
-    weak: holy
-    say: 🔥 The ember court rises!
-    tricks: [meteor, adds]
-    roster: hell
   magma_mauler:
     name: Magma Mauler
-    hp: 19721540
-    mp: 640055
-    atk: 363
-    matk: 363
-    def: 4292
-    spd: 2.8
+    hp: 260
+    mp: 10500
+    atk: 34
+    matk: 20
+    def: 20
+    sdef: 28
+    spd: 2.4
     xp: 1500
     abilities: [immolate, whirlwind, shieldwall, heal]
     body: construct
@@ -994,18 +1084,19 @@ bosses:
     themes: [inferno]
     frail: mag
     weak: holy
-    hp_trim: 1.178
+    hp_trim: 1
     say: 🌋 The floor is mine!
     tricks: [nova, adds]
     roster: hell
   pyre_queen:
     name: Pyre Queen
-    hp: 19029556
-    mp: 1351228
-    atk: 303
-    matk: 303
-    def: 2575
-    spd: 4
+    hp: 170
+    mp: 26000
+    atk: 24
+    matk: 32
+    def: 10
+    sdef: 34
+    spd: 4.4
     xp: 1400
     abilities: [meteorfall, dazzle, fireball, burning_light, line_of_fire, panacea]
     body: humanoid
@@ -1014,38 +1105,19 @@ bosses:
     themes: [inferno, flesh]
     frail: mag
     weak: holy
-    hp_trim: 0.889
+    hp_trim: 1
     say: 🔥 Burn beautifully!
     tricks: [meteor, charm]
     roster: hell
-  slag_colossus:
-    name: Slag Colossus
-    hp: 65715236
-    mp: 1808531
-    atk: 444
-    matk: 444
-    def: 8931
-    spd: 2.4
-    xp: 1550
-    abilities: [whirlwind, shieldwall, immolate, heal]
-    body: construct
-    tint: "#241a12"
-    tier: 8
-    themes: [inferno]
-    frail: mag
-    weak: holy
-    hp_trim: 1.121
-    say: 🪨 CRACK!
-    tricks: [quake, adds]
-    roster: hell
   ember_inquisitor:
     name: Ember Inquisitor
-    hp: 18943058
-    mp: 1280111
-    atk: 312
-    matk: 312
-    def: 2575
-    spd: 3.8
+    hp: 180
+    mp: 23000
+    atk: 25
+    matk: 30
+    def: 12
+    sdef: 32
+    spd: 4
     xp: 1400
     abilities: [immolate, thunder_hex, dazzle, panacea, heal]
     body: humanoid
@@ -1054,57 +1126,19 @@ bosses:
     themes: [inferno, abyss]
     frail: mag
     weak: holy
-    hp_trim: 0.869
+    hp_trim: 1
     say: 🔥 Confess in flame!
     tricks: [charm, beam]
     roster: hell
-  char_king:
-    name: Char King
-    hp: 61986712
-    mp: 3134788
-    atk: 429
-    matk: 429
-    def: 7442
-    spd: 3
-    xp: 1500
-    abilities: [meteorfall, warcry, whirlwind, heal]
-    body: brute
-    tint: "#1e1410"
-    tier: 8
-    themes: [inferno]
-    frail: mag
-    weak: holy
-    say: 👑 Ashes to ashes!
-    tricks: [meteor, nova]
-    roster: hell
-  volcano_pontiff:
-    name: Volcano Pontiff
-    hp: 60821548
-    mp: 5063888
-    atk: 378
-    matk: 378
-    def: 5954
-    spd: 3.4
-    xp: 1450
-    abilities: [meteorfall, tideburst, heal, angel_of_life]
-    body: humanoid
-    tint: "#5a1e04"
-    tier: 8
-    themes: [inferno, flesh]
-    frail: mag
-    weak: holy
-    hp_trim: 0.831
-    say: 🌋 Erupt in praise!
-    tricks: [meteor, tide]
-    roster: hell
   void_prelate:
     name: Void Prelate
-    hp: 19029556
-    mp: 1422346
-    atk: 303
-    matk: 303
-    def: 2575
-    spd: 3.8
+    hp: 175
+    mp: 27000
+    atk: 26
+    matk: 31
+    def: 10
+    sdef: 34
+    spd: 4.2
     xp: 1400
     abilities: [energy_beam, dazzle, shadowstep, heal]
     body: humanoid
@@ -1113,18 +1147,19 @@ bosses:
     themes: [abyss]
     frail: mag
     weak: holy
-    hp_trim: 0.886
+    hp_trim: 1
     say: 🕳️ The dark sees you.
     tricks: [beam, blink]
     roster: hell
   umbral_matriarch:
     name: Umbral Matriarch
-    hp: 19116054
-    mp: 1351228
-    atk: 312
-    matk: 312
-    def: 2575
-    spd: 4.2
+    hp: 185
+    mp: 25000
+    atk: 24
+    matk: 32
+    def: 11
+    sdef: 34
+    spd: 4.6
     xp: 1450
     abilities: [dazzle, venom, thunder_hex, tamisra, void_hole, panacea, heal]
     body: humanoid
@@ -1133,38 +1168,19 @@ bosses:
     themes: [abyss]
     frail: mag
     weak: holy
-    hp_trim: 0.918
+    hp_trim: 1
     say: "💜 Come closer, little spark."
     tricks: [charm, adds]
     roster: hell
-  gloom_sovereign:
-    name: Gloom Sovereign
-    hp: 62219745
-    mp: 3617063
-    atk: 429
-    matk: 429
-    def: 5954
-    spd: 3.2
-    xp: 1500
-    abilities: [energy_beam, whiteout, dazzle, heal]
-    body: brute
-    tint: "#120a20"
-    tier: 8
-    themes: [abyss]
-    frail: mag
-    weak: holy
-    hp_trim: 1.078
-    say: 🌑 Light dies here.
-    tricks: [beam, nova]
-    roster: hell
   rift_eater:
     name: Rift Eater
-    hp: 19375548
-    mp: 1137876
-    atk: 333
-    matk: 333
-    def: 3434
-    spd: 3.6
+    hp: 220
+    mp: 20000
+    atk: 30
+    matk: 26
+    def: 16
+    sdef: 30
+    spd: 4
     xp: 1480
     abilities: [shadowstep, whirlwind, energy_beam, void_hole, heal]
     body: serpent
@@ -1173,18 +1189,19 @@ bosses:
     themes: [abyss]
     frail: mag
     weak: holy
-    hp_trim: 1.057
+    hp_trim: 1
     say: 🌀 I am the crack between!
     tricks: [blink, beam]
     roster: hell
   nether_abbess:
     name: Nether Abbess
-    hp: 18994957
-    mp: 1493463
-    atk: 294
-    matk: 294
-    def: 2575
-    spd: 3.6
+    hp: 165
+    mp: 28500
+    atk: 22
+    matk: 33
+    def: 9
+    sdef: 36
+    spd: 3.4
     xp: 1420
     abilities: [panacea, thunder_hex, dazzle, tamisra, blood_hole, heal, whiteout]
     body: humanoid
@@ -1193,58 +1210,19 @@ bosses:
     themes: [abyss, mirror]
     frail: mag
     weak: holy
-    hp_trim: 0.881
+    hp_trim: 1
     say: ⛪ Pray into the hole.
     tricks: [charm, white]
     roster: hell
-  mirror_abbot:
-    name: Mirror Abbot
-    hp: 61054581
-    mp: 4340475
-    atk: 393
-    matk: 393
-    def: 5954
-    spd: 3.4
-    xp: 1450
-    abilities: [dazzle, energy_beam, glacier, tamisra, burning_light, life_drain, heal, panacea]
-    body: humanoid
-    tint: "#6a6a90"
-    tier: 8
-    themes: [abyss, mirror]
-    frail: mag
-    weak: holy
-    hp_trim: 0.878
-    say: 🪞 I am every you.
-    tricks: [beam, adds]
-    roster: hell
-  eventide_horror:
-    name: Eventide Horror
-    hp: 65482203
-    mp: 3375925
-    atk: 444
-    matk: 444
-    def: 7442
-    spd: 2.8
-    xp: 1550
-    abilities: [whiteout, whirlwind, dazzle, heal]
-    body: construct
-    tint: "#0e0a18"
-    tier: 8
-    themes: [abyss]
-    frail: mag
-    weak: holy
-    hp_trim: 1.115
-    say: 🌆 Dusk never ends.
-    tricks: [white, nova]
-    roster: hell
   hollow_cantor:
     name: Hollow Cantor
-    hp: 18943058
-    mp: 1422346
-    atk: 303
-    matk: 303
-    def: 2575
-    spd: 3.2
+    hp: 190
+    mp: 26000
+    atk: 27
+    matk: 28
+    def: 13
+    sdef: 30
+    spd: 3
     xp: 1400
     abilities: [warcry, thunder_hex, energy_beam, heal]
     body: ghost
@@ -1253,18 +1231,19 @@ bosses:
     themes: [abyss, flesh]
     frail: mag
     weak: holy
-    hp_trim: 0.855
+    hp_trim: 1
     say: 🎵 Sing the hollow note!
     tricks: [quake, charm]
     roster: hell
   gore_patriarch:
     name: Gore Patriarch
-    hp: 19635042
-    mp: 924525
-    atk: 342
-    matk: 342
-    def: 4292
-    spd: 3
+    hp: 230
+    mp: 16000
+    atk: 33
+    matk: 22
+    def: 18
+    sdef: 30
+    spd: 2.8
     xp: 1500
     abilities: [venom, immolate, whirlwind, toxic_stab, barbed_plague, heal, panacea]
     body: brute
@@ -1273,18 +1252,19 @@ bosses:
     themes: [flesh]
     frail: mag
     weak: holy
-    hp_trim: 1.173
+    hp_trim: 1
     say: 🩸 Bleed for the family!
     tricks: [nova, adds]
     roster: hell
   maw_primogenitor:
     name: Maw Primogenitor
-    hp: 19894536
-    mp: 782290
-    atk: 363
-    matk: 363
-    def: 4292
-    spd: 2.8
+    hp: 250
+    mp: 13000
+    atk: 36
+    matk: 20
+    def: 18
+    sdef: 28
+    spd: 2.6
     xp: 1580
     abilities: [grapple, venom, whirlwind, heal]
     body: blob
@@ -1293,18 +1273,19 @@ bosses:
     themes: [flesh]
     frail: mag
     weak: holy
-    hp_trim: 1.272
+    hp_trim: 1
     say: 👄 Feed me first!
     tricks: [adds]
     roster: hell
   flesh_sculptor:
     name: Flesh Sculptor
-    hp: 19116054
-    mp: 1351228
-    atk: 312
-    matk: 312
-    def: 3434
-    spd: 3.4
+    hp: 180
+    mp: 25500
+    atk: 25
+    matk: 30
+    def: 12
+    sdef: 32
+    spd: 3.6
     xp: 1450
     abilities: [heal, panacea, venom, dazzle, life_drain, blood_hole]
     body: humanoid
@@ -1313,18 +1294,19 @@ bosses:
     themes: [flesh]
     frail: mag
     weak: holy
-    hp_trim: 0.928
+    hp_trim: 1
     say: 🎨 You'd look better opened.
     tricks: [adds, charm]
     roster: hell
   organ_choirmaster:
     name: Organ Choirmaster
-    hp: 19029556
-    mp: 1422346
-    atk: 294
-    matk: 294
-    def: 2575
-    spd: 3.2
+    hp: 195
+    mp: 26500
+    atk: 27
+    matk: 28
+    def: 12
+    sdef: 30
+    spd: 3
     xp: 1420
     abilities: [warcry, venom, tideburst, whirlpool, heal]
     body: ghost
@@ -1333,18 +1315,20 @@ bosses:
     themes: [flesh]
     frail: mag
     weak: holy
-    hp_trim: 0.887
+    hp_trim: 1
     say: 🎶 A choir of guts!
     tricks: [quake, adds]
     roster: hell
   bile_cardinal:
     name: Bile Cardinal
-    hp: 19202552
-    mp: 1280111
-    atk: 312
-    matk: 312
-    def: 3434
-    spd: 3.4
+    hp: 200
+    mp: 23500
+    atk: 25
+    matk: 30
+    def: 14
+    sdef: 32
+    spd: 3.2
+    hp_trim: 1
     xp: 1450
     abilities: [venom, water_jet, tideburst, whirlpool, toxic_stab, panacea, heal]
     body: humanoid
@@ -1356,114 +1340,15 @@ bosses:
     say: 🤢 Hurl with me!
     tricks: [tide, adds]
     roster: hell
-  sinew_despot:
-    name: Sinew Despot
-    hp: 61986712
-    mp: 2893650
-    atk: 444
-    matk: 444
-    def: 7442
-    spd: 4
-    xp: 1500
-    abilities: [grapple, shadowstep, whirlwind, heal]
-    body: beast
-    tint: "#93302e"
-    tier: 8
-    themes: [flesh]
-    frail: mag
-    weak: holy
-    say: 💪 Taut and terrible!
-    tricks: [blink, nova]
-    roster: hell
-  skin_pope:
-    name: Skin Pope
-    hp: 60681728
-    mp: 5063888
-    atk: 378
-    matk: 378
-    def: 5954
-    spd: 3.2
-    xp: 1450
-    abilities: [dazzle, panacea, angel_of_life, smite]
-    body: humanoid
-    tint: "#c09a8a"
-    tier: 8
-    themes: [flesh, crypt]
-    frail: mag
-    weak: holy
-    hp_trim: 0.82
-    say: 🙏 Wear your Sunday best — mine.
-    tricks: [charm, beam]
-    roster: hell
-  gut_empress:
-    name: Gut Empress
-    hp: 65249170
-    mp: 3617063
-    atk: 417
-    matk: 417
-    def: 5954
-    spd: 3
-    xp: 1550
-    abilities: [venom, grapple, whiteout, heal, panacea]
-    body: serpent
-    tint: "#6a1a2a"
-    tier: 8
-    themes: [flesh]
-    frail: mag
-    weak: holy
-    say: 👸 The womb provides teeth.
-    tricks: [adds, white]
-    roster: hell
-  dread_masticator:
-    name: Dread Masticator
-    hp: 65482203
-    mp: 2411375
-    atk: 468
-    matk: 468
-    def: 7442
-    spd: 3.2
-    xp: 1600
-    abilities: [whirlwind, grapple, immolate, heal]
-    body: construct
-    tint: "#4a0e18"
-    tier: 8
-    themes: [flesh, inferno]
-    frail: mag
-    weak: holy
-    hp_trim: 1.06
-    say: 🦷 CHEW!
-    tricks: [quake, nova]
-    roster: hell
-  blood_evangel:
-    name: Blood Evangel
-    hp: 60961368
-    mp: 4822750
-    atk: 393
-    matk: 393
-    def: 5954
-    spd: 3.6
-    xp: 1480
-    abilities: [venom, smite, tideburst, heal, panacea]
-    body: humanoid
-    tint: "#a01228"
-    tier: 8
-    themes: [flesh, abyss]
-    frail: mag
-    weak: holy
-    hp_trim: 0.879
-    say: 📖 The good news is red.
-    tricks: [tide, beam]
-    roster: hell
-
-  # ---- heaven warlords (tiers 7-8, passive-unless-provoked serenes) ----
   divine_dragon:
     name: Divine Dragon
-    hp: 20067532
-    mp: 1422346
-    atk: 354
-    matk: 354
-    def: 4292
-    spd: 3.4
+    hp: 240
+    mp: 26000
+    atk: 32
+    matk: 26
+    def: 18
+    sdef: 34
+    spd: 3.2
     xp: 1700
     abilities: [whiteout, heal, panacea, smite]
     body: winged
@@ -1472,7 +1357,7 @@ bosses:
     themes: [dawn]
     frail: mag
     weak: holy
-    hp_trim: 1.335
+    hp_trim: 1
     say: "🌅 Bask, little one."
     tricks: [nova, beam]
     flags: [passive, docile]
@@ -1480,12 +1365,14 @@ bosses:
     roster: heaven
   celestial_messenger:
     name: Celestial Messenger
-    hp: 19375548
-    mp: 1493463
-    atk: 324
-    matk: 324
-    def: 3434
-    spd: 4.4
+    hp: 170
+    mp: 28500
+    atk: 24
+    matk: 32
+    def: 10
+    sdef: 38
+    spd: 4.8
+    hp_trim: 1
     xp: 1550
     abilities: [smite, dazzle, heal, angel_of_life]
     body: winged
@@ -1499,14 +1386,168 @@ bosses:
     flags: [passive, docile]
     heaven_boss: true
     roster: heaven
+
+  # ---- tier 8 warlords (hell court + heaven serenes) ----
+
+  # ---- tier 8 warlords (hell court + heaven serenes) ----
+
+  # ---- tier 8 warlords (hell court + heaven serenes) ----
+  cinder_emperor:
+    name: Cinder Emperor
+    hp: 1100
+    mp: 38000
+    atk: 30
+    matk: 22
+    def: 16
+    sdef: 30
+    spd: 2.8
+    hp_trim: 1
+    xp: 1450
+    abilities: [meteorfall, ember_weapon, warcry, heal, panacea]
+    body: brute
+    tint: "#6a2a10"
+    tier: 8
+    themes: [inferno]
+    frail: mag
+    weak: holy
+    say: 🔥 The ember court rises!
+    tricks: [meteor, adds]
+    roster: hell
+  char_king:
+    name: Char King
+    hp: 1050
+    mp: 36000
+    atk: 30
+    matk: 22
+    def: 18
+    sdef: 28
+    spd: 2.6
+    hp_trim: 1
+    xp: 1500
+    abilities: [meteorfall, warcry, whirlwind, heal]
+    body: brute
+    tint: "#1e1410"
+    tier: 8
+    themes: [inferno]
+    frail: mag
+    weak: holy
+    say: 👑 Ashes to ashes!
+    tricks: [meteor, nova]
+    roster: hell
+  volcano_pontiff:
+    name: Volcano Pontiff
+    hp: 850
+    mp: 65000
+    atk: 24
+    matk: 30
+    def: 10
+    sdef: 34
+    spd: 3.2
+    xp: 1450
+    abilities: [meteorfall, tideburst, heal, angel_of_life]
+    body: humanoid
+    tint: "#5a1e04"
+    tier: 8
+    themes: [inferno, flesh]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🌋 Erupt in praise!
+    tricks: [meteor, tide]
+    roster: hell
+  mirror_abbot:
+    name: Mirror Abbot
+    hp: 880
+    mp: 55000
+    atk: 24
+    matk: 31
+    def: 10
+    sdef: 36
+    spd: 3.8
+    xp: 1450
+    abilities: [dazzle, energy_beam, glacier, tamisra, burning_light, life_drain, heal, panacea]
+    body: humanoid
+    tint: "#6a6a90"
+    tier: 8
+    themes: [abyss, mirror]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🪞 I am every you.
+    tricks: [beam, adds]
+    roster: hell
+  sinew_despot:
+    name: Sinew Despot
+    hp: 1000
+    mp: 33000
+    atk: 32
+    matk: 24
+    def: 14
+    sdef: 30
+    spd: 5
+    hp_trim: 1
+    xp: 1500
+    abilities: [grapple, shadowstep, whirlwind, heal]
+    body: beast
+    tint: "#93302e"
+    tier: 8
+    themes: [flesh]
+    frail: mag
+    weak: holy
+    say: 💪 Taut and terrible!
+    tricks: [blink, nova]
+    roster: hell
+  skin_pope:
+    name: Skin Pope
+    hp: 870
+    mp: 63000
+    atk: 24
+    matk: 30
+    def: 11
+    sdef: 32
+    spd: 3.4
+    xp: 1450
+    abilities: [dazzle, panacea, angel_of_life, smite]
+    body: humanoid
+    tint: "#c09a8a"
+    tier: 8
+    themes: [flesh, crypt]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🙏 Wear your Sunday best — mine.
+    tricks: [charm, beam]
+    roster: hell
+  gut_empress:
+    name: Gut Empress
+    hp: 1150
+    mp: 42000
+    atk: 30
+    matk: 22
+    def: 15
+    sdef: 32
+    spd: 2.8
+    hp_trim: 1
+    xp: 1550
+    abilities: [venom, grapple, whiteout, heal, panacea]
+    body: serpent
+    tint: "#6a1a2a"
+    tier: 8
+    themes: [flesh]
+    frail: mag
+    weak: holy
+    say: 👸 The womb provides teeth.
+    tricks: [adds, white]
+    roster: hell
   reservoir_leviathan:
     name: Reservoir Leviathan
-    hp: 65715236
-    mp: 3617063
-    atk: 429
-    matk: 429
-    def: 7442
-    spd: 3
+    hp: 1120
+    mp: 45000
+    atk: 28
+    matk: 26
+    def: 14
+    sdef: 38
+    spd: 2.9
     xp: 1600
     abilities: [tideburst, heal, panacea]
     body: serpent
@@ -1515,7 +1556,7 @@ bosses:
     themes: [dawn]
     frail: phys
     weak: electric
-    hp_trim: 1.117
+    hp_trim: 1
     say: "🌊 Drink deep, and be calm."
     tricks: [tide, nova]
     flags: [passive, docile, aquatic, diver]
@@ -1523,12 +1564,14 @@ bosses:
     roster: heaven
   seraph_regent:
     name: Seraph Regent
-    hp: 61986712
-    mp: 4581613
-    atk: 417
-    matk: 417
-    def: 5954
-    spd: 3.8
+    hp: 900
+    mp: 58000
+    atk: 26
+    matk: 32
+    def: 12
+    sdef: 36
+    spd: 4.4
+    hp_trim: 1
     xp: 1580
     abilities: [smite, whiteout, heal, panacea]
     body: humanoid
@@ -1543,17 +1586,369 @@ bosses:
     heaven_boss: true
     roster: heaven
 
+  # ---- tier 10 warlord: the ossuary throne (hell marrow court) ----
+  # Marrow Sovereign keeps its hell_mobs.js identity row-for-row (name,
+  # kit, body, tint, themes, bulwark, tricks, say, roster) — only the
+  # template body is hell-band now, so tier 10 lands above tier 8.
+
+  # ---- tier 9 warlords (deep-hell court) ----
+
+  # ---- tier 9 warlords (deep-hell court) ----
+  slag_colossus:
+    name: Slag Colossus
+    hp: 420
+    mp: 30000
+    atk: 38
+    matk: 24
+    def: 28
+    sdef: 45
+    spd: 2.2
+    xp: 1550
+    abilities: [whirlwind, shieldwall, immolate, heal]
+    body: construct
+    tint: "#241a12"
+    tier: 9
+    themes: [inferno]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🪨 CRACK!
+    tricks: [quake, adds]
+    roster: hell
+  eventide_horror:
+    name: Eventide Horror
+    hp: 340
+    mp: 62000
+    atk: 30
+    matk: 34
+    def: 20
+    sdef: 65
+    spd: 3
+    xp: 1550
+    abilities: [whiteout, whirlwind, dazzle, heal]
+    body: construct
+    tint: "#0e0a18"
+    tier: 9
+    themes: [abyss]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🌆 Dusk never ends.
+    tricks: [white, nova]
+    roster: hell
+  blood_evangel:
+    name: Blood Evangel
+    hp: 360
+    mp: 86000
+    atk: 32
+    matk: 34
+    def: 21
+    sdef: 58
+    spd: 3.8
+    xp: 1480
+    abilities: [venom, smite, tideburst, heal, panacea]
+    body: humanoid
+    tint: "#a01228"
+    tier: 9
+    themes: [flesh, abyss]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 📖 The good news is red.
+    tricks: [tide, beam]
+    roster: hell
+
+  # ---- tier 10 warlord: the ossuary throne (hell marrow court) ----
+  # Marrow Sovereign keeps its hell_mobs.js identity row-for-row (name,
+  # kit, body, tint, themes, bulwark, tricks, say, roster) — only the
+  # template body is hell-band now, so tier 10 lands above tier 8.
+
+  # ---- tier 10 warlord: the ossuary throne (hell marrow court) ----
+  # Marrow Sovereign keeps its hell_mobs.js identity row-for-row (name,
+  # kit, body, tint, themes, bulwark, tricks, say, roster) — only the
+  # template body is hell-band now, so tier 10 lands above tier 8.
+  marrow_sovereign:
+    name: Marrow Sovereign
+    hp: 363
+    mp: 85026
+    atk: 34
+    matk: 28
+    def: 20
+    sdef: 51
+    spd: 3.0
+    xp: 1520
+    abilities: [whirlwind, venom, shieldwall, heal, panacea]
+    body: construct
+    tint: "#e8e0cc"
+    tier: 10
+    themes: [abyss, flesh]
+    frail: mag
+    weak: holy
+    tricks: [adds, nova]
+    say: "🦴 Kneel — the ossuary provides."
+    roster: hell
+
+  # ---- tier 12 warlord: the fallen god (hell) ----
+  # Peter brings his FULL kit awake (heal + panacea included) — no heal strip.
+  # Practice summoner grants him every spell in the book on top.
+
+  # ---- tier 11 warlords (threshold guard before the fallen god) ----
+
+  # ---- tier 11 warlords (threshold guard before the fallen god) ----
+  gloom_sovereign:
+    name: Gloom Sovereign
+    hp: 1700
+    mp: 50000
+    atk: 32
+    matk: 34
+    def: 18
+    sdef: 58
+    spd: 3.6
+    xp: 1500
+    abilities: [energy_beam, whiteout, dazzle, heal]
+    body: brute
+    tint: "#120a20"
+    tier: 11
+    themes: [abyss]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🌑 Light dies here.
+    tricks: [beam, nova]
+    roster: hell
+  dread_masticator:
+    name: Dread Masticator
+    hp: 1900
+    mp: 30000
+    atk: 36
+    matk: 24
+    def: 24
+    sdef: 40
+    spd: 2.6
+    xp: 1600
+    abilities: [whirlwind, grapple, immolate, heal]
+    body: construct
+    tint: "#4a0e18"
+    tier: 11
+    themes: [flesh, inferno]
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: 🦷 CHEW!
+    tricks: [quake, nova]
+    roster: hell
+
+  # ---- tier 12 warlord: the fallen god (hell) ----
+  # Peter brings his FULL kit awake (heal + panacea included) — no heal strip.
+  # Practice summoner grants him every spell in the book on top.
+
+  # ---- tier 12 warlord: the fallen god (hell) ----
+  # Peter brings his FULL kit awake (heal + panacea included) — no heal strip.
+  # Practice summoner grants him every spell in the book on top.
+  peter_the_fallen:
+    name: Peter the Dejected
+    hp: 52000
+    mp: 40000
+    atk: 44
+    matk: 42
+    def: 12
+    sdef: 34
+    spd: 4.6
+    xp: 8000
+    abilities: [immolate, meteorfall, energy_beam, tideburst, heal, panacea, wind_cutter, storm_of_blades, whirlpool, primordial_sea, line_of_fire, raging_volcano, icicle_line, crystal_prison, burning_light, toxic_stab, barbed_plague, tamisra, void_hole, life_drain, blood_hole]
+    body: brute
+    tint: "#0a0a0a"
+    tier: 12
+    themes: [abyss, inferno, flesh]
+    frail: phys
+    weak: holy
+    hp_trim: 1
+    roster: hell
+
+  # ---- specials (never roster picks; ordered by tier) ----
   # ---- special: the lying gate (wears the way-down portal, never a roster pick) ----
   # No BOSS_MIN_EFF row and no themes in code — it never rules a delve;
   # the spawn below defaults its tier to 1. warlord: false keeps it OUT of
   # BOSS_KINDS (flip to true and it starts ruling delves like a tier-1 lord).
+
+  # ---- specials (never roster picks; ordered by tier) ----
+  # ---- special: the lying gate (wears the way-down portal, never a roster pick) ----
+  # No BOSS_MIN_EFF row and no themes in code — it never rules a delve;
+  # the spawn below defaults its tier to 1. warlord: false keeps it OUT of
+  # BOSS_KINDS (flip to true and it starts ruling delves like a tier-1 lord).
+
+  # ---- specials (never roster picks; ordered by tier) ----
+  # ---- special: the lying gate (wears the way-down portal, never a roster pick) ----
+  # No BOSS_MIN_EFF row and no themes in code — it never rules a delve;
+  # the spawn below defaults its tier to 1. warlord: false keeps it OUT of
+  # BOSS_KINDS (flip to true and it starts ruling delves like a tier-1 lord).
+  # ---- special: the seven Mistresses of Sin (never wild, never delves) ----
+  # Tier-11 warlords, one per deadly sin, each enthroned in her own Castle
+  # of Sin in hell (see src/dims/hell/sin.js). warlord:false + roster:special
+  # keeps every delve roster clean — they are summonable only by the castle
+  # rites. BOSS_MIN_EFF still reads tier:11, so the tier-11 bulk lands.
+  mistress_pride:
+    name: Mistress of Pride
+    hp: 2000
+    mp: 22000
+    atk: 46
+    matk: 52
+    def: 26
+    sdef: 62
+    spd: 4.2
+    xp: 6000
+    abilities: [dazzle, meteorfall, energy_beam, whirlwind, heal, panacea]
+    body: humanoid
+    tint: "#ffd76a"
+    tier: 11
+    themes: []
+    frail: phys
+    weak: holy
+    hp_trim: 1
+    say: "👑 Kneel. You stand before your better."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_envy:
+    name: Mistress of Envy
+    hp: 1950
+    mp: 26000
+    atk: 48
+    matk: 56
+    def: 25
+    sdef: 64
+    spd: 4.6
+    xp: 6000
+    abilities: [venom, toxic_stab, life_drain, thunder_hex, heal, panacea]
+    body: humanoid
+    tint: "#3ddc5f"
+    tier: 11
+    themes: []
+    frail: phys
+    weak: holy
+    hp_trim: 1
+    say: "💚 What is yours should have been mine."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_greed:
+    name: Mistress of Greed
+    hp: 2100
+    mp: 22000
+    atk: 49
+    matk: 50
+    def: 27
+    sdef: 66
+    spd: 3.2
+    xp: 6000
+    abilities: [whirlwind, energy_beam, life_drain, immolate, heal, panacea]
+    body: humanoid
+    tint: "#e8b400"
+    tier: 11
+    themes: []
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: "🪙 Everything here is mine. Including you."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_gluttony:
+    name: Mistress of Gluttony
+    hp: 2200
+    mp: 20000
+    atk: 50
+    matk: 46
+    def: 25
+    sdef: 60
+    spd: 3.0
+    xp: 6000
+    abilities: [venom, whirlwind, life_drain, barbed_plague, heal, panacea]
+    body: brute
+    tint: "#b45fd0"
+    tier: 11
+    themes: []
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: "🍖 Come closer. I am ALWAYS hungry."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_lust:
+    name: Mistress of Lust
+    hp: 1900
+    mp: 30000
+    atk: 47
+    matk: 58
+    def: 24
+    sdef: 64
+    spd: 5.0
+    xp: 6000
+    abilities: [dazzle, venom, thunder_hex, tamisra, heal, panacea]
+    body: humanoid
+    tint: "#ff3d7f"
+    tier: 11
+    themes: []
+    frail: phys
+    weak: holy
+    hp_trim: 1
+    say: "💋 Look at me. Only at me."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_sloth:
+    name: Mistress of Sloth
+    hp: 2300
+    mp: 16000
+    atk: 51
+    matk: 42
+    def: 26
+    sdef: 61
+    spd: 2.2
+    xp: 6000
+    abilities: [whirlwind, immolate, energy_beam, venom, heal, panacea]
+    body: brute
+    tint: "#7a8a99"
+    tier: 11
+    themes: []
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: "💤 Hmm... five more minutes... then I end you."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
+  mistress_wrath:
+    name: Mistress of Wrath
+    hp: 2050
+    mp: 19000
+    atk: 52
+    matk: 44
+    def: 26
+    sdef: 60
+    spd: 4.0
+    xp: 6000
+    abilities: [immolate, meteorfall, line_of_fire, raging_volcano, whirlwind, heal]
+    body: brute
+    tint: "#ff2200"
+    tier: 11
+    themes: []
+    frail: mag
+    weak: holy
+    hp_trim: 1
+    say: "🔥 YOU. HERE. NOW DIE."
+    flags: [demon, passive, docile]
+    roster: special
+    warlord: false
   portal_devourer:
     name: Threshold Devourer
-    hp: 520
-    mp: 140
-    atk: 102
-    matk: 102
+    hp: 40
+    mp: 45
+    atk: 82
+    matk: 78
     def: 2
+    sdef: 4
     spd: 3.2
     xp: 600
     abilities: [whirlwind, venom, glacier, lightning, heal, panacea]
@@ -1566,20 +1961,30 @@ bosses:
     hp_trim: 0.838
     roster: special
     warlord: false
-
+  # ---- special: the Goddess of Dawn (planted on demand, never wild) ----
+  # NOTE: template planted by heaven.js ensureGoddessTemplate + the practice
+  # summoner; the loader re-applies THESE values over the planted body, so
+  # edits here win. Original had no BOSS_BULWARK row (effective phys-side);
+  # made explicit so the file stays complete.
+  # ---- special: the Goddess of Dawn (planted on demand, never wild) ----
+  # NOTE: template planted by heaven.js ensureGoddessTemplate + the practice
+  # summoner; the loader re-applies THESE values over the planted body, so
+  # edits here win. Original had no BOSS_BULWARK row (effective phys-side);
+  # made explicit so the file stays complete.
   # ---- special: the Goddess of Dawn (planted on demand, never wild) ----
   # NOTE: template planted by heaven.js ensureGoddessTemplate + the practice
   # summoner; the loader re-applies THESE values over the planted body, so
   # edits here win. Original had no BOSS_BULWARK row (effective phys-side);
   # made explicit so the file stays complete.
   goddess:
-    name: Goddess of Dawn
-    hp: 8225
-    mp: 850
-    atk: 330
-    matk: 330
-    def: 4
-    spd: 4.8
+    name: Vaingloria
+    hp: 44000
+    mp: 58000
+    atk: 34
+    matk: 40
+    def: 8
+    sdef: 45
+    spd: 5
     xp: 8000
     abilities: [holy_sword, smite, blessed_weapon, heal, panacea, whiteout]
     body: humanoid
@@ -1588,6 +1993,7 @@ bosses:
     themes: [dawn]
     frail: phys
     weak: holy
+    hp_trim: 1
     say: "🌅 Bask, little one."
     roster: special
     heaven_boss: true

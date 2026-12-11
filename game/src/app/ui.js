@@ -251,6 +251,40 @@ window.UI = (() => {
     if (notifQueue.length > 5) notifQueue.splice(0, notifQueue.length - 5);
     pumpTicker();
   }
+  // ---------- dawnstone alarm: UNMISSABLE sacred-steel warning ----------
+  // Full-screen blocking overlay (click "I understand" or the veil to
+  // dismiss) plus the ticker toast (so it also lands in the notification
+  // log). Used for every dawnstone refusal and every recoil strip.
+  function dawnstoneAlarm(msg) {
+    try { toast(String(msg), 8000); } catch (e) { }
+    try {
+      let ov = $("dawnstoneAlarmOv");
+      if (!ov) {
+        ov = document.createElement("div");
+        ov.id = "dawnstoneAlarmOv";
+        ov.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(5,8,12,0.72);padding:16px;box-sizing:border-box;";
+        const panel = document.createElement("div");
+        panel.style.cssText = "max-width:460px;width:100%;background:#141b26;border:2px solid #ffd76a;border-radius:12px;padding:18px 18px 14px;box-shadow:0 0 40px rgba(255,215,106,0.35);text-align:center;";
+        const h = document.createElement("div");
+        h.style.cssText = "font-size:17px;font-weight:bold;color:#ffd76a;margin-bottom:10px;";
+        h.textContent = "🌟 Dawnstone recoils";
+        const tx = document.createElement("div");
+        tx.id = "dawnstoneAlarmTx";
+        tx.style.cssText = "font-size:14px;line-height:1.5;color:#fff;margin-bottom:14px;";
+        const b = document.createElement("button");
+        b.textContent = "I understand";
+        b.style.cssText = "font-size:14px;padding:8px 26px;cursor:pointer;";
+        b.onclick = () => { try { ov.hidden = true; } catch (e) { } };
+        ov.onclick = (ev) => { try { if (ev.target === ov) ov.hidden = true; } catch (e) { } };
+        panel.appendChild(h); panel.appendChild(tx); panel.appendChild(b);
+        ov.appendChild(panel);
+        document.body.appendChild(ov);
+      }
+      const tx = ov.querySelector("#dawnstoneAlarmTx");
+      if (tx) tx.textContent = String(msg);
+      ov.hidden = false;
+    } catch (e) { }
+  }
   // ---------- loot popup: item cards under the minimap ----------
   // showLoot(title, rows): rows are {icon, label} (plain text, set via
   // textContent). Cards stack newest-on-top under the minimap, linger a few
@@ -313,7 +347,7 @@ window.UI = (() => {
   }  const LOAD_TIPS = [
     "Tip: press E to talk, trade, and recruit villagers.",
     "Tip: chop 🪓 trees for wood — wood fuels bombs and draughts.",
-    "Tip: purple 🕳️ tiles hide dungeons — and bosses.",
+    "Tip: dungeon mouths on the map look like their real entrances — walk in, press E to descend.",
     "Tip: bind potions and spells to hotkeys 1–8 in 🎒.",
     "Tip: raise an NPC's 💛 loyalty to 10× their level to recruit them (up to 4).",
     "Tip: spellbooks 📕 teach new spells — check chests.",
@@ -390,8 +424,21 @@ window.UI = (() => {
     const pi = $("phParty");
     if (pi) {
       pi.innerHTML = "";
-      for (const id of (p.party || [])) {
-        const n = window.World._mem.npcs.get(id);
+      // roster + live flags: the two can disagree on old saves (companions
+      // flagged inParty but missing from p.party) — show the union so the
+      // panel never hides companions who are visibly following you.
+      let roster = [];
+      try {
+        roster = [...(p.party || [])];
+        const live = (window.Game && window.Game.G && window.Game.G.npcs) || [];
+        for (const n of live) {
+          try { if (n && n.inParty && !n.inInn && typeof n.id === "string" && roster.indexOf(n.id) < 0) roster.push(n.id); } catch (e) { }
+        }
+      } catch (e) { roster = [...(p.party || [])]; }
+      for (const id of roster) {
+        let n = null;
+        try { n = window.World._mem.npcs.get(id); } catch (e) { }
+        if (!n) { try { n = ((window.Game && window.Game.G && window.Game.G.npcs) || []).find(x => x && x.id === id) || null; } catch (e) { } }
         const s = document.createElement("div");
         s.className = "picon" + (n && n.hp <= 0 ? " dead" : "");
         const nm = document.createElement("div");
@@ -407,7 +454,7 @@ window.UI = (() => {
         s.onclick = (e) => { try { e.stopPropagation(); } catch (_) { } toggleParty(true, id); };
         pi.appendChild(s);
       }
-      pi.style.display = (p.party && p.party.length) ? "flex" : "none";
+      pi.style.display = roster.length ? "flex" : "none";
       // ridden mount badge (tap = dismount; long text truncated like names)
       try {
         const old = document.getElementById("phMount");
@@ -514,8 +561,8 @@ window.UI = (() => {
   const FX_BUFF_DEFS = [
     ["defUpUntil", "Shieldwall", "+DEF"],
     ["warcryUntil", "Warcry", "+30% melee"],
-    ["emberUntil", "Ember Weapon", "strikes ignite"],
-    ["blessedUntil", "Blessed Weapon", "+25% · holy strikes"],
+    ["emberUntil", "Ember Weapon", "+25% · strikes ignite"],
+    ["blessedUntil", "Blessed Weapon", "+40% · holy strikes"],
     ["atkUpUntil", "Empowered", "+attack"],
     ["unseenUntil", "Unseen", "opening strike"],
     ["honeUntil", "Honed", "+10% melee"],
@@ -532,7 +579,7 @@ window.UI = (() => {
     try {
       const b = ent.buffs || {};
       for (const [key, name, sub] of FX_BUFF_DEFS) {
-        if (typeof b[key] === "number" && b[key] > now) {
+        if (typeof b[key] === "number" && b[key] > now && (b[key] - now) <= 600000) {
           out.push({ kind: "buff", fx: key, name, sub, secs: fxSecs(b[key] - now) });
         }
       }
@@ -540,31 +587,58 @@ window.UI = (() => {
     // Racial states (shared painter so HUD, profile card and party panes agree).
     try {
       if (window.Races) {
-        if (window.Races.werewolfFuryActive && window.Races.werewolfFuryActive(ent)) {
-          out.push({ kind: "buff", fx: "race:fury", name: "🐺 Blood Fury", sub: "+30% ATK, move speed, stamina regen (HP < 50%)", secs: "" });
+        if (window.Races.werewolfTier) {
+          const wt = window.Races.werewolfTier(ent) || 0;
+          if (wt > 0) {
+            const tiers = (window.Races.WEREWOLF_TIERS || []);
+            const t = tiers[wt - 1] || null;
+            const roman = ["Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ"][wt - 1] || ("+" + wt);
+            let sub = "";
+            try {
+              if (t) {
+                const pct = Math.round((t.mult - 1) * 100);
+                const stamPct = Math.round((t.stam || 0) * 100);
+                const leechPct = Math.round((t.leech || 0) * 100);
+                const hpPct = Math.round((t.hp || 0) * 100);
+                sub = `+${pct}% ATK/speed, +${stamPct}%/s bonus stamina, ${leechPct}% physical leech (HP ≤ ${hpPct}%)`;
+              }
+            } catch (e) { sub = ""; }
+            if (!sub) sub = wt === 5 ? "+300% ATK/speed, +35%/s bonus stamina, 14% physical leech (HP ≤ 5%)" : wt === 4 ? "+200% ATK/speed, +15%/s bonus stamina, 9% physical leech (HP ≤ 20%)" : wt === 3 ? "+100% ATK/speed, +10%/s bonus stamina, 7% physical leech (HP ≤ 40%)" : wt === 2 ? "+50% ATK/speed, +5%/s bonus stamina, 5% physical leech (HP ≤ 65%)" : "+25% ATK/speed, +2.5%/s bonus stamina, 3.5% physical leech (HP ≤ 85%)";
+            out.push({ kind: "buff", fx: "race:fury", name: "🐺 Blood Fury " + roman, sub, secs: "" });
+          }
         }
         if (window.Races.grenouilleHasteMult && window.Races.grenouilleHasteMult(ent) > 1) {
-          out.push({ kind: "buff", fx: "race:bogspeed", name: "🐸 Bog Hunter", sub: "+30% move speed (spell hit a slowed foe)", secs: fxSecs((ent._grenouilleSpdUntil || 0) - now) });
+          out.push({ kind: "buff", fx: "race:bogspeed", name: "🐸 Bog Hunter", sub: "+25% move speed (hit a slowed/frozen foe)", secs: fxSecs((ent._grenouilleSpdUntil || 0) - now) });
         }
         if (window.Races.quansalbarUnarmed && window.Races.quansalbarUnarmed(ent)) {
           out.push({ kind: "buff", fx: "race:shellblitz", name: "🦐 Shellblitz", sub: "unarmed 2x speed, ignores the normal floor", secs: "" });
         }
         try {
           if (window.Races && window.Races.raceOf) {
-            const notSinger = window.Races.raceOf(ent) !== "usaghito";
+            const isSinger = window.Races.raceOf(ent) === "usaghito";
             let luk = 0, cha = 0;
-            try { luk = window.Races.auraLukOver ? window.Races.auraLukOver(ent) | 0 : 0; } catch (e) { luk = 0; }
+            try { luk = window.Races.auraLukOver ? window.Races.auraLukOver(ent) * 0.1 : 0; } catch (e) { luk = 0; }
             try { cha = window.Races.auraChaBonus ? window.Races.auraChaBonus(ent) | 0 : 0; } catch (e) { cha = 0; }
-            if (notSinger && (luk > 0 || cha > 0)) {
+            if (!isSinger && (luk > 0 || cha > 0)) {
               const bits = [];
-              if (luk > 0) bits.push(`Luck +${luk}`);
+              if (luk > 0) bits.push(`Luck +${(+luk.toFixed(1))}`);
               if (cha > 0) bits.push(`+${cha} ATK/DEF/SDEF/MATK`);
               out.push({ kind: "buff", fx: "race:chorus", name: "🐰 Lucky Chorus", sub: "sharing a nearby Usaghito's " + bits.join(" and "), secs: "" });
+            } else if (isSinger) {
+              let selfCha = 0;
+              try { selfCha = window.Races.effectiveChaBonus ? window.Races.effectiveChaBonus(ent) | 0 : 0; } catch (e) { selfCha = 0; }
+              if (selfCha > 0) {
+                const bits2 = [];
+                if (luk > 0) bits2.push(`Luck +${(+luk.toFixed(1))}`);
+                bits2.push(`+${selfCha} ATK/DEF/SDEF/MATK (self)`);
+                out.push({ kind: "buff", fx: "race:chorus", name: "🐰 Lucky Chorus", sub: "own voice " + bits2.join(" and "), secs: "" });
+              }
             }
           }
         } catch (eA) { }
         // Momentary racial procs (human cleanse, kinnatma mend): green buff
-        // chips with a short countdown so the trigger reads in the card.
+        // chips so the trigger reads in the card (Collective Immunity is a
+        // passive, so its chip carries no countdown).
         try {
           if (window.Races.flashChips) {
             for (const c of (window.Races.flashChips(ent) || [])) {
@@ -576,8 +650,19 @@ window.UI = (() => {
       }
     } catch (e) { }
     try {
-      if (typeof ent.slowUntil === "number" && ent.slowUntil > now) {
+      if (typeof ent.slowUntil === "number" && ent.slowUntil > now && (ent.slowUntil - now) <= 120000) {
         out.push({ kind: "debuff", fx: "slowed", name: "Slowed", sub: "moves much slower", secs: fxSecs(ent.slowUntil - now) });
+      }
+    } catch (e) { }
+    try {
+      if (window.Races && window.Races.grenouilleShredStacks) {
+        const n = window.Races.grenouilleShredStacks(ent) || 0;
+        if (n > 0) {
+          let u = 0;
+          try { u = window.Races.grenouilleShredUntil(ent) || 0; } catch (e2) { u = 0; }
+          const pct = Math.min(40, n * 5);
+          out.push({ kind: "debuff", fx: "race:shred", name: `🐸 Armor Shred x${n}`, sub: `-${pct}% DEF/SDEF (bog hunter)`, secs: u ? fxSecs(u - now) : "" });
+        }
       }
     } catch (e) { }
     try {
@@ -585,6 +670,7 @@ window.UI = (() => {
         for (const t of window.Status.list(ent)) {
           const s = ent.status[t] || {};
           if (s.until && s.until <= now) continue; // sweep hasn't run yet
+          if (typeof s.until === "number" && s.until > now + 300000) continue; // stale save stamp
           let meta = null;
           try { meta = (window.CFG && window.CFG.STATUS && window.CFG.STATUS[t]) || null; } catch (e2) { }
           let secs = "";
@@ -671,6 +757,22 @@ window.UI = (() => {
     } catch (e4) { }
     try { paintFx($("phFx"), p); } catch (e5) { }
     try { updateMiniProfile(); } catch (e6) { }
+    // collapsed desktop mini (mirrors the touch mini profile)
+    try { drawAvatarInto($("phCAvatarCv"), p, 96); } catch (e7) { }
+    try {
+      if ($("phCHpFill")) $("phCHpFill").style.width = Math.max(0, (p.hp || 0) / (p.maxHp || 1) * 100) + "%";
+      if ($("phCMpFill")) $("phCMpFill").style.width = Math.max(0, (p.mp || 0) / Math.max(1, p.maxMp || 0) * 100) + "%";
+      if ($("phCStamFill")) $("phCStamFill").style.width = Math.max(0, (p.stamina || 0) / Math.max(1, p.maxStamina || 100) * 100) + "%";
+      if ($("phCLv")) $("phCLv").textContent = String(p.lv || 1);
+      if ($("phCGold")) $("phCGold").textContent = String(p.gold | 0);
+      let n = (p.statPoints | 0);
+      try { n += window.Entities.unspentSkillPoints ? window.Entities.unspentSkillPoints(p) : (p.skillPoints | 0); } catch (e8) { n += (p.skillPoints | 0); }
+      const badge = $("phCPts");
+      if (badge) {
+        if (n > 0) { badge.hidden = false; badge.textContent = `${n}`; badge.title = `${n} points to spend — Character (C)`; }
+        else badge.hidden = true;
+      }
+    } catch (e9) { }
   }
   // ---------- touch mini profile (top-right chip): portrait + HP/MP/stam,
   // level + points badges, Party/Inventory pills. Desktop keeps #profileHud.
@@ -829,8 +931,25 @@ window.UI = (() => {
       const size = Math.min(clampMmSize(px), maxMmForViewport());
       const cv = $("minimap");
       if (cv) {
-        cv.width = size; cv.height = size;
+        // device-pixel backing: on dpr 2-3 screens a CSS-px canvas upscales
+        // blurry. Back 2x/3x and draw in CSS px (see drawMinimap) — dots and
+        // terrain stay sharp on retina, identical on dpr 1.
+        let dpr = 1;
+        try { dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1)); } catch (eD) { dpr = 1; }
+        try { if (window.__swCanvas) dpr = 1; } catch (eS) {}
+        cv.width = Math.round(size * dpr); cv.height = Math.round(size * dpr);
         cv.style.width = size + "px"; cv.style.height = size + "px";
+        try { cv._mmCss = size; cv._mmDpr = dpr; } catch (eM) {}
+        // thick gradient ring lives on #minimapWrap (8px padding): keep the
+        // white->black fade pinned to the ring itself (white at the disc
+        // edge, black at the outer edge) at every resize size.
+        try {
+          const wrap = document.getElementById("minimapWrap");
+          if (wrap) {
+            const inner = (size / (size + 16)) * 100;
+            wrap.style.background = `radial-gradient(circle closest-side, #ffffff ${inner.toFixed(2)}%, #000000 100%)`;
+          }
+        } catch (eG) {}
       }
       return size;
     } catch (e) { return MM_DEFAULT; }
@@ -1091,7 +1210,8 @@ window.UI = (() => {
         }
         let cost = ab.mp, costUnit = "mp", costName = "MP";
         try {
-          if (ab.kind === "shallow" && window.Entities.effectiveShallowMpCost) { const mp = window.Entities.effectiveShallowMpCost(p, slot.id), st = window.Entities.effectiveShallowStamCost(p, slot.id); cost = mp + "+" + st; costUnit = "mix"; costName = "MP + stamina (" + mp + " MP + " + st + " stamina)"; }
+          if (ab.kind === "shallow" && window.Entities.effectiveShallowMpCost) { const mp = window.Entities.effectiveShallowMpCost(p, slot.id), st = window.Entities.effectiveShallowStamCost(p, slot.id); cost = mp + "mp+" + st + "st"; costUnit = ""; costName = "MP + stamina"; }
+          else if (ab.kind === "technique" && ab.st && window.Entities.effectiveStamCost && window.Entities.effectiveMpCost) { const mp = window.Entities.effectiveMpCost(p, slot.id), st = window.Entities.effectiveStamCost(p, slot.id); cost = mp + "mp+" + st + "st"; costUnit = ""; costName = "MP + stamina"; }
           else if (ab.kind === "technique" && window.Entities.effectiveStamCost) { cost = window.Entities.effectiveStamCost(p, slot.id); costUnit = "st"; costName = "stamina"; }
           else cost = window.Entities.effectiveMpCost(p, slot.id);
         } catch (e) { }
@@ -1111,7 +1231,7 @@ window.UI = (() => {
           // copy-exact binds name their own copy
           let disp = slot;
           if (!(slot.up > 0) && !slot.nick && p.equipment && window.Items.wornVariantOf) {
-            for (const sl of ["weapon", "armor", "trinket", "shield"]) {
+            for (const sl of ["weapon", "armor", "trinket", "shield", "focus"]) {
               if (p.equipment[sl] === slot.id) {
                 const wv = window.Items.wornVariantOf(p, sl);
                 if (wv.up > 0 || wv.nick) disp = { id: slot.id, up: wv.up, nick: wv.nick };
@@ -1197,11 +1317,14 @@ window.UI = (() => {
     else if (t.kind === "exit") el.textContent = `🪜 entry stairs — press E to travel (surface or a visited floor)`;
     else if (t.kind === "portal") el.textContent = `🌀 way down — press E to decide`;
     else if (t.kind === "hearthportal") el.textContent = `✨ hearth portal — press E to travel`;
+    else if (t.kind === "mirage") el.textContent = `🏰 a castle that shouldn't be here — press E to step into the shimmer`;
+    else if (t.kind === "greattree") el.textContent = `🌳 a great world-tree — press E to step into its roots`;
+    else if (t.kind === "dancer") el.textContent = `💃 Mirage Dancer — press E for an audience (she looks… welcoming)`;
     else if (t.kind === "hell_tower") el.textContent = `🗼 red portal — press E to travel (stand on the tower heart)`;
-    else if (t.kind === "pantheon_heart") el.textContent = `🌅 Goddess of Dawn — press E to approach her`;    else if (t.kind === "tame") el.textContent = `💛 ${t.mob.name} submits! — press E to tame it before it dies`;
+    else if (t.kind === "pantheon_heart") el.textContent = `🌅 Vaingloria — press E to approach her`;    else if (t.kind === "tame") el.textContent = `💛 ${t.mob.name} submits! — press E to tame it before it dies`;
    else if (t.kind === "stable") el.textContent = `🐴 Stable — press E to manage tamed beasts`;
     else if (t.kind === "inn") el.textContent = `🛏️ Inn — press E to retire / retrieve party & slaves (paid rooms)`;
-   else if (t.kind === "beast_lodge") el.textContent = `🧬 Beast Lodge — press E to breed tames & browse beasts`;
+   else if (t.kind === "beast_lodge") el.textContent = `🧬 Hatchery — press E to breed tames`;
     else if (t.kind === "shop") el.textContent = `${(t.shopKind && window.Shops && window.Shops.SHOP_TITLE && window.Shops.SHOP_TITLE[t.shopKind]) || "🏪 Shop"} — press E to trade`;
     else if (t.kind === "guild") el.textContent = `🏛️ Guildhall — press E for Noticeboard / Counter`;
     else if (t.kind === "homeportal") el.textContent = `🌀 Home portal — press E to travel / bind respawn`;
@@ -1218,14 +1341,7 @@ window.UI = (() => {
         el.textContent = r ? `📖 ${r.title} (vol. ${r.vol}/${r.nVols})${mine[r.id] ? " — re-read" : ""} — press E` : `📖 lorebook — press E to read`;
       } catch (e) { el.textContent = `📖 lorebook — press E to read`; }
     }
-    else if (t.kind === "tree") {
-      let nm = "tree";
-      try {
-        const info = window.CFG.TREE_INFO && window.CFG.TREE_INFO[t.tree && t.tree.t];
-        if (info && info.name) nm = info.name;
-      } catch (e) { }
-      el.textContent = `🪓 ${nm} — attack button / click to chop`;
-    }
+    else if (t.kind === "tree") el.textContent = "🪓 tree — attack button / click to chop";
     else if (t.kind === "wall") {
       if (t.isDun) el.textContent = "⛏️ crypt wall — nigh unbreakable (attack to chip it)";
       else if (t.isWin) el.textContent = "🪟 window — fragile! attack to smash through";
@@ -1269,7 +1385,7 @@ window.UI = (() => {
     // v19 Peter intro / goddess outro: NPC dialogue modal with NO input bar
     // and NO trade option — the question + answer buttons are laid by Game.
     try {
-      if (npc && (npc.isPeterIntro || npc.isGoddessOutro)) {
+      if (npc && (npc.isPeterIntro || npc.isGoddessOutro || npc.isMirageDancer)) {
         try { $("npcTradePane").hidden = true; } catch (e) {}
         try { $("tradePanel").hidden = true; } catch (e2) {}
         for (const id of ["chatInput", "chatSend", "recruitBtn", "chatQuestBtn", "chatReportBtn", "healBtn", "giftBtn", "tradeBtn", "allyBtn"]) {
@@ -1281,15 +1397,15 @@ window.UI = (() => {
             $("chatRole").textContent = "";
             const cp0 = $("chatPersona"); if (cp0) { cp0.textContent = ""; cp0.hidden = true; }
           } else {
-          $("chatName").textContent = npc.name || (npc.isPeterIntro ? "Peter the Fallen" : "Goddess of Dawn");
-          $("chatRole").textContent = npc.isPeterIntro ? "Supreme Overlord of Hell · lv " + (npc.lv || 130) : "Herald of the Morning · lv 100";
-          const cp = $("chatPersona"); if (cp) { cp.textContent = npc.isPeterIntro ? "👑 The end of Hell asks why you came." : "🌅 Dawn herself thanks you."; cp.hidden = false; }
+          $("chatName").textContent = npc.name || (npc.isPeterIntro ? "Peter the Dejected" : npc.isMirageDancer ? "Mirage Dancer" : "Vaingloria");
+          $("chatRole").textContent = npc.isPeterIntro ? "Supreme Overlord of Hell · lv " + (npc.lv || 130) : npc.isMirageDancer ? ("Lady of the Shimmer · lv " + (npc.lv || 50)) : "Goddess of Dawn · lv 100";
+          const cp = $("chatPersona"); if (cp) { cp.textContent = npc.isPeterIntro ? "👑 The end of Hell asks why you came." : npc.isMirageDancer ? "💃 She dances even standing still." : "🌅 Dawn herself thanks you."; cp.hidden = false; }
           }
           $("chatLoyalty").textContent = "";
           $("chatMem").textContent = "";
           try {
             const cv = $("chatPortrait");
-            const img = window.Sprites.drawPortrait({ kind: npc.isPeterIntro ? "peter_the_fallen" : "goddess", id: npc.id, name: npc.name, role: npc.role, tint: npc.tint || "#fff", silhouette: !!npc.silhouette, blank: !!npc.blank }, 120, true);
+            const img = window.Sprites.drawPortrait({ kind: npc.isPeterIntro ? "peter_the_fallen" : npc.isMirageDancer ? "mirage_dancer" : "goddess", id: npc.id, name: npc.name, role: npc.role, tint: npc.tint || "#fff", silhouette: !!npc.silhouette, blank: !!npc.blank }, 120, true);
             cv.width = 120; cv.height = 120;
             try { cv.getContext("2d").imageSmoothingEnabled = false; } catch (e4) {}
             cv.getContext("2d").drawImage(img, 0, 0);
@@ -1433,8 +1549,8 @@ window.UI = (() => {
     try {
       let gIco = "";
       try { const E = window.Entities; if (E && E.ensureGender && E.genderIcon) gIco = E.genderIcon(E.ensureGender(n)) + " "; } catch (e2) { }
-      const rc = (n.appearance && n.appearance.race) || n.race || "human";
-      const rtag = (rc && rc !== "human" && window.Appearance) ? ` · ${(window.Appearance.RACE_ICON[rc] || "")} ${(window.Appearance.RACE_LABEL[rc] || rc)}` : "";
+      let rtag = "";
+      try { rtag = (window.Appearance && window.Appearance.raceTag) ? ` · ${window.Appearance.raceTag(n)}` : ""; } catch (e2) { }
       $("chatRole").textContent = `${gIco}${n.role} · lv ${n.lv}${rtag} · HP ${Math.ceil(n.hp)}/${n.maxHp} · 🪙 ${n.gold | 0}`;
     } catch (e) {
       $("chatRole").textContent = `${n.role} · lv ${n.lv} · HP ${Math.ceil(n.hp)}/${n.maxHp} · 🪙 ${n.gold | 0}`;
@@ -1448,7 +1564,7 @@ window.UI = (() => {
         cp.hidden = !line;
       }
     } catch (e) { }
-    $("chatLoyalty").textContent = (n.role === "slave" || n.noLoyalty) ? `⛓️ bound — no loyalty · breedable in beast lodges${n.inParty ? " · in party" : ""}` : `💛 loyalty ${n.loyalty || 0}${(() => { try { return (!n.inParty && n.recruitable) ? `/${window.Entities.recruitThreshold(n)}` : ""; } catch (e) { return ""; } })()}${n.inParty ? " · in party" : ""}`;
+    $("chatLoyalty").textContent = (n.role === "slave" || n.noLoyalty) ? `⛓️ bound — no loyalty · breedable in hatcheries${n.inParty ? " · in party" : ""}` : `💛 loyalty ${n.loyalty || 0}${(() => { try { return (!n.inParty && n.recruitable) ? `/${window.Entities.recruitThreshold(n)}` : ""; } catch (e) { return ""; } })()}${n.inParty ? " · in party" : ""}`;
     const cv = $("chatPortrait");
     const img = window.Sprites.drawPortrait(n, 120);
     cv.width = 120; cv.height = 120;
@@ -1709,6 +1825,14 @@ window.UI = (() => {
         toast(`⚔️ ${chatNpc.name} joined your party! (${p.party.length}/${mpPartyCap()})`);
         try { window.Sfx.level(); } catch (e) { }
         try { if (window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("party"); } catch (e) { }
+        // mounted recruits bring their horse into the herd (usable, still ridden)
+        try {
+          if (chatNpc.mount && chatNpc.mount.kind && !chatNpc.mountTameId && window.Game && window.Game.claimNpcPersonalMount) {
+            const cr = window.Game.claimNpcPersonalMount(chatNpc.id, true);
+            if (cr && cr.ok) toast(`🐴 ${chatNpc.name.split(" ")[0]} brings ${cr.name} into your herd — they keep riding it (Take back from their Party tab to ride it yourself).`, 5000);
+            else if (cr && !cr.ok && /Beast slots full/.test(cr.msg || "")) toast(`🐴 ${chatNpc.name.split(" ")[0]} keeps their own horse for now — beast slots are full (5). Stable one, then bring it in from their Party tab → 🐴 Their mount.`, 6000);
+          }
+        } catch (e) { }
       }
     }
     try { await window.World.saveNpc(chatNpc); await window.Game.saveGame(true); } catch (e) { }
@@ -2268,8 +2392,9 @@ window.UI = (() => {
   // ---------- party modal (tabbed: you + one tab per companion) ----------
   // kind tabs (people / beasts / rooms) + boxes + detail pane per entry
   let partyTab = "player"; // "player" | npc id | "recruit" (people view)
-  let partySection = "friends"; // top-level kind: "friends" | "beasts" | "rooms"
+  let partySection = "friends"; // top-level kind: "friends" | "beasts" (rooms/stable live in their own UIs)
   let beastTab = null; // selected tame id (beasts view)
+  let memberSubTab = "care"; // friend detail view: "care" | "gear" | "pack" | "give" | "mount" | "teach" | "spells" | "arts" (arts: Mistresses of Sin only)
   function tamesOf(p) {
     let ts = [];
     try { window.Entities.ensureProgression(p); ts = (p.tames || []).filter(t => t); }
@@ -2277,6 +2402,11 @@ window.UI = (() => {
     // with-you first, then lodged — the old section order, now as boxes
     try { if (Array.isArray(ts)) ts = ts.slice().sort((a, b) => ((a.stabled ? 1 : 0) - (b.stabled ? 1 : 0))); } catch (e) { }
     return ts;
+  }
+  function partyTames(p) {
+    // the party menu shows only beasts travelling with you — stabled beasts
+    // are managed at a Stable pen, never listed here
+    try { return tamesOf(p).filter(t => t && !t.stabled); } catch (e) { return []; }
   }
   function toggleParty(force, tab) {
     const m = $("partyModal");
@@ -2289,18 +2419,26 @@ window.UI = (() => {
         isTame = !!(p0 && (p0.tames || []).some(t => t && t.id === tab));
       } catch (e) { }
       if (isTame) { partySection = "beasts"; beastTab = tab; }
-      else partyTab = tab;
+      else { if (tab !== partyTab) memberSubTab = "care"; partyTab = tab; }
     }
     m.hidden = !show;
     if (!m.hidden) renderParty();
   }
   function selectPartyTab(tab) {
+    if (tab !== partyTab) memberSubTab = "care";
     partyTab = tab;
     try { renderParty(); } catch (e) { }
+    try { if (window.innerWidth < 700) { const d = $("partyList"); if (d) d.scrollIntoView({ block: "nearest" }); } } catch (e) { }
+  }
+  function selectMemberSubTab(sub) {
+    memberSubTab = sub;
+    try { renderParty(); } catch (e) { }
+    try { const d = $("partyList"); if (d) d.scrollTop = 0; } catch (e) { }
   }
   function selectBeastTab(id) {
     beastTab = id;
     try { renderParty(); } catch (e) { }
+    try { if (window.innerWidth < 700) { const d = $("partyList"); if (d) d.scrollIntoView({ block: "nearest" }); } } catch (e) { }
   }
   function selectPartySection(sec) {
     partySection = sec;
@@ -2311,11 +2449,10 @@ window.UI = (() => {
       const p = window.Game.G.player;
       if (!p) return;
       if (partySection === "beasts") {
-        const ts = tamesOf(p);
+        const ts = partyTames(p);
         if (i >= 0 && i < ts.length) selectBeastTab(ts[i].id);
         return;
       }
-      if (partySection === "rooms") return;
       const ids = ["player", ...partyNpcs(p).map(n => n.id)];
       if (partyNpcs(p).length < mpPartyCap()) ids.push("recruit");
       if (i >= 0 && i < ids.length) selectPartyTab(ids[i]);
@@ -2389,21 +2526,95 @@ window.UI = (() => {
     d.appendChild(f);
     return d;
   }
+  // ---------- beast/person mini-cards (stable, hatchery, inn, horse market) ----------
+  // Portrait + name line + status line + HP bar + caller-supplied buttons —
+  // the same visual language as the party roster cards, usable in any list.
+  // Exported on window.UI so the shop code (shops.js) builds matching cards.
+  function miniCardBase(o) {
+    o = o || {};
+    const card = document.createElement("div");
+    card.className = "bcard" + (o.selected ? " sel" : "");
+    if (o.face) card.appendChild(o.face);
+    else { const f = document.createElement("div"); f.className = "bcard-face"; f.textContent = o.emoji || "❓"; card.appendChild(f); }
+    const info = document.createElement("div");
+    info.className = "bcard-info";
+    const nm = document.createElement("div");
+    nm.className = "pt-nm"; nm.textContent = o.title || "?";
+    if (o.titleAttr) nm.title = o.titleAttr;
+    info.appendChild(nm);
+    if (o.sub) {
+      const sb = document.createElement("div");
+      sb.className = "pt-sub"; sb.textContent = o.sub;
+      if (o.subAttr) sb.title = o.subAttr;
+      info.appendChild(sb);
+    }
+    if (o.hpPct != null) {
+      const bar = document.createElement("div");
+      bar.className = "pt-hpbar";
+      const fill = document.createElement("div");
+      fill.style.width = Math.max(0, Math.min(100, o.hpPct)) + "%";
+      if (o.hpEmpty) fill.style.background = "#555";
+      bar.appendChild(fill);
+      info.appendChild(bar);
+    }
+    card.appendChild(info);
+    if (o.buttons && o.buttons.length) {
+      const bb = document.createElement("div");
+      bb.className = "bcard-btns";
+      for (const spec of o.buttons) {
+        const b = document.createElement("button");
+        b.textContent = spec[0];
+        if (spec[2]) b.className = "ghost";
+        if (spec[3]) b.title = spec[3];
+        if (spec[4]) b.disabled = true;
+        b.onclick = spec[1];
+        bb.appendChild(b);
+      }
+      card.appendChild(bb);
+    }
+    return card;
+  }
+  function cardFace(mk) {
+    try { const c = mk(); if (c) return c; } catch (e) { }
+    return null;
+  }
+  function beastCard(t, o) {
+    o = o || {};
+    if (!o.emojiFace) o.face = cardFace(() => beastPortrait(t, o.size || 64));
+    if (!o.face) o.emoji = o.emoji || "💛";
+    if (!o.title) o.title = `${(t && t.name) || "?"} — lv ${(t && t.lv) || 1} ${(t && t.kind) || "beast"}`;
+    if (o.hpPct == null && t && t.maxHp) {
+      o.hpPct = (Math.max(0, t.hp || 0) / t.maxHp) * 100;
+      o.hpEmpty = !(t.hp > 0);
+    }
+    return miniCardBase(o);
+  }
+  function npcCard(n, o) {
+    o = o || {};
+    if (!o.emojiFace) o.face = cardFace(() => portraitCanvas(n, o.size || 64, false));
+    if (!o.face) o.emoji = o.emoji || "🙂";
+    if (!o.title) o.title = `${(n && n.name) || "?"} — lv ${(n && n.lv) || 1} ${(n && n.role) || "friend"}`;
+    if (o.hpPct == null && n && n.maxHp) {
+      o.hpPct = (Math.max(0, n.hp || 0) / n.maxHp) * 100;
+      o.hpEmpty = !(n.hp > 0);
+    }
+    return miniCardBase(o);
+  }
   function renderParty() {
     const p = window.Game.G.player;
     if (!p) return;
     const members = partyNpcs(p);
     const max = mpPartyCap();
     if (partyTab !== "player" && partyTab !== "recruit" && !members.some(n => n.id === partyTab)) partyTab = "player";
-    const tames = tamesOf(p);
+    const tames = partyTames(p);
     if (!tames.some(t => t.id === beastTab)) beastTab = tames.length ? tames[0].id : null;
     renderPartyKindNav(p, members, max, tames);
     renderPartyTabs(p, members, max, tames);
+    const banner = $("partyBanner");
+    if (banner) { banner.innerHTML = ""; renderPartyBanner(banner, p, members); }
     const body = $("partyList");
     body.innerHTML = "";
-    renderPartyBanner(body, p, members, max);
     if (partySection === "beasts") renderBeastPane(body, p, tames);
-    else if (partySection === "rooms") { try { renderInnSection(body, p); } catch (e) { } }
     else if (partyTab === "player") renderPlayerPane(body, p, members, max);
     else if (partyTab === "recruit") renderRecruitPane(body, p, members, max);
     else {
@@ -2412,8 +2623,7 @@ window.UI = (() => {
     }
     try {
       const nTabs = partySection === "beasts" ? tames.length : 1 + members.length + (members.length < max ? 1 : 0);
-      const aN = tames.filter(t => !t.stabled).length, sN = tames.filter(t => t.stabled).length;
-      $("partyHint").textContent = `${members.length}/${max} friends · ${aN}+${sN} beasts · keys 1-${Math.min(9, Math.max(nTabs, 1))} switch`;
+      $("partyHint").textContent = `${members.length}/${max} friends · ${tames.length} beast${tames.length === 1 ? "" : "s"} · keys 1-${Math.min(9, Math.max(nTabs, 1))} switch`;
     } catch (e) { }
   }
   function partyNextStep(p, members, max) {
@@ -2421,9 +2631,9 @@ window.UI = (() => {
     try {
       if (p.hp < p.maxHp * 0.5) return "🩸 You're hurt — drink a potion below, or find a healer (💚).";
       const down = members.find(n => n.hp <= 0 && !(n.isDoppelganger && n.doppelRevealed));
-      if (down) return `💀 ${down.name.split(" ")[0]} is down — open their tab to Revive them.`;
+      if (down) return `💀 ${down.name.split(" ")[0]} is down — open their card to Revive them.`;
       const hurt = members.find(n => n.hp > 0 && n.hp < n.maxHp * 0.5 && !(n.isDoppelganger && n.doppelRevealed));
-      if (hurt) return `🩸 ${hurt.name.split(" ")[0]} is hurt — open their tab and Heal them.`;
+      if (hurt) return `🩸 ${hurt.name.split(" ")[0]} is hurt — open their card and Heal them.`;
       const lost = members.find(n => {
         try {
           if (n.hp <= 0) return false;
@@ -2439,18 +2649,13 @@ window.UI = (() => {
       return "✅ Full team! Keep them fed with potions and gear.";
     } catch (e) { return ""; }
   }
-  function renderPartyBanner(body, p, members, max) {
-    const b = document.createElement("div");
-    b.className = "party-banner";
-    const dots = "●".repeat(members.length) + "○".repeat(Math.max(0, max - members.length));
-    b.innerHTML = `<div></div>`;
-    const top = b.querySelector("div");
-    const xpShare = Math.round(((window.CFG && window.CFG.XP_SHARE) || 0.6) * 100);
-    top.innerHTML = `<b>Your team:</b> you + ${members.length} friend${members.length === 1 ? "" : "s"} <span class="dots">${dots}</span> <span style="opacity:.75">(${members.length}/${max} · share ${xpShare}% XP)</span>`;
+  function renderPartyBanner(el, p, members) {
+    // slim guidance line above the roster — counts already live in the
+    // People/Beasts switch and the title hint, so no dots row here
     const nx = document.createElement("div");
     nx.className = "party-next";
-    nx.textContent = partyNextStep(p, members, max);
-    b.appendChild(nx);
+    nx.textContent = partyNextStep(p, members);
+    el.appendChild(nx);
     if (members.length) {
       const row = document.createElement("div");
       row.className = "party-nav";
@@ -2463,26 +2668,17 @@ window.UI = (() => {
         try { renderParty(); } catch (e2) { }
       };
       row.appendChild(sb);
-      b.appendChild(row);
+      el.appendChild(row);
     }
-    body.appendChild(b);
   }
-  // top kind switch: people, beasts, or rooms — one tap from the top, no scrolling
+  // top kind switch: people, or the beasts travelling with you — stabled
+  // beasts and inn guests live in the Stable / inn UIs, never here
   function renderPartyKindNav(p, members, max, tames) {
     const nav = $("partyKindNav");
     if (!nav) return;
     nav.innerHTML = "";
     nav.setAttribute("role", "tablist");
-    nav.setAttribute("aria-label", "Party view: people, beasts, rooms");
-    let tameActive = 0, tameStabled = 0;
-    try {
-      const ts = tames || tamesOf(p);
-      tameActive = ts.filter(t => !t.stabled).length;
-      tameStabled = ts.filter(t => t.stabled).length;
-    } catch (e) { }
-    let innUsed = 0, innUnlock = 0;
-    try { innUnlock = window.Game.innUnlockEnsure(p) | 0; } catch (e) { }
-    try { for (const id of (p.innRooms || [])) if (id) innUsed++; } catch (e) { }
+    nav.setAttribute("aria-label", "Party view: people, beasts");
     const mk = (key, label, title) => {
       const b = document.createElement("button");
       b.textContent = label;
@@ -2494,15 +2690,14 @@ window.UI = (() => {
       nav.appendChild(b);
     };
     mk("friends", `🧑‍🤝‍🧑 People (${members.length}/${max})`, "You and your human companions");
-    mk("beasts", `💛 Beasts (${tameActive}+${tameStabled})`, "Tamed beasts with you + stabled — same boxes-and-detail as people");
-    mk("rooms", `🛏️ Rooms (${innUsed}/${innUnlock})`, "Retired friends resting at inns worldwide");
+    mk("beasts", `💛 Beasts (${(tames || []).length} with you)`, "Tamed beasts travelling with you — tap a card for care, riding and names");
   }
   function beastPortrait(t, size) {
     // beasts carry no role banner (stable modal uses the same hideRole call)
     try { return window.Sprites.drawPortrait(t, size, true); }
     catch (e) { const c = document.createElement("canvas"); c.width = c.height = size; return c; }
   }
-  // beast boxes: one tab per tame, same shape as the people tabs above
+  // beast cards: one card per tame, same shape as the people cards above
   function renderBeastTabs(tabs, p, tames) {
     tabs.setAttribute("aria-label", "Tamed beasts");
     if (!tames.length) return; // empty help lives in the pane below
@@ -2520,7 +2715,7 @@ window.UI = (() => {
       const state = dead ? "down!" : riding ? "ridden" : t.stabled ? "stabled" : riderName ? `lends ${riderName}` : "with you";
       const b = document.createElement("button");
       b.className = "ptab beast" + (beastTab === t.id ? " active" : "") + (dead ? " dead" : "");
-      b.title = `${t.name} (lv ${t.lv || 1} ${t.kind || "beast"}) — tab (pick who to help)`;
+      b.title = `${t.name} (lv ${t.lv || 1} ${t.kind || "beast"}) — card (pick who to help)`;
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", beastTab === t.id ? "true" : "false");
       b.onclick = () => selectBeastTab(t.id);
@@ -2548,14 +2743,13 @@ window.UI = (() => {
     const tabs = $("partyTabs");
     if (!tabs) return;
     tabs.innerHTML = "";
-    if (partySection === "rooms") { tabs.style.display = "none"; return; }
     tabs.style.display = "";
-    if (partySection === "beasts") { renderBeastTabs(tabs, p, tames || tamesOf(p)); return; }
+    if (partySection === "beasts") { renderBeastTabs(tabs, p, tames || partyTames(p)); return; }
     tabs.setAttribute("aria-label", "Party members");
     const addTab = (key, name, lvl, sub, hpPct, ent, isPlayer, dead, title) => {
       const b = document.createElement("button");
       b.className = "ptab" + (partyTab === key ? " active" : "") + (dead ? " dead" : "");
-      b.title = (title || name) + " — tab (pick who to help)";
+      b.title = (title || name) + " — card (pick who to help)";
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", partyTab === key ? "true" : "false");
       b.onclick = () => selectPartyTab(key);
@@ -2581,8 +2775,7 @@ window.UI = (() => {
     addTab("player", `${(p.name || "You").split(" ")[0]}`, `Level ${p.lv || 1}`, `you · ${p.role || "adventurer"}`, (p.hp / (p.maxHp || 1)) * 100, p, true, p.hp <= 0, "Your hero (1)");
     members.forEach((n, i) => {
       try {
-        if (n && n.isDoppelganger && n.doppelRevealed) {
-          const was = n.disguiseName ? `was ${String(n.disguiseName).split(" ")[0]}` : "teeth";
+        if (n && n.isDoppelganger && n.doppelRevealed) {          const was = n.disguiseName ? `was ${String(n.disguiseName).split(" ")[0]}` : "teeth";
           addTab(n.id, `🦷 Doppelganger`, `Level ${n.lv || 1} · ${was}`, `REVEALED — dismiss only!`, (n.hp / (n.maxHp || 1)) * 100, n, false, n.hp <= 0, `Doppelganger (${was}) — revealed`);
           try {
             const last = tabs.lastChild;
@@ -2591,12 +2784,12 @@ window.UI = (() => {
           return;
         }
       } catch (e) { }
-      addTab(n.id, `${(n.name || "?").split(" ")[0]}`, `Level ${n.lv || 1}`, `${n.role || "?"}${n.hp <= 0 ? " · down!" : ""}`, (n.hp / (n.maxHp || 1)) * 100, n, false, n.hp <= 0, `${n.name} (${i + 2})`);
+      addTab(n.id, `${(n.name || "?").split(" ")[0]}`, `Level ${n.lv || 1}`, `${(() => { try { return (window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(n) + " " : ""; } catch (e) { return ""; } })()}${n.role || "?"}${n.hp <= 0 ? " · down!" : ""}`, (n.hp / (n.maxHp || 1)) * 100, n, false, n.hp <= 0, `${n.name} (${i + 2})`);
     });
     if (members.length < max) {
       const b = document.createElement("button");
       b.className = "ptab empty" + (partyTab === "recruit" ? " active" : "");
-      b.title = "How to recruit — tab (pick who to help)";
+      b.title = "How to recruit — card (pick who to help)";
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", partyTab === "recruit" ? "true" : "false");
       b.innerHTML = `<span class="pt-plus">＋</span><span class="pt-meta"><div class="pt-nm">Recruit</div><div class="pt-sub"></div></span>`;
@@ -2607,7 +2800,7 @@ window.UI = (() => {
   }
   function renderPlayerPane(body, p, members, max) {
     // ---- you ----
-    const sec = pSec(body, `🧍 ${(p.name || "Wanderer").split(" ")[0]} — that's you`, "Your hero. This is your home tab — friends live on the tabs above.");
+    const sec = pSec(body, `🧍 ${(p.name || "Wanderer").split(" ")[0]} — that's you`, "Your hero. This is your home card — friends live in the roster on the left.");
     const head = document.createElement("div");
     head.className = "phead";
     head.appendChild(portraitCanvas(p, 120, true));
@@ -2643,20 +2836,7 @@ window.UI = (() => {
       sec.appendChild(fx);
       paintFx(fx, p);
     } catch (e) { }
-    const acts = document.createElement("div");
-    acts.className = "bigact";
-    let pts = (p.statPoints | 0);
-    try { pts += window.Entities.unspentSkillPoints ? window.Entities.unspentSkillPoints(p) : (p.skillPoints | 0); } catch (e) { pts += (p.skillPoints | 0); }
-    const b1 = document.createElement("button");
-    b1.textContent = pts > 0 ? `👤 Spend ${pts} point${pts === 1 ? "" : "s"} (C)` : "👤 Stats & spells (C)";
-    b1.onclick = () => { toggleParty(false); toggleChar(true); };
-    acts.appendChild(b1);
-    const b2 = document.createElement("button");
-    b2.textContent = "🎒 Change gear (I)";
-    b2.className = "ghost";
-    b2.onclick = () => { toggleParty(false); toggleInv(true); };
-    acts.appendChild(b2);
-    sec.appendChild(acts);
+    // ---- healing first: potions before the nav buttons ----
     // ---- quick care in plain words ----
     const care = pSec(body, "💚 Feel better", "Red heals health · blue refills mana for spells.");
     const pot = window.Items.countItem(p, "potion");
@@ -2678,38 +2858,21 @@ window.UI = (() => {
         care.appendChild(r);
       }
     }
-    // ---- your camp, one thing at a time: friends / beasts / inn rooms ----
-    // ---- friends list lives here; beasts + rooms have their own top tabs now ----
-    {
-      // ---- friends list: big tap targets ----
-      const cp = pSec(body, `🧑‍🤝‍🧑 Friends (${members.length}/${max})`, members.length ? "Tap Manage to heal, gear up or teach a friend." : "Nobody yet — that's OK! The ＋ Recruit tab shows how.");
-      if (!members.length) {
-        const r = pRow("💛 Empty bedrolls. Villagers love joining strong, kind heroes.");
-        pBtn(r, "How to recruit →", () => selectPartyTab("recruit"));
-        cp.appendChild(r);
-      }
-      for (const n of members) {
-        const state = n.hp <= 0 ? "💀 Down — needs Revive" : n.hp < n.maxHp * 0.5 ? "🩸 Hurt — needs healing" : "✅ Ready";
-        const row = pRow("");
-        const tn = row.querySelector(".tn");
-        tn.innerHTML = "";
-        const fnm = document.createElement("div");
-        fnm.className = "pt-nm"; fnm.textContent = `${n.hp <= 0 ? "💀" : "🙂"} ${n.name}`;
-        const flv = document.createElement("div");
-        flv.className = "pt-lv"; flv.textContent = `Level ${n.lv} · ${n.role} — ${state}`;
-        tn.appendChild(fnm); tn.appendChild(flv);
-        tn.title = `${n.name} (${n.role} lv${n.lv})`;
-        pBtn(row, "Manage →", () => selectPartyTab(n.id));
-        cp.appendChild(row);
-      }
-      let tameN = 0, roomN = 0;
-      try { tameN = (p.tames || []).filter(t => t).length; } catch (e) { }
-      try { roomN = (p.innRooms || []).filter(id => id).length; } catch (e) { }
-      if (tameN || roomN) {
-        const hint = pRow(`${tameN ? `💛 ${tameN} beast${tameN === 1 ? "" : "s"} live under 💛 Beasts above` : ""}${tameN && roomN ? " · " : ""}${roomN ? `🛏️ ${roomN} retired under 🛏️ Rooms above` : ""} — no scrolling needed.`);
-        cp.appendChild(hint);
-      }
-    }
+    const acts = document.createElement("div");
+    acts.className = "bigact";
+    let pts = (p.statPoints | 0);
+    try { pts += window.Entities.unspentSkillPoints ? window.Entities.unspentSkillPoints(p) : (p.skillPoints | 0); } catch (e) { pts += (p.skillPoints | 0); }
+    const b1 = document.createElement("button");
+    b1.textContent = pts > 0 ? `👤 Spend ${pts} point${pts === 1 ? "" : "s"} (C)` : "👤 Stats & spells (C)";
+    b1.onclick = () => { toggleParty(false); toggleChar(true); };
+    acts.appendChild(b1);
+    const b2 = document.createElement("button");
+    b2.textContent = "🎒 Change gear (I)";
+    b2.className = "ghost";
+    b2.onclick = () => { toggleParty(false); toggleInv(true); };
+    acts.appendChild(b2);
+    sec.appendChild(acts);
+    // ---- your camp: friends live in the roster cards on the left now ----
   }
   function reviveTame(p, t, fee) {
     if (!t || !(t.hp <= 0)) return;
@@ -2723,9 +2886,11 @@ window.UI = (() => {
   // ---------- beasts view: boxes on top (renderBeastTabs) + one beast's pane below ----------
   // Parity with party members: big portrait header, bars, big actions, quiet extras.
   function renderBeastPane(body, p, tames) {
-    tames = tames || tamesOf(p);
+    tames = tames || partyTames(p);
     if (!tames.length) {
-      const s = pSec(body, "💛 Tamed beasts (none yet)", "Beasts fight beside you, carry you, and can be lent to friends.");
+      let stabledN = 0;
+      try { stabledN = (p.tames || []).filter(t => t && t.stabled).length; } catch (e) { }
+      const s = pSec(body, "💛 Tamed beasts (none travelling)", stabledN ? "Your whole herd is resting in a Stable — fetch them at any Stable pen." : "Beasts fight beside you, carry you, and can be lent to friends.");
       const r = pRow("No beasts yet — weaken a wolf, horse or crab until it submits 💛 (below 25% HP — only a chance to give up, so keep weakening it carefully). Press E fast — hitting it again can kill it, so be quick!");
       s.appendChild(r);
       try {
@@ -2738,31 +2903,6 @@ window.UI = (() => {
       return;
     }
     const t = tames.find(x => x && x.id === beastTab) || tames[0];
-    const ids = tames.map(x => x.id);
-    const idx = Math.max(0, ids.indexOf(t.id));
-    // prev/next (the boxes above are the list — mirrors member Prev/Next)
-    if (ids.length > 1) {
-      const nav = document.createElement("div");
-      nav.className = "party-nav";
-      const prev = document.createElement("button");
-      prev.textContent = "◀ Prev";
-      prev.className = "ghost";
-      prev.title = "Previous beast";
-      prev.onclick = () => selectBeastTab(ids[(idx - 1 + ids.length) % ids.length]);
-      nav.appendChild(prev);
-      const pos = document.createElement("span");
-      pos.className = "pt-lv";
-      pos.style.alignSelf = "center";
-      pos.textContent = `Beast ${idx + 1} of ${ids.length}`;
-      nav.appendChild(pos);
-      const next = document.createElement("button");
-      next.textContent = "Next ▶";
-      next.className = "ghost";
-      next.title = "Next beast";
-      next.onclick = () => selectBeastTab(ids[(idx + 1) % ids.length]);
-      nav.appendChild(next);
-      body.appendChild(nav);
-    }
     const dead = !(t.hp > 0);
     const mountable = (() => { try { return window.Entities.isMountKind(t.kind); } catch (e) { return false; } })();
     const riding = (() => { try { return p.activeMountId === t.id && p.mounted; } catch (e) { return false; } })();
@@ -2775,7 +2915,7 @@ window.UI = (() => {
       }
     } catch (e) { }
     const icon = dead ? "💀" : riding ? "🐴" : mountable ? "🐴" : "💛";
-    const status = dead ? "💀 Down — needs Revive" : riding ? "🐴 Ridden — carries you" : t.breeding ? "🧬 At a beast lodge — breeding" : riderName ? `🐴 Carries ${riderName} — lent out` : t.stabled ? "🐴 Lodged at a Stable" : loose ? "✅ Your mount (standing by)" : "✅ With you";
+    const status = dead ? "💀 Down — needs Revive" : riding ? "🐴 Ridden — carries you" : t.breeding ? "🧬 At a hatchery — breeding" : riderName ? `🐴 Carries ${riderName} — lent out` : t.stabled ? "🐴 Lodged at a Stable" : loose ? "✅ Your mount (standing by)" : "✅ With you";
     // ---- header box (mirrors the member header) ----
     const sec = pSec(body, `${icon} ${(t.name || "?").split(" ")[0]}`, `${status}`);
     const lvlD = document.createElement("div");
@@ -2799,7 +2939,7 @@ window.UI = (() => {
     const st = document.createElement("div");
     st.className = "pstatline";
     const sp = (t.spd != null ? t.spd : 3);
-    st.textContent = `⚔️ ${t.atk} attack · 🔮 ${t.matk != null ? t.matk : t.atk} MATK · 🛡️ ${t.def} defence · SDEF ${t.sdef != null ? t.sdef : 0} · SPD ${(typeof sp === "number" ? sp.toFixed(1) : sp)}`;
+    st.textContent = `⚔️ ${t.atk} attack · 🔮 ${t.matk} MATK · 🛡️ ${t.def} defence · SDEF ${t.sdef} · SPD ${(typeof sp === "number" ? sp.toFixed(1) : sp)}`;
     info.appendChild(st);
     head.appendChild(info);
     sec.appendChild(head);
@@ -2821,7 +2961,7 @@ window.UI = (() => {
       rb.onclick = () => { reviveTame(p, t, 50); };
       big.appendChild(rb);
     } else if (t.breeding) {
-      const note = pRow("🧬 Lodged at a beast lodge — collect parents + offspring at its Breed tab.");
+      const note = pRow("🧬 Lodged at a hatchery — collect parents + offspring at its Breed tab.");
       acts.appendChild(note);
     } else {
       if (mountable && !riderName) {
@@ -2850,31 +2990,17 @@ window.UI = (() => {
       }
     }
     acts.appendChild(big);
-    // ---- quiet rows: stable / find / name / release ----
+    // ---- quiet rows: stable / name / release (stabled beasts never appear
+    // here — fetching them back happens at a Stable pen) ----
     if (!t.breeding && !dead) {
-      if (!t.stabled) {
-        const sr = pRow("Rest them at a Stable (fetch or ride them back from anywhere).");
-        pBtn(sr, "Stable", () => {
-          let r = null;
-          try { r = window.Game.storeTameAtStable(t.id); } catch (e) { }
-          if (r && !r.ok) toast("⚠️ " + (r.msg || "Couldn't stable."));
-          try { renderParty(); updateHUD(); } catch (e) { }
-        }, true, "Rest this beast at a Stable");
-        acts.appendChild(sr);
-      } else if (mountable) {
-        const fr = pRow("Lodged at a Stable — ride them straight back from here, anywhere.");
-        pBtn(fr, "Ride 🐴", () => {
-          let rr = null;
-          try { rr = window.Game.rideTameFromStable(t.id); } catch (e) { }
-          if (!rr || !rr.ok) toast("⚠️ " + ((rr && rr.msg) || "Couldn't ride."));
-          try { renderParty(); updateHUD(); } catch (e) { }
-        }, false, "Ride this beast now (rests whoever you're riding)");
-        acts.appendChild(fr);
-      } else {
-        const fr = pRow("Lodged at a Stable — non-riders rest here until fetched at a Stable pen.");
-        pBtn(fr, "Find Stable →", () => { findStableFromParty(); }, true);
-        acts.appendChild(fr);
-      }
+      const sr = pRow("Rest them at a Stable — fetch them back at any Stable pen.");
+      pBtn(sr, "Stable", () => {
+        let r = null;
+        try { r = window.Game.storeTameAtStable(t.id); } catch (e) { }
+        if (r && !r.ok) toast("⚠️ " + (r.msg || "Couldn't stable."));
+        try { renderParty(); updateHUD(); } catch (e) { }
+      }, true, "Rest this beast at a Stable");
+      acts.appendChild(sr);
     }
     if (!t.breeding) {
       const nr = pRow(dead ? "Gone for now — they keep their name when revived." : "Call them something you like (24 characters max).");
@@ -2896,33 +3022,8 @@ window.UI = (() => {
       }, true, "Release back to the wild");
       acts.appendChild(bye);
     }
-    // ---- others: quick stable-side buttons (old lodge roster, preserved) ----
-    const others = tames.filter(x => x && x.id !== t.id);
-    if (others.length) {
-      const withYou = others.filter(x => !x.stabled).length;
-      const lodged = others.filter(x => x.stabled).length;
-      const os = pSec(body, `💛 Others (${withYou} with you · ${lodged} lodged)`, "Quick stable-side buttons — Open jumps to their box above.");
-      for (const o of others) {
-        const oDead = !(o.hp > 0);
-        const oMount = (() => { try { return window.Entities.isMountKind(o.kind); } catch (e) { return false; } })();
-        const oRiding = (() => { try { return p.activeMountId === o.id && p.mounted; } catch (e) { return false; } })();
-        const orow = pRow(`${oDead ? "💀" : oRiding ? "🐴" : oMount ? "🐴" : "💛"} ${o.name} (lv ${o.lv || 1} ${o.kind || "beast"})${o.stabled ? " — lodged" : ""} · HP ${Math.ceil(Math.max(0, o.hp))}/${o.maxHp}`);
-        if (o.stabled && oMount && !oDead) pBtn(orow, "Ride 🐴", () => {
-          let rr = null;
-          try { rr = window.Game.rideTameFromStable(o.id); } catch (e) { }
-          if (!rr || !rr.ok) toast("⚠️ " + ((rr && rr.msg) || "Couldn't ride."));
-          try { renderParty(); updateHUD(); } catch (e) { }
-        }, false, `Ride ${o.name} now (rests whoever you're riding)`);
-        else if (oDead) pBtn(orow, "Revive — 50g", () => { reviveTame(p, o, 50); }, true, `Revive ${o.name} (stays where it is until you Ride it)`);
-        pBtn(orow, "Open →", () => selectBeastTab(o.id), true);
-        os.appendChild(orow);
-      }
-      if (others.some(x => x.stabled)) {
-        const fr = pRow("Lodged beasts rest at a Stable — every hearth keeps one (roof sign 🐴 over the pen).");
-        pBtn(fr, "Find Stable →", () => { findStableFromParty(); }, true);
-        os.appendChild(fr);
-      }
-    }
+    // stabled beasts are fetched at a Stable pen — the roster on the left
+    // is the whole travelling herd, so no "others" list is needed here
     try {
       const along = window.Entities.tameSlots ? window.Entities.tameSlots(p) : 1;
       const h = document.createElement("div");
@@ -2931,45 +3032,6 @@ window.UI = (() => {
       body.appendChild(h);
     } catch (e) { }
   }
-  function findStableFromParty() {
-    toggleParty(false);
-    try {
-      const gp = window.Game && window.Game.G ? window.Game.G.player : null;
-      const g = window.Buildings && window.Buildings.stableGuidance && gp ? window.Buildings.stableGuidance(gp.x, gp.y) : null;
-      if (g) toast(`🐴 Nearest Stable ${Math.round(g.d)} tiles ${g.dirName} — look for the lodge with the 🐴 pen nexus and press E.`, 6000);
-      else toast("Every hearth keeps a 🐴 Stable — head for the nearest gold ⌂ ♛ 🌊 🌸 ⛰ hearth and look for the lodge with the hay pen.", 6000);
-    } catch (e) { toast("Every hearth keeps a 🐴 Stable — press E at its pen nexus.", 5000); }
-  }
-  function renderInnSection(body, p) {
-    let guests = [];
-    try { guests = (window.Game && window.Game.innGuests) ? (window.Game.innGuests(p) || []) : []; } catch (e) { guests = []; }
-    let unlock = 0, used = 0;
-    try { unlock = window.Game.innUnlockEnsure(p) | 0; } catch (e) {}
-    try { for (const id of (p.innRooms || [])) if (id) used++; } catch (e) {}
-    const sec = pSec(body, `🛏️ Inn rooms (${used}/${unlock} taken)`, guests.length ? "Retired friends rest worldwide — retrieve them from ANY inn (E at its counter)." : "Retire party members and slaves at any inn (E at its counter) — paid rooms keep them safe worldwide.");
-    if (guests.length) {
-      for (const n of guests.slice(0, 6)) {
-        const gr = pRow(`${n.hp <= 0 ? "💀" : "😴"} ${n.name} (lv ${n.lv} ${n.role || "friend"})${(n.role === "slave" || n.slave) ? " ⛓️" : ""} — roomed at an inn`);
-        sec.appendChild(gr);
-      }
-      if (guests.length > 6) {
-        const more = pRow(`…and ${guests.length - 6} more — see the full roster at any inn.`);
-        sec.appendChild(more);
-      }
-    }
-    const r = pRow("Every hearth keeps an inn — look for the mug on the gable and press E at its counter.");
-    pBtn(r, "Find Inn →", () => {
-      toggleParty(false);
-      try {
-        const gp = window.Game && window.Game.G ? window.Game.G.player : null;
-        const g = window.Buildings && window.Buildings.innGuidance && gp ? window.Buildings.innGuidance(gp.x, gp.y) : null;
-        if (g) toast(`🛏️ Nearest Inn ${Math.round(g.d)} tiles ${g.dirName} — press E at its counter to retire or retrieve.`, 6000);
-        else toast("Every hearth keeps an 🛏️ inn — head for the nearest gold ⌂ ♛ 🌊 🌸 ⛰ hearth and press E at its counter.", 5000);
-      } catch (e) { toast("Every hearth keeps an 🛏️ inn — press E at its counter.", 5000); }
-    }, true);
-    sec.appendChild(r);
-  }
-
  function renderRecruitPane(body, p, members, max) {
     const s = pSec(body, `💛 Invite friends (${members.length}/${max})`, "Friends fight beside you and share XP. You don't need any to play — they just make it easier.");
     let pts = 1;
@@ -2979,7 +3041,7 @@ window.UI = (() => {
       ["💬", "Say hello", "Walk up to anyone and press E (or tap 💬) to talk."],
       ["🎁", "Be kind", "Chat, buy things, or give gifts. Watch their 💛 loyalty number."],
       ["", "Earn their trust", `A gold gift (+${pts} 💛) costs their level in gold (e.g. a lv 5 friend = ${exGift}g), healing you costs double (e.g. ${exHeal}g). Charm raises the +💛. At 💛 10× their level you can Recruit them.`],
-      ["", "Care for them here", "Open their tab to hand them potions, gear and spells."],
+      ["", "Care for them here", "Open their card to hand them potions, gear and spells."],
     ];
     for (let si = 0; si < steps.length; si++) {
       const [icon, title, sub] = steps[si];
@@ -2996,11 +3058,11 @@ window.UI = (() => {
     const tip = document.createElement("div");
     tip.className = "invempty";
     tip.textContent = members.length >= max
-      ? "Your camp is full — Dismiss someone from their tab to make room."
+      ? "Your camp is full — Dismiss someone from their card to make room."
       : "Tip: healers and shopkeepers make great first friends — they carry potions.";
     s.appendChild(tip);
     if (p) {
-      const r = pRow("Done reading? See your own hero.");
+      const r = pRow("Done reading? Your own card is first in the roster.");
       pBtn(r, "Back to me", () => selectPartyTab("player"), true);
       s.appendChild(r);
     }
@@ -3024,32 +3086,7 @@ window.UI = (() => {
     if (bonus.matk) gearBits.push(`+${bonus.matk} MATK`);
     if (bonus.def) gearBits.push(`+${bonus.def} defence`);
     if (bonus.maxHp) gearBits.push(`+${bonus.maxHp} health`);
-    // back + prev/next navigation
-    const nav = document.createElement("div");
-    nav.className = "party-nav";
-    const back = document.createElement("button");
-    back.textContent = "⬅️ All friends";
-    back.className = "ghost";
-    back.title = "Back to your own tab";
-    back.onclick = () => selectPartyTab("player");
-    nav.appendChild(back);
-    try {
-      const ids = members.map(n => n.id);
-      const i = ids.indexOf(npc.id);
-      if (ids.length > 1) {
-        const prev = document.createElement("button");
-        prev.textContent = "◀ Prev";
-        prev.className = "ghost";
-        prev.onclick = () => selectPartyTab(ids[(i - 1 + ids.length) % ids.length]);
-        nav.appendChild(prev);
-        const next = document.createElement("button");
-        next.textContent = "Next ▶";
-        next.className = "ghost";
-        next.onclick = () => selectPartyTab(ids[(i + 1) % ids.length]);
-        nav.appendChild(next);
-      }
-    } catch (e) { }
-    body.appendChild(nav);
+    // (back / prev / next live in the roster cards on the left now)
     // ---- revealed doppelganger: teeth, never family — dismiss only ----
     try {
       if (npc && npc.isDoppelganger && npc.doppelRevealed) {
@@ -3082,7 +3119,7 @@ window.UI = (() => {
     const sec = pSec(body, `${(npc.name || "?").split(" ")[0]}`, `${status} · 💛 loyalty ${npc.loyalty | 0} · XP ${npc.xp || 0}/${(() => { try { return window.CFG.xpNext(npc.lv || 1); } catch (e) { return "?"; } })()}`);
     const lvlD = document.createElement("div");
     lvlD.className = "ph-lv";
-    lvlD.textContent = `Level ${npc.lv} · ${npc.role}`;
+    lvlD.textContent = `Level ${npc.lv} · ${(() => { try { return (window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(npc) + " " : ""; } catch (e) { return ""; } })()}${npc.role}`;
     try { sec.insertBefore(lvlD, sec.children[1] || null); } catch (e) { try { sec.appendChild(lvlD); } catch (e2) { } }
     const head = document.createElement("div");
     head.className = "phead";
@@ -3100,7 +3137,7 @@ window.UI = (() => {
     info.appendChild(pBar((npc.mp / (npc.maxMp || 1)) * 100, "pbar-mp"));
     const st = document.createElement("div");
     st.className = "pstatline";
-    st.textContent = `⚔️ ${npc.atk} attack · 🔮 ${npc.matk != null ? npc.matk : npc.atk} MATK · 🛡️ ${npc.def} defence${gearBits.length ? ` (wearing gear: ${gearBits.join(", ")})` : ""} · ✨ ${(npc.abilities || []).length} spell${(npc.abilities || []).length === 1 ? "" : "s"}`;
+    st.textContent = `⚔️ ${npc.atk} attack · 🔮 ${npc.matk} MATK · 🛡️ ${npc.def} defence${gearBits.length ? ` (wearing gear: ${gearBits.join(", ")})` : ""} · ✨ ${(npc.abilities || []).length} spell${(npc.abilities || []).length === 1 ? "" : "s"}`;
     info.appendChild(st);
     head.appendChild(info);
     sec.appendChild(head);
@@ -3119,10 +3156,58 @@ window.UI = (() => {
       try { line = window.AIDirector.personaLine(npc); } catch (e) { line = ""; }
       if (line) { pl.textContent = `🎭 ${line.slice(0, 180)}`; sec.appendChild(pl); }
     } catch (e) { }
-    // ---- 2 · what to do right now (big beginner buttons) ----
+    // ---- friend detail sub-tabs: one section at a time, no long scroll ----
+    // (header above stays visible; Care | Gear | Pack | Give | Mount | Teach? | Spells?)
+    let _teachable = [];
+    try {
+      _teachable = (window.Items.TOMES || []).filter(t => {
+        const it = window.Items.ITEMS[t];
+        return it && window.Items.countItem(p, t) > 0 && !(npc.abilities || []).includes(it.teaches);
+      });
+    } catch (e) { _teachable = []; }
+    const _spCount = (npc.abilities || []).length;
+    // Mistresses of Sin split their kit: spells stay under ✨ Spells, boss
+    // weapon arts get their own ⚔️ Arts tab (same ON/OFF contract).
+    const _isSinMistress = !!(npc && (npc.sinMistressJoin || npc.sinMistress));
+    const _techIds = _isSinMistress ? (npc.abilities || []).filter(id => { try { const k = (window.CFG.ABILITIES[id] || {}).kind; return k === "technique" || k === "shallow"; } catch (e) { return false; } }) : [];
+    const _spellIds = _isSinMistress ? (npc.abilities || []).filter(id => { try { const k = (window.CFG.ABILITIES[id] || {}).kind; return k !== "technique" && k !== "shallow"; } catch (e) { return true; } }) : (npc.abilities || []);
+    const _allowed = ["care", "gear", "pack", "give", "mount"];
+    if (_teachable.length) _allowed.push("teach");
+    if (_spCount) _allowed.push("spells");
+    if (_techIds.length) _allowed.push("arts");
+    if (!_allowed.includes(memberSubTab)) memberSubTab = "care";
+    {
+      const subNav = document.createElement("div");
+      subNav.className = "party-nav seg";
+      subNav.setAttribute("role", "tablist");
+      subNav.setAttribute("aria-label", "Friend details");
+      const subTabs = [
+        ["care", dead ? "🆘 Care" : "🩹 Care", "Heal, revive, goodbye"],
+        ["gear", "🛡️ Gear", "What they wear"],
+        ["pack", "🎒 Pack", "Their backpack — they use it themselves in fights"],
+        ["give", "🎁 Give", "Give from your pockets"],
+        ["mount", "🐴 Mount", "Lend them a beast"],
+      ];
+      if (_teachable.length) subTabs.push(["teach", `📕 Teach (${_teachable.length})`, "Teach them a new spell from your books"]);
+      if (_spCount) subTabs.push(["spells", `✨ Spells (${_isSinMistress ? _spellIds.length : _spCount})`, "Which spells they use in fights"]);
+      if (_techIds.length) subTabs.push(["arts", `⚔️ Arts (${_techIds.length})`, "Her boss weapon arts — no weapon needed. Which ones she opens with in fights"]);
+      for (const [key, label, title] of subTabs) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute("role", "tab");
+        b.setAttribute("aria-selected", memberSubTab === key ? "true" : "false");
+        if (memberSubTab === key) b.classList.add("active");
+        b.onclick = () => selectMemberSubTab(key);
+        subNav.appendChild(b);
+      }
+      body.appendChild(subNav);
+    }
+    // ---- Care ----
+    if (memberSubTab === "care") {
     const PARTY_HEAL = (window.Entities && window.Entities.PARTY_HEAL_COST) || 10;
     const PARTY_REVIVE = (window.Entities && window.Entities.PARTY_REVIVE_COST) || 50;
-    const acts = pSec(body, dead ? "🆘 1 · Bring them back" : "🩹 1 · Look after them", dead ? `Revive costs ${PARTY_REVIVE} gold and needs your level to be at least theirs.` : "Healing here is instant — no need to find a healer.");
+    const acts = pSec(body, dead ? "🆘 Bring them back" : "🩹 Look after them", dead ? `Revive costs ${PARTY_REVIVE} gold and needs your level to be at least theirs.` : "Healing here is instant — no need to find a healer.");
     const big = document.createElement("div");
     big.className = "bigact";
     if (dead) {
@@ -3173,10 +3258,40 @@ window.UI = (() => {
       big.appendChild(pb);
     }
     acts.appendChild(big);
-    const bye = pRow(dead ? "Or let them rest — they stay in your party." : "Saying goodbye? They stay in the world — you can invite them again later.");
+    const bye = pRow(dead ? "Or let them rest — they stay in your party." : "Saying goodbye? They retire to an inn room — retrievable at any inn worldwide. No open room, no goodbye.");
     pBtn(bye, "Say goodbye", async () => {
-      if (!confirm(`${npc.name} will leave your party and wait here. You can invite them again by talking to them. Continue?`)) return;
-      try { if (window.Game && window.Game.unassignMountFromMember) window.Game.unassignMountFromMember(npc.id, true); } catch (e) { }
+      if (dead) {
+        if (!confirm(`${npc.name} will leave your party and wait here. You can invite them again by talking to them. Continue?`)) return;
+        try { if (window.Game && window.Game.unassignMountFromMember) window.Game.unassignMountFromMember(npc.id, true); } catch (eD) { }
+        npc.inParty = false;
+        p.party = (p.party || []).filter(id => id !== npc.id);
+        partyTab = "player";
+        try { await window.World.saveNpc(npc); } catch (eD2) { }
+        try { await window.Game.saveGame(true); } catch (eD3) { }
+        try { updateHUD(); } catch (eD4) { }
+        try { renderParty(); } catch (eD5) { }
+        toast(`${npc.name.split(" ")[0]} waves goodbye.`);
+        return;
+      }
+      if (!confirm(`${npc.name} will leave your party and retire to an inn room (retrievable at any inn). If no room is open, they refuse to leave. Continue?`)) return;
+      // Goodbye means the inn: file them into an open paid room. A full
+      // house refuses — they stay with you, nothing is lost or moved.
+      let r = null;
+      try { r = window.Game.retireNpcToInn(npc.id); } catch (eR) { r = null; }
+      if (r && r.ok) {
+        partyTab = "player";
+        try { renderParty(); } catch (e) { }
+        toast(`${npc.name.split(" ")[0]} retires to inn room ${r.room}.`);
+        return;
+      }
+      if (r && r.needRoom) {
+        try { toast(`🛏️ ${r.msg}`, 5000); } catch (eT) { }
+        return;
+      }
+      // Non-room refusal (e.g. revealed teeth can never room): fall back to
+      // the old world-drop so nobody becomes undismissable.
+      try { if (r && r.msg) toast(r.msg); } catch (eM) { }
+      try { if (window.Game && window.Game.unassignMountFromMember) window.Game.unassignMountFromMember(npc.id, true); } catch (e2) { }
       npc.inParty = false;
       p.party = (p.party || []).filter(id => id !== npc.id);
       partyTab = "player";
@@ -3185,12 +3300,40 @@ window.UI = (() => {
       try { updateHUD(); } catch (e) { }
       try { renderParty(); } catch (e) { }
       toast(`${npc.name.split(" ")[0]} waves goodbye.`);
-    }, true, "Remove from your party (they stay in the world)");
+    }, true, "Remove from your party (they retire to an inn room; a full house refuses)");
    acts.appendChild(bye);
-    const innHint = pRow("🛏️ Need them kept safe? Retire them at any inn (E at its counter) — paid rooms, retrievable worldwide.");
+    const innHint = pRow("🛏️ Need them kept safe? Goodbye files them into an open room automatically — no open room, no goodbye (buy rooms at any inn counter).");
     acts.appendChild(innHint);
-    // ---- 3 · backpack (tabbed browser: tabs + search + list + sidebar) ----
-    const bs = pSec(body, "2 · Their backpack", "They drink potions and throw bombs BY THEMSELVES in fights from here. Keep a potion in here! Select a thing to see what it does.");
+    } // end care
+    // ---- worn gear — what they fight in is the first thing to check ----
+    if (memberSubTab === "gear") {
+    const gs = pSec(body, "Worn gear", "What they wear right now. Take off returns it to their backpack below.");
+    if (_isSinMistress) {
+      const dn = document.createElement("div");
+      dn.className = "invempty";
+      dn.textContent = "🌟 Sacred dawnstone sears her demon flesh — she refuses it utterly, worn or gifted. Anything else, she will wear.";
+      gs.appendChild(dn);
+    }
+    let anyWorn = false;
+    for (const slot of ["weapon", "armor", "trinket", "shield", "focus"]) {
+      const id = npc.equipment && npc.equipment[slot];
+      const it = id && window.Items.ITEMS[id];
+      if (!id) continue;
+      anyWorn = true;
+      const row = pRowHtml(`${slot}: ${it ? `${window.Icons.tag("item", id)} — ${it.desc}` : "— empty"}`);
+      pBtn(row, "Take off", async () => { const r = window.Items.unequipNpcSlot(npc, slot); toast(r.msg); await saveAndRefresh(); }, true);
+      gs.appendChild(row);
+    }
+    if (!anyWorn) {
+      const e = document.createElement("div");
+      e.className = "invempty";
+      e.textContent = "Nothing worn — put on gear from their backpack below.";
+      gs.appendChild(e);
+    }
+    } // end gear
+    // ---- backpack (tabbed browser: tabs + search + list + sidebar) ----
+    if (memberSubTab === "pack") {
+    const bs = pSec(body, "Their backpack", "They drink potions and throw bombs BY THEMSELVES in fights from here. Keep a potion in here! Select a thing to see what it does.");
     const packSt = browserStateFor(packStates, npc.id);
     const packSearch = document.createElement("input");
     packSearch.type = "text"; packSearch.placeholder = "Search by name…"; packSearch.autocomplete = "off";
@@ -3207,24 +3350,40 @@ window.UI = (() => {
       tabsLabel: "Filter their pack", listTitle: "Their backpack — they use these BY THEMSELVES in fights",
       giveFrom: p, onChange: saveAndRefresh,
     });
+    } // end pack
     // ---- mount: lend them one of your beasts ----
+    if (memberSubTab === "mount") {
     try {
       const lent = (window.Game && window.Game.npcMountTame) ? window.Game.npcMountTame(npc) : null;
-      const ms = pSec(body, "🐴 Their mount", lent ? "They ride at mount speed and keep up at a gallop — the beast sticks to them instead of you." : "Lend one of your ridable beasts and they'll keep up at a gallop instead of lagging behind.");
+      const personal = (!lent && npc.mount && npc.mount.kind && !npc.mountTameId) ? npc.mount : null;
+      let personalName = "";
+      try { personalName = personal ? (((window.CFG && window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[personal.kind]) || {}).name || personal.kind) : ""; } catch (e) { personalName = personal ? personal.kind : ""; }
+      const ms = pSec(body, "🐴 Their mount", lent ? "They ride at mount speed and keep up at a gallop — the beast sticks to them instead of you." : personal ? "They ride their own beast — bring it into your herd to ride it yourself, stable it, or lend them a different one." : "Lend one of your ridable beasts and they'll keep up at a gallop instead of lagging behind.");
       if (lent) {
         const row = pRow(`🐴 ${lent.name} (lv ${lent.lv} ${lent.kind}) carries them.`);
         pBtn(row, "Take back", async () => {
           const r = window.Game.unassignMountFromMember(npc.id);
           if (!r.ok) toast("⚠️ " + (r.msg || "Couldn't take it back."));
           await saveAndRefresh();
-        }, false, "Take the lent beast back (yours if your saddle is empty, else lodged)");
+        }, false, "Take the lent beast back — it walks with you if there's a free beast slot, else it rests at the Stable");
         ms.appendChild(row);
       } else {
+        if (personal) {
+          const prow = pRow(`🐴 Their own ${personalName} (rides with them — not in your herd yet).`);
+          pBtn(prow, "Bring into herd", async () => {
+            const r = window.Game.claimNpcPersonalMount(npc.id);
+            if (!r.ok) toast("⚠️ " + (r.msg || "Couldn't bring it in."));
+            await saveAndRefresh();
+          }, false, "Make it a real herd beast (still ridden by them) — then you can Take back, Ride, stable or rename it");
+          ms.appendChild(prow);
+        }
         let loans = [];
         try {
-          // lodge beasts lend straight from here — nothing roams free, ever
+          // lend only beasts travelling with you — stabled ones stay out
+          // of this menu (fetch them at a Stable pen first)
           loans = (p.tames || []).filter(t => {
             if (!t || !(t.hp > 0)) return false;
+            if (t.stabled) return false;
             try { if (!window.Entities.isMountKind(t.kind)) return false; } catch (e) { return false; }
             if (t.riderId) return false;
             return true;
@@ -3236,7 +3395,7 @@ window.UI = (() => {
         }
         for (const t of loans) {
           const yourMount = (() => { try { return p.activeMountId === t.id; } catch (e) { return false; } })();
-          const row = pRow(`${yourMount ? "🐴" : "💛"} ${t.name} (lv ${t.lv} ${t.kind})${t.stabled ? " — stabled" : ""}${yourMount ? " — your mount (lending hands it over)" : ""}`);
+          const row = pRow(`${yourMount ? "🐴" : "💛"} ${t.name} (lv ${t.lv} ${t.kind})${yourMount ? " — your mount (lending hands it over)" : ""}`);
           pBtn(row, "Lend mount", async () => {
             const r = window.Game.assignMountToMember(t.id, npc.id);
             if (!r.ok) { toast("⚠️ " + (r.msg || "Couldn't lend.")); return; }
@@ -3246,8 +3405,10 @@ window.UI = (() => {
         }
       }
     } catch (e) { }
-    // ---- 4 · give from your pockets ----
-    const gv = pSec(body, "🎁 3 · Give from YOUR pockets", "Tap Give — it lands in their backpack above.");
+    } // end mount
+    // ---- give from your pockets ----
+    if (memberSubTab === "give") {
+    const gv = pSec(body, "🎁 Give from YOUR pockets", "Tap Give — it lands in their backpack below.");
     // smart button: best spare weapon
     try {
       let best = null, bestPow = -1;
@@ -3288,14 +3449,19 @@ window.UI = (() => {
       tabsLabel: "Filter your pockets", listTitle: "Your pockets — tap an item, then Give",
       giveFrom: p, giveTo: npc, onChange: saveAndRefresh,
     });
+    } // end give
     // ---- teach (only if you actually have a teachable book) ----
+    if (memberSubTab === "teach") {
     try {
       const teachable = window.Items.TOMES.filter(t => {
         const it = window.Items.ITEMS[t];
         return it && window.Items.countItem(p, t) > 0 && !(npc.abilities || []).includes(it.teaches);
       });
       if (teachable.length) {
-        const ts = pSec(body, "📕 4 · Teach a spell", "Teaches them a brand-new spell. Uses up your book.");
+        const ts = pSec(body, "📕 Teach a spell", "Teaches them a brand-new spell. Uses up your book.");
+        const tbox = document.createElement("div");
+        tbox.className = "pscroll";
+        ts.appendChild(tbox);
         for (const t of teachable) {
           const it = window.Items.ITEMS[t];
           const ab = window.CFG.ABILITIES[it.teaches];
@@ -3305,26 +3471,22 @@ window.UI = (() => {
             toast(r.msg, 4000);
             await saveAndRefresh();
           });
-          ts.appendChild(row);
+          tbox.appendChild(row);
         }
       }
     } catch (e) { }
-    // ---- spells (advanced, collapsed by default for beginners with 3+ spells) ----
-    const spCount = (npc.abilities || []).length;
+    } // end teach
+    // ---- spells: which ones they use in fights (no more collapsed <details> — it's its own tab) ----
+    // (Mistresses list only true spells here — their arts live under ⚔️ Arts.)
+    if (memberSubTab === "spells") {
+    const spList = _isSinMistress ? _spellIds : (npc.abilities || []);
+    const spCount = spList.length;
     if (spCount) {
-      const useDetails = spCount > 3;
       const spSec = pSec(body, `✨ Spells in battle (${spCount})`, "Green ON = they use it in fights. Tap to switch off spells you don't want.");
-      let holder = spSec;
-      if (useDetails) {
-        const d = document.createElement("details");
-        d.className = "padv";
-        const sum = document.createElement("summary");
-        sum.textContent = `Show all ${spCount} spells`;
-        d.appendChild(sum);
-        spSec.appendChild(d);
-        holder = d;
-      }
-      for (const abId of (npc.abilities || [])) {
+      const sbox = document.createElement("div");
+      sbox.className = "pscroll";
+      spSec.appendChild(sbox);
+      for (const abId of spList) {
         const ab = window.CFG.ABILITIES[abId];
         if (!ab) continue;
         const on = window.Items.npcAbilityEnabled(npc, abId);
@@ -3336,28 +3498,37 @@ window.UI = (() => {
         }, !on, on ? "Tap to stop them using this" : "Tap to let them use this");
         b.classList.add("spellpill");
         if (on) b.classList.add("is-on");
-        (useDetails ? holder : spSec).appendChild(row);
+        sbox.appendChild(row);
       }
     }
-    // ---- worn gear (quiet, at the bottom — backpack Put on/Take off already covers it) ----
-    const gs = pSec(body, "Worn gear", "What they wear right now. Take off returns it to their backpack.");
-    let anyWorn = false;
-    for (const slot of ["weapon", "armor", "trinket", "shield"]) {
-      const id = npc.equipment && npc.equipment[slot];
-      const it = id && window.Items.ITEMS[id];
-      if (!id) continue;
-      anyWorn = true;
-      const row = pRowHtml(`${slot}: ${it ? `${window.Icons.tag("item", id)} — ${it.desc}` : "— empty"}`);
-      pBtn(row, "Take off", async () => { const r = window.Items.unequipNpcSlot(npc, slot); toast(r.msg); await saveAndRefresh(); }, true);
-      gs.appendChild(row);
+    } // end spells tab
+    // ---- weapon arts (Mistresses of Sin): boss arts need no weapon — pick which she opens with
+    if (memberSubTab === "arts") {
+    if (_techIds.length) {
+      const arSec = pSec(body, `⚔️ Weapon arts in battle (${_techIds.length})`, "👑 Boss arts — she needs no matching weapon wielded. Green ON = she will open with it in fights.");
+      const abox = document.createElement("div");
+      abox.className = "pscroll";
+      arSec.appendChild(abox);
+      for (const abId of _techIds) {
+        const ab = window.CFG.ABILITIES[abId];
+        if (!ab) continue;
+        const on = window.Items.npcAbilityEnabled(npc, abId);
+        const row = pRowHtml(`${window.Icons.tag("ability", abId)} — ${ab.desc}`);
+        const b = pBtn(row, on ? "ON" : "OFF", async () => {
+          window.Items.setNpcAbilityEnabled(npc, abId, !on);
+          toast(`${ab.name} ${!on ? "ON — she will use it" : "OFF — she will skip it"}.`);
+          await saveAndRefresh();
+        }, !on, on ? "Tap to stop her using this" : "Tap to let her use this");
+        b.classList.add("spellpill");
+        if (on) b.classList.add("is-on");
+        abox.appendChild(row);
+      }
     }
-    if (!anyWorn) {
-      const e = document.createElement("div");
-      e.className = "invempty";
-      e.textContent = "Nothing worn — put on gear from their backpack above.";
-      gs.appendChild(e);
-    }
+    } // end arts tab
   }
+
+
+  // ---------- inventory ----------
 
 
   // ---------- inventory ----------
@@ -3379,20 +3550,21 @@ window.UI = (() => {
     const N = (window.CFG && window.CFG.HOTBAR_SIZE) || 10;
     const p = window.Game.G.player;
     const id = (stackOrId && stackOrId.id) || stackOrId;
-    let up = 0, nick = "";
+    let up = 0, nick = "", bsin = 0;
     try {
       if (stackOrId && stackOrId.id && window.Items) {
         up = window.Items.stackUp(stackOrId);
         nick = window.Items.stackNick(stackOrId);
+        bsin = window.Items.stackSin ? window.Items.stackSin(stackOrId) : 0;
       }
     } catch (e) { }
     let cur = "";
     (p.hotbar || []).forEach((s, i) => {
       if (!s || s.kind !== kind || s.id !== id) return;
-      if (kind === "item" && window.Items && !window.Items.hotbarBindMatches(s, { id, up, nick })) return;
+      if (kind === "item" && window.Items && !window.Items.hotbarBindMatches(s, { id, up, nick, sin: bsin })) return;
       cur = String(i + 1);
     });
-    let h = `<select data-bindkind="${kind}" data-bindid="${id}" data-bindup="${up}" data-bindnick="${nick.replace(/"/g, "&quot;")}" title="Bind to hotkey (1-9 + Space)">`;
+    let h = `<select data-bindkind="${kind}" data-bindid="${id}" data-bindup="${up}" data-bindnick="${nick.replace(/"/g, "&quot;")}" data-bindsin="${bsin}" title="Bind to hotkey (1-9 + Space)">`;
     h += `<option value="">—</option>`;
     for (let i = 1; i <= N; i++) h += `<option value="${i}"${cur === String(i) ? " selected" : ""}>${hotkeyLabel(i - 1)}</option>`;
     return h + "</select>";
@@ -3403,15 +3575,32 @@ window.UI = (() => {
   // consumables act through hotkey-slot binds or their Use buttons instead.
   // Menu-overhaul: the old single tab row mixed VIEW switches (Pockets vs
   // Spells vs Weapon Arts vs Crafting) with FILTER chips (All vs Weapons …),
-  // so new players couldn't tell tabs from items. Now VIEW is big gold pills
-  // on their own row, FILTER is small quiet chips on a second row, ITEMS is
-  // a counted list ("N items · tap to inspect →") and DETAILS is the sidebar.
+  // so new players couldn't tell tabs from items. Now VIEW is the theme's
+  // solid header-band segmented control on its own row (permanent chrome),
+  // FILTER is small quiet outline chips on a second row (subsidiary wash),
+  // ITEMS is a counted list ("N items · tap to inspect →") and DETAILS is
+  // the sidebar.
   // Guildhall + black-market keep their own layouts (left untouched).
   function browserViewOf(o) {
     const t = o && o.state && o.state.tab;
     if (o && o.showSpells && (t === "spells" || t === "techs")) return t;
     if (o && o.showCraft && t === "crafting") return "crafting";
     return "pockets";
+  }
+  // Search hint follows the current view (recipes vs pockets), not just the
+  // browser mode — called on every list paint so tab switches stay correct.
+  function syncSearchPlaceholder(o) {
+    try {
+      if (!o || !o.searchEl) return;
+      if (o.mode === "npc") o.searchEl.placeholder = "🔍 Search their backpack…";
+      else if (o.mode === "give") o.searchEl.placeholder = "🔍 Search your pockets to give…";
+      else if (o.mode === "trade" || o.mode === "counter") o.searchEl.placeholder = "🔍 Search your pockets…";
+      else if (browserViewOf(o) === "crafting") o.searchEl.placeholder = "🔍 Search recipes or ingredients…";
+      else if (browserViewOf(o) === "spells") o.searchEl.placeholder = "🔍 Search spells by name…";
+      else if (browserViewOf(o) === "techs") o.searchEl.placeholder = "🔍 Search weapon arts by name…";
+      else o.searchEl.placeholder = "🔍 Search pockets by name…";
+      o.searchEl.setAttribute("aria-label", o.searchEl.placeholder);
+    } catch (e) { }
   }
   function browserListTitle(o, view) {
     if (o && o.listTitle) return o.listTitle;
@@ -3460,12 +3649,16 @@ window.UI = (() => {
         paintBrowserListSide(o);
         if (o.onTabChange) try { o.onTabChange(); } catch (e) { }
       };
-      vrow.appendChild(mkBtn(`Pockets x${counts.all || 0}`, view === "pockets", "Your carried items (filter below narrows them)", goView("pockets"), true));
+      vrow.appendChild(mkBtn(`🎒 Pockets x${counts.all || 0}`, view === "pockets", "Your carried items (filter below narrows them)", goView("pockets"), true));
       if (o.showSpells) {
-        vrow.appendChild(mkBtn(`Spells x${spellCount(o.owner)}`, view === "spells", "Learned spells — bind them to hotkeys", goView("spells"), true));
-        vrow.appendChild(mkBtn(`Weapon Arts x${techCount(o.owner)}`, view === "techs", "Earned weapon arts (deep + shallow) — actives bind, passives are always on", goView("techs"), true));
+        vrow.appendChild(mkBtn(`📖 Spells x${spellCount(o.owner)}`, view === "spells", "Learned spells — bind them to hotkeys", goView("spells"), true));
+        vrow.appendChild(mkBtn(`⚔️ Weapon Arts x${techCount(o.owner)}`, view === "techs", "Earned weapon arts (deep + shallow) — actives bind, passives are always on", goView("techs"), true));
       }
-      if (o.showCraft) vrow.appendChild(mkBtn("Crafting", view === "crafting", "Brew, forge and enchant here", goView("crafting"), true));
+      if (o.showCraft) {
+        let ready = 0;
+        try { ready = ((window.Items && window.Items.CRAFTS) || []).filter(r => r && window.Items.ITEMS[r.out] && craftAfford(o.owner, r).ok).length; } catch (e) { ready = 0; }
+        vrow.appendChild(mkBtn(`🔨 Crafting${ready > 0 ? ` (${ready} ready)` : ""}`, view === "crafting", "Brew, forge and enchant here", goView("crafting"), true));
+      }
       tabsEl.appendChild(vrow);
       if (view === "pockets") {
         const frow = document.createElement("div");
@@ -3500,6 +3693,13 @@ window.UI = (() => {
     tabsEl.appendChild(frow);
   }
   let invState = { tab: "all", q: "", sel: null };
+  // live reference to the player inventory browser (set by renderInv) so the
+  // paper-doll slots can select their copy in Pockets below for inspection
+  let invBrowserRef = null;
+  // tap-to-assign fallback for touch (no HTML5 drag): tapping a hotbar tile
+  // in the inventory strip arms that slot; the next item/spell row tap binds
+  // there instead of selecting. Null = no slot armed.
+  let invArmedSlot = null;
   const packStates = {}; // npc id -> {tab,q,sel} for their backpack
   const giveStates = {}; // npc id -> {tab,q,sel} for giving from your pockets
   const tradeStates = {}; // peer hash -> {tab,q,sel} for the player trade menu
@@ -3517,7 +3717,7 @@ window.UI = (() => {
     try {
       const it = window.Items.ITEMS[id];
       if (!it) return "misc";
-      if (it.type === "equipment") return it.slot === "weapon" ? "weapons" : "armor";
+      if (it.type === "equipment") return (it.slot === "weapon" || it.slot === "focus") ? "weapons" : "armor";
       if (it.type === "ammo") return "ammo";
       if (it.type === "spellbook") return "books";
      if (it.type === "quest") return "utility";
@@ -3535,14 +3735,21 @@ window.UI = (() => {
     } catch (e) { }
     return "misc";
   }
+  // Foci (wands/staves) read under Weapons only — never Armor.
+  function itemInTab(id, tab) {
+    if (!tab || tab === "all") return true;
+    try { if (itemCatFor(id) === tab) return true; } catch (e) { }
+    return false;
+  }
   function browserStateFor(bucket, key) {
     if (!bucket[key]) bucket[key] = { tab: "all", q: "", sel: null };
     return bucket[key];
   }
   // short property lines for the sidebar (stats, resists, procs, price)
-  // lvlOverride: the worked copy's own levels (unworn stacks don't read the
-  // worn copy's). Omit it and the worn copy's levels apply, as before.
-  function itemStatLines(it, lvlOverride) {
+  // lvlOverride/sinOverride: the worked copy's own levels (unworn stacks
+  // don't read the worn copy's). Omit them and the worn copy's bench levels
+  // apply, as before (sin defaults to 0 — recipe previews, never worked).
+  function itemStatLines(it, lvlOverride, sinOverride) {
     const L = [];
     try {
       if (it.bonus) {
@@ -3563,18 +3770,28 @@ window.UI = (() => {
         try {
           const lvl = (lvlOverride != null) ? lvlOverride
             : ((window.Items && it.id) ? window.Items.gearUpLevel((window.Game && window.Game.G && window.Game.G.player), it.id) : 0);
+          const sin = (sinOverride != null) ? sinOverride : 0;
           const upMax = (window.Items && window.Items.GEAR_UP_MAX) || 5;
-          if (lvl > 0 && it.slot !== "trinket") {
+          const sinMax = (window.Items && window.Items.SIN_MAX) || 5;
+          if ((lvl > 0 || sin > 0) && it.slot !== "trinket") {
             const keys = window.Items.gearUpgradeStats(it.id);
             const lbl = { atk: "ATK", matk: "MATK", def: "DEF", sdef: "SDEF", maxHp: "HP", maxMp: "MP", maxStamina: "ST", spd: "SPD", mpRegen: "MP/s", stRegen: "ST/s" };
             const step = (window.Items && window.Items.GEAR_UP_STEP) || 0.5;
             const eb = keys.map(k => {
-              const v = it.bonus[k] * (1 + lvl * step);
+              const v = it.bonus[k] * (1 + lvl * step) * (1 + sin);
               const r = Math.abs(v) < 10 ? Math.round(v * 10) / 10 : Math.round(v);
               return "+" + r + " " + (lbl[k] || k);
             });
-            if (eb.length) L.push("⬆️ +" + (lvl * (((window.Items && window.Items.GEAR_UP_PCT) || 50))) + "% → " + eb.join(" · ") + "  (" + "●".repeat(lvl) + "○".repeat(Math.max(0, upMax - lvl)) + ")");
+            if (eb.length) {
+              const bench = lvl > 0 ? ("⬆️ +" + (lvl * (((window.Items && window.Items.GEAR_UP_PCT) || 50))) + "%") : "";
+              const smark = sin > 0 ? ("😈×" + (sin + 1)) : "";
+              L.push([bench, smark].filter(Boolean).join(" · ") + " → " + eb.join(" · ") + "  (" + "●".repeat(lvl) + "○".repeat(Math.max(0, upMax - lvl)) + (sin > 0 ? " 😈" + "◆".repeat(sin) + "◇".repeat(Math.max(0, sinMax - sin)) : "") + ")");
+            }
           }
+        } catch (e) { }
+        // sacred steel states its terms on its own card
+        try {
+          if (window.Items && window.Items.isDawnstone && it.id && window.Items.isDawnstone(it.id) && it.slot !== "trinket") L.push("🌟 sacred dawnstone — takes no sin, ever; will not be worn or bound while sin clings to you");
         } catch (e) { }
       }
       const rs = [];
@@ -3604,7 +3821,7 @@ window.UI = (() => {
         if (it.ammo.status) a += " · " + it.ammo.status.type;
         L.push(a);
       }
-      for (const h of [it.statusHit, it.statusHit2]) {
+      for (const h of [it.statusHit, it.statusHit2, it.statusHit3]) {
         if (!h || !h.type) continue;
         let s = h.type + " " + Math.round((h.chance || 0) * 100) + "%";
         if (h.duration) s += " · " + h.duration + "s";
@@ -3620,6 +3837,58 @@ window.UI = (() => {
     } catch (e) { }
     return L;
   }
+  // Core hotbar bind: clear this exact copy's binds (plus any legacy id-only
+  // binds of the same item, which would point at an ambiguous copy), then
+  // seat the copy on slot idx. Shared by the bind dropdowns, drag & drop and
+  // tap-to-assign — they all converge here.
+  function setHotbarBind(owner, kind, sid, bup, bnick, idx, bsin) {
+    if (!owner || !Array.isArray(owner.hotbar)) return -1;
+    owner.hotbar.forEach((s, i) => {
+      if (!s || s.kind !== kind || s.id !== sid) return;
+      // clear this exact copy's binds plus any legacy id-only binds of
+      // the same item (they would point at an ambiguous copy now)
+      if (kind === "item" && window.Items) {
+        const legacy = !(s.up > 0) && !s.nick && !(s.sin > 0);
+        if (!legacy && !window.Items.hotbarBindMatches(s, { id: sid, up: bup, nick: bnick, sin: bsin || 0 })) return;
+      }
+      owner.hotbar[i] = null;
+    });
+    if (!(idx >= 0) || idx >= owner.hotbar.length) return -1;
+    // sacred steel will not even sit in a tainted bearer's hotbar (binds
+    // seat without equipping, so unlike equip() no slot is excluded here)
+    if (kind === "item" && owner && owner.kind !== "npc" && window.Items && window.Items.isDawnstone && window.Items.isDawnstone(sid)) {
+      const dit = window.Items.ITEMS[sid];
+      if (dit && dit.type === "equipment") {
+        let taint = [];
+        try { taint = window.Items.dawnstoneTaintSlots ? window.Items.dawnstoneTaintSlots(owner) : []; } catch (e) { }
+        if (taint && taint.length) {
+          const msg = `🌟 ${invBindName(kind, sid, bup, bnick, bsin)} refuses your hotbar — sin still clings to your worn gear. Shed every sin level (or the sinful gear) before sacred dawnstone will suffer you.`;
+          try { toast(msg, 8000); } catch (e) { }
+          try { dawnstoneAlarm(msg); } catch (e) { }
+          return -1;
+        }
+      }
+    }
+    owner.hotbar[idx] = (kind === "item") ? { kind, id: sid, ...(bup > 0 ? { up: bup } : {}), ...(bnick ? { nick: bnick } : {}), ...((bsin | 0) > 0 ? { sin: (bsin | 0) } : {}) } : { kind, id: sid };
+    // Attack-slot authority: binding a weapon to the DEFAULT slot wields
+    // it immediately; other slots just bind (no re-equip), so the normal
+    // attack never follows a side slot.
+    try {
+      const dd = (owner && owner.kind === "player" && window.Items && window.Items.getDefaultWeaponSlot) ? window.Items.getDefaultWeaponSlot(owner) : 0;
+      if (kind === "item" && idx === dd) {
+        try {
+          const it = window.Items && window.Items.ITEMS[sid];
+          if (it && it.type === "equipment" && it.slot === "weapon" && !window.Items.isEquipped(owner, sid, { id: sid, up: bup, nick: bnick, sin: bsin || 0 })) {
+            const r = window.Items.equip(owner, sid, { id: sid, up: bup, nick: bnick, sin: bsin || 0 });
+            if (r && r.msg) toast(r.msg);
+          }
+        } catch (e) { }
+      }
+    } catch (e) { }
+    // keep the Attack Slot authoritative (clearing the default slot unwields to fists)
+    try { if (owner && owner.kind === "player" && window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(owner); } catch (e) {}
+    return idx;
+  }
   function wireBindSelects(rootEl, owner, onChange) {
     if (!rootEl || !owner || !Array.isArray(owner.hotbar)) return;
     rootEl.querySelectorAll("select[data-bindid]").forEach((sel) => {
@@ -3628,17 +3897,8 @@ window.UI = (() => {
         const bup = Number(sel.getAttribute("data-bindup")) || 0;
         let bnick = "";
         try { bnick = sel.getAttribute("data-bindnick") || ""; } catch (e) { }
+        const bsin = Number(sel.getAttribute("data-bindsin")) || 0;
         const v = sel.value;
-        owner.hotbar.forEach((s, i) => {
-          if (!s || s.kind !== kind || s.id !== sid) return;
-          // clear this exact copy's binds plus any legacy id-only binds of
-          // the same item (they would point at an ambiguous copy now)
-          if (kind === "item" && window.Items) {
-            const legacy = !(s.up > 0) && !s.nick;
-            if (!legacy && !window.Items.hotbarBindMatches(s, { id: sid, up: bup, nick: bnick })) return;
-          }
-          owner.hotbar[i] = null;
-        });
         if (v) {
           let idx = Number(v) - 1;
           // Space binds as the last slot (value N means Space).
@@ -3648,26 +3908,208 @@ window.UI = (() => {
           } catch (e) {}
           if (idx < 0) idx = 0;
           if (idx >= owner.hotbar.length) idx = owner.hotbar.length - 1;
-          owner.hotbar[idx] = (kind === "item") ? { kind, id: sid, ...(bup > 0 ? { up: bup } : {}), ...(bnick ? { nick: bnick } : {}) } : { kind, id: sid };
-          // Attack-slot authority: binding a weapon to the DEFAULT slot wields
-          // it immediately; other slots just bind (no re-equip), so the normal
-          // attack never follows a side slot.
+          setHotbarBind(owner, kind, sid, bup, bnick, idx, bsin);
+        } else {
+          // unbound: clear this exact copy's binds (same copy-identity rule)
+          owner.hotbar.forEach((s, i) => {
+            if (!s || s.kind !== kind || s.id !== sid) return;
+            if (kind === "item" && window.Items) {
+              const legacy = !(s.up > 0) && !s.nick && !(s.sin > 0);
+              if (!legacy && !window.Items.hotbarBindMatches(s, { id: sid, up: bup, nick: bnick, sin: bsin })) return;
+            }
+            owner.hotbar[i] = null;
+          });
+          try { if (owner && owner.kind === "player" && window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(owner); } catch (e) {}
+        }
+        onChange();
+      };
+    });
+  }
+  // ---------- inventory hotbar strip: see + drag-assign binds ----------
+  // Drop MIME for hotbar assigns (item/spell payloads + slot-move payloads).
+  const INVHB_MIME = "application/x-emberhold-bind";
+  function invBindName(kind, id, up, nick, sin) {
+    try {
+      if (kind === "ability") {
+        const ab = (window.CFG && window.CFG.ABILITIES || {})[id];
+        return (ab && ab.name) || id;
+      }
+      if (window.Items) {
+        let nm = window.Items.variantName({ id, up: up || 0, nick: nick || "" });
+        if ((up || 0) > 0) nm += ` +${up * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%`;
+        if ((sin || 0) > 0) nm += ` 😈×${(sin | 0) + 1}`;
+        return nm;
+      }
+    } catch (e) { }
+    return id;
+  }
+  // Seat a drag/tap payload on slot idx (validates the thing is still held).
+  function assignHotbarPayload(payload, idx) {
+    const p = window.Game && window.Game.G.player;
+    if (!p || !(idx >= 0) || !p.hotbar || idx >= p.hotbar.length) return false;
+    if (!payload || (payload.kind !== "item" && payload.kind !== "ability")) return false;
+    try {
+      if (payload.kind === "ability") {
+        if (!((p.abilities || []).includes(payload.id))) { toast("Unknown spell — learn it first."); return false; }
+        setHotbarBind(p, "ability", payload.id, 0, "", idx);
+      } else {
+        let stillThere = false;
+        try { stillThere = (p.inventory || []).some(s => s && s.id === payload.id && window.Items.stackUp(s) === (payload.up || 0) && window.Items.stackNick(s) === (payload.nick || "") && (!window.Items.stackSin || window.Items.stackSin(s) === (payload.sin || 0))); } catch (e) { }
+        if (!stillThere) { toast("That copy is gone from your pockets."); return false; }
+        if (setHotbarBind(p, "item", payload.id, payload.up || 0, payload.nick || "", idx, payload.sin || 0) < 0) return false; // dawnstone refusal already warned
+      }
+    } catch (e) { return false; }
+    try { toast(`${invBindName(payload.kind, payload.id, payload.up, payload.nick, payload.sin)} → ${hotkeyLabel(idx)}`); } catch (e) { }
+    invArmedSlot = null;
+    saveAndRefreshInv();
+    return true;
+  }
+  function invHotbarPayload(ev) {
+    try {
+      const raw = ev.dataTransfer && ev.dataTransfer.getData(INVHB_MIME);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch (e) { return null; }
+  }
+  // Bottom-of-inventory hotbar strip: every slot's key + content at a glance,
+  // and a drop target for item/spell rows (details dropdowns keep working).
+  // Tap a tile to arm it (touch fallback), tap another tile to swap, tap an
+  // item/spell row to bind there. Tiles drag onto tiles to swap. × clears.
+  function renderInvHotbar() {
+    const bar = $("invHotbar");
+    if (!bar) return;
+    const p = window.Game && window.Game.G.player;
+    if (!p) { bar.innerHTML = ""; return; }
+    bar.innerHTML = "";
+    const N = (window.CFG && window.CFG.HOTBAR_SIZE) || 10;
+    let def = 0, off = 3;
+    try { if (window.Items && window.Items.getDefaultWeaponSlot) def = window.Items.getDefaultWeaponSlot(p); } catch (e) { }
+    try { if (window.Items && window.Items.getOffhandSlot) off = window.Items.getOffhandSlot(p); } catch (e) { }
+    for (let i = 0; i < N; i++) {
+      const s = p.hotbar && p.hotbar[i];
+      const d = document.createElement("div");
+      d.className = "invhb" + (i === def ? " atkSlot" : "") + (i === off ? " offSlot" : "") + (invArmedSlot === i ? " armed" : "");
+      const key = document.createElement("small");
+      try { key.textContent = hotkeyLabel(i, def, off); } catch (e) { key.textContent = String(i + 1); }
+      d.appendChild(key);
+      if (s) {
+        let nm = "";
+        try { nm = invBindName(s.kind, s.id, s.up, s.nick, s.sin); } catch (e) { nm = s.id; }
+        try {
+          const ic = document.createElement("span");
+          ic.innerHTML = slotIconImg(s, "hbico");
+          d.appendChild(ic);
+        } catch (e) { }
+        const em = document.createElement("em");
+        em.textContent = nm;
+        d.appendChild(em);
+        if (s.kind === "item") {
           try {
-            const dd = (owner && owner.kind === "player" && window.Items && window.Items.getDefaultWeaponSlot) ? window.Items.getDefaultWeaponSlot(owner) : 0;
-            if (kind === "item" && idx === dd) {
-              try {
-                const it = window.Items && window.Items.ITEMS[sid];
-                if (it && it.type === "equipment" && it.slot === "weapon" && !window.Items.isEquipped(owner, sid, { id: sid, up: bup, nick: bnick })) {
-                  const r = window.Items.equip(owner, sid, { id: sid, up: bup, nick: bnick });
-                  if (r && r.msg) toast(r.msg);
-                }
-              } catch (e) { }
+            const it = window.Items.ITEMS[s.id];
+            if (it && it.type !== "equipment") {
+              const c = document.createElement("span");
+              c.className = "cnt";
+              c.textContent = "×" + window.Items.countItem(p, s.id);
+              d.appendChild(c);
             }
           } catch (e) { }
         }
-        // keep the Attack Slot authoritative (clearing the default slot unwields to fists)
-        try { if (owner && owner.kind === "player" && window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(owner); } catch (e) {}
-        onChange();
+        d.title = nm + " — drag onto another slot to swap; tap a slot then tap here to swap. × clears.";
+        const x = document.createElement("button");
+        x.className = "hbclear";
+        x.textContent = "×";
+        x.title = "Unbind this slot";
+        x.onclick = (ev) => {
+          try { ev.stopPropagation(); } catch (e) { }
+          try { p.hotbar[i] = null; } catch (e) { }
+          try { if (window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(p); } catch (e) { }
+          if (invArmedSlot === i) invArmedSlot = null;
+          saveAndRefreshInv();
+        };
+        d.appendChild(x);
+      } else {
+        const em = document.createElement("em");
+        em.textContent = "— empty —";
+        try { em.style.opacity = "0.6"; } catch (e) { }
+        d.appendChild(em);
+        d.title = "Empty — drag an item or spell here, or tap to arm then tap an item.";
+      }
+      if (i === def) { const t = document.createElement("span"); t.className = "atktag"; t.textContent = "ATK"; d.appendChild(t); }
+      if (i === off) { const t = document.createElement("span"); t.className = "offtag"; t.textContent = "OFF"; d.appendChild(t); }
+      d.onclick = () => {
+        if (invArmedSlot == null) { invArmedSlot = i; renderInvHotbar(); }
+        else if (invArmedSlot === i) { invArmedSlot = null; renderInvHotbar(); }
+        else {
+          const a = invArmedSlot;
+          invArmedSlot = null;
+          try {
+            const tmp = p.hotbar[a];
+            p.hotbar[a] = p.hotbar[i];
+            p.hotbar[i] = tmp;
+          } catch (e) { }
+          try { if (window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(p); } catch (e) { }
+          saveAndRefreshInv();
+        }
+      };
+      d.ondragover = (ev) => { try { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; } catch (e) { } try { d.classList.add("dragover"); } catch (e2) { } };
+      d.ondragleave = () => { try { d.classList.remove("dragover"); } catch (e) { } };
+      d.ondrop = (ev) => {
+        try { ev.preventDefault(); } catch (e) { }
+        try { d.classList.remove("dragover"); } catch (e) { }
+        const pl = invHotbarPayload(ev);
+        if (!pl) return;
+        if (pl.slot != null) {
+          const from = pl.slot;
+          if (!(from >= 0) || from >= p.hotbar.length || from === i) return;
+          invArmedSlot = null;
+          try {
+            const tmp = p.hotbar[from];
+            p.hotbar[from] = p.hotbar[i];
+            p.hotbar[i] = tmp;
+          } catch (e) { }
+          try { if (window.Items && window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(p); } catch (e) { }
+          saveAndRefreshInv();
+          return;
+        }
+        assignHotbarPayload(pl, i);
+      };
+      if (s) {
+        d.draggable = true;
+        d.ondragstart = (ev) => {
+          try {
+            ev.dataTransfer.setData(INVHB_MIME, JSON.stringify({ slot: i }));
+            ev.dataTransfer.effectAllowed = "move";
+          } catch (e) { }
+        };
+      }
+      bar.appendChild(d);
+    }
+  }
+  // Bindable spell/tech rows drag by their bind <select> identity, and take
+  // tap-to-assign when a strip slot is armed. Passive/locked arts render no
+  // select, so they stay put. Player inventory only (party browsers share
+  // the component but bind nothing).
+  function wireAbilityRowDrag(listEl) {
+    if (!listEl) return;
+    listEl.querySelectorAll(".invrow").forEach((d) => {
+      const sel = d.querySelector("select[data-bindid]");
+      if (!sel) return;
+      const pl = { kind: sel.getAttribute("data-bindkind"), id: sel.getAttribute("data-bindid") };
+      if (!pl.kind || !pl.id) return;
+      d.draggable = true;
+      d.ondragstart = (ev) => {
+        try {
+          ev.dataTransfer.setData(INVHB_MIME, JSON.stringify(pl));
+          ev.dataTransfer.effectAllowed = "copy";
+        } catch (e) { }
+        try { d.classList.add("dragging"); } catch (e2) { }
+      };
+      d.ondragend = () => { try { d.classList.remove("dragging"); } catch (e) { } };
+      d.onclick = (ev) => {
+        try {
+          if (ev.target && ev.target.closest && ev.target.closest("button,select,input,a")) return;
+        } catch (e) { }
+        if (invArmedSlot != null) assignHotbarPayload(pl, invArmedSlot);
       };
     });
   }
@@ -3681,7 +4123,7 @@ window.UI = (() => {
     return inv.filter((s) => {
       const it = window.Items.ITEMS[s.id];
       if (!it) return false;
-      if (st.tab !== "all" && itemCatFor(s.id) !== st.tab) return false;
+      if (!itemInTab(s.id, st.tab)) return false;
       if (q) {
         let nm = "";
         try { nm = (window.Items.variantName(s) || "").toLowerCase(); } catch (e) { }
@@ -3702,6 +4144,7 @@ window.UI = (() => {
       let nm = window.Items.variantName(s);
       const up = window.Items.stackUp(s);
       if (up > 0) nm += ` +${up * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%`;
+      try { const _sn = window.Items.stackSin ? window.Items.stackSin(s) : 0; if (_sn > 0) nm += ` 😈x${_sn + 1}`; } catch (e) { }
       nm += " ×" + ((s.n | 0) || 1);
       return nm;
     } catch (e) {
@@ -3755,7 +4198,11 @@ window.UI = (() => {
     try {
       if (ab.kind === "shallow" && window.Entities.effectiveShallowMpCost) {
         const mp = window.Entities.effectiveShallowMpCost(p, id), st = window.Entities.effectiveShallowStamCost(p, id);
-        cost = mp + " MP + " + st + " stamina"; costName = "MP + stamina";
+        cost = mp + " MP + " + st + " stamina"; costName = "per cast";
+      }
+      else if (ab.kind === "technique" && ab.st && window.Entities.effectiveStamCost && window.Entities.effectiveMpCost) {
+        const mp = window.Entities.effectiveMpCost(p, id), st = window.Entities.effectiveStamCost(p, id);
+        cost = mp + " MP + " + st + " stamina"; costName = "per cast";
       }
       else if (ab.kind === "technique" && window.Entities.effectiveStamCost) { cost = window.Entities.effectiveStamCost(p, id); costName = "stamina"; }
       else cost = window.Entities.effectiveMpCost(p, id);
@@ -3818,6 +4265,14 @@ window.UI = (() => {
       if (isTechAbility(id)) continue;
       try { spellRow(listEl, p, id, filt); } catch (e) { }
     }
+    try {
+      if (q && !listEl.querySelector(".invrow")) {
+        const none = document.createElement("div");
+        none.className = "invempty";
+        none.textContent = "No spells match that search.";
+        listEl.appendChild(none);
+      }
+    } catch (e) { }
     try {
       const unk = window.Items.unknownTomes(p);
       if (unk.length) {
@@ -3916,6 +4371,14 @@ window.UI = (() => {
         listEl.appendChild(d);
       }
     } catch (e) { }
+    try {
+      if (q && !listEl.querySelector(".invrow")) {
+        const none = document.createElement("div");
+        none.className = "invempty";
+        none.textContent = "No weapon arts match that search.";
+        listEl.appendChild(none);
+      }
+    } catch (e) { }
     wireBindSelects(listEl, p, () => saveAndRefreshInv());
     sideEl.innerHTML = "";
     const e = document.createElement("div");
@@ -3924,36 +4387,338 @@ window.UI = (() => {
     sideEl.appendChild(e);
   }
  // craft recipe list (the "craftables" tab content for the player inventory)
- function renderCraftList(listEl, p) {
-   listEl.innerHTML = "";
-    const groups = [["base", "🧱 Base-building"], ["field", "🌿 Fieldcraft"], ["forge", "⚒️ Forge"], ["enchant", "✨ Enchant"]];
-   for (const [cat, label] of groups) {
-     const list = window.Items.CRAFTS.filter(r => (r.cat || "field") === cat);
-     if (!list.length) continue;
-     const h = document.createElement("h4");
-      h.textContent = cat === "base" ? "Base-building" : cat === "field" ? "Fieldcraft" : cat === "forge" ? "Forge" : "Enchant";
-     h.style.margin = "8px 0 2px";
-     listEl.appendChild(h);
-      for (const r of list) {
+  // Where a raw material comes from (short hint shown next to a missing
+  // ingredient; falls back to "found in the wilds"). Intermediates that are
+  // themselves craftable get a "craft it →" jump button instead (see below).
+  const MAT_HINT = {
+    wood: "chop trees", stone: "loot chests", herb: "gather wild herbs",
+    iron_ore: "miners & smiths, goblins", silver_ore: "crypt-haunters", mythril_ore: "delve floors 3+",
+    dragon_bone: "dragons (delve 6+)", dragon_horn: "dragons (delve 6+)",
+    wolf_hide: "wolves & beasts",
+    frostwood_log: "delve floors 3+", emberwood_log: "volcanic growths", yggdrasil_branch: "delve floors 6+",
+    ruby_gem: "deep chests", sapphire_gem: "deep chests", emerald_gem: "deep chests",
+    rime_crystal: "yetis & winter ghosts", ember_core: "phoenixes", storm_feather: "thunder-birds",
+    tide_pearl: "deep-water hunters", holy_bead: "crypt-saints & priests", unicorn_hair: "unicorns",
+    clay: "rivers & markets", quartz_crystal: "markets & chests",
+    brick: "craft it", plank_bundle: "craft it", glass_pane: "craft it",
+    sage_herb: "gather / herbalists", cinder_herb: "gather / herbalists",
+    calm_herb: "gather / herbalists", bright_herb: "gather / herbalists",
+  };
+  function matHint(id) {
+    try {
+      if (MAT_HINT[id]) return MAT_HINT[id];
+      const it = window.Items.ITEMS[id];
+      if (it && it.type === "material") return "found in the wilds";
+    } catch (e) { }
+    return "";
+  }
+  // Affordability of one recipe: {ok, missing:[{id,need,have}], max}.
+  function craftAfford(p, r) {
+    let max = Infinity, ok = true;
+    const missing = [];
+    try {
+      for (const [id, n] of Object.entries(r.cost || {})) {
+        const have = window.Items.countItem(p, id);
+        if (have < n) { ok = false; missing.push({ id, need: n, have }); }
+        max = Math.min(max, Math.floor(have / n));
+      }
+    } catch (e) { ok = false; max = 0; }
+    if (!isFinite(max) || max < 0) max = 0;
+    return { ok, missing, max };
+  }
+  function recipeByOut(id) {
+    try { return (window.Items.CRAFTS || []).find(r => r.out === id) || null; } catch (e) { return null; }
+  }
+  // Bulk craft: one sound + one loot popup for the whole batch.
+  function craftMany(p, r, n) {
+    n = Math.max(1, Math.min(n | 0 || 1, 99));
+    let made = 0, fail = null;
+    for (let i = 0; i < n; i++) {
+      const rr = window.Items.craft(p, r.id, { quiet: true });
+      if (!rr || !rr.ok) { fail = rr; break; }
+      made += (rr.n | 0) || r.n || 1;
+    }
+    if (!made) { const m = (fail && fail.msg) || "Can't craft that."; toast(m); return false; }
+    try { window.Sfx.coin(); } catch (e) { }
+    try { if (window.Game && window.Game.announceLoot) window.Game.announceLoot("🔨 Crafted", 0, [{ id: r.out, n: made }]); } catch (e) { }
+    try { if (p && p.kind !== "npc" && window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("craft"); } catch (e) { }
+    const out = window.Items.ITEMS[r.out];
+    toast(`Crafted ${made}x ${(out && out.name) || r.out}.`);
+    saveAndRefreshInv();
+    return true;
+  }
+  // Wield THIS copy as the default attack weapon (bind into a hotbar slot,
+  // make it the default, equip it). Shared by the sidebar's ⚔️ button and
+  // the inventory row's inline Wield button. Always toasts; returns true so
+  // the caller re-renders.
+  function wieldDefaultWeapon(owner, stack) {
+    const id = stack && stack.id;
+    if (!owner || !id) return false;
+    // foci never touch the default slot — they work from the FOCUS slot
+    try {
+      const fit = window.Items && window.Items.ITEMS && window.Items.ITEMS[id];
+      if (fit && (fit.slot === "focus" || fit.wand || fit.staff)) {
+        let r = null;
+        try { r = window.Items.equip(owner, id, stack); } catch (e) { r = { ok: false, msg: "Nothing happens." }; }
+        toast((r && r.msg) || "Equipped.");
+        return true;
+      }
+    } catch (e) { }
+    let up = 0, nick = "", wsin = 0;
+    try { up = window.Items.stackUp(stack); nick = window.Items.stackNick(stack); wsin = window.Items.stackSin ? window.Items.stackSin(stack) : 0; } catch (e) { }
+    let dname = id;
+    try { dname = window.Items.variantName(stack); } catch (e) { try { dname = (window.Items.ITEMS[id] || {}).name || id; } catch (e2) { } }
+    // seating a sacred blade for a tainted bearer is refused outright.
+    // Wielding lands in the weapon slot, so a tainted weapon copy being
+    // replaced is purification (same exclusion as equip()).
+    if (owner && owner.kind !== "npc" && window.Items && window.Items.isDawnstone && window.Items.isDawnstone(id)) {
+      const wit = window.Items.ITEMS[id];
+      if (wit && wit.type === "equipment" && !(wit.slot === "focus" || wit.wand || wit.staff)) {
+        let wtaint = [];
+        try { wtaint = window.Items.dawnstoneTaintSlots ? window.Items.dawnstoneTaintSlots(owner) : []; } catch (e) { }
+        if (wtaint && wtaint.filter(s => s !== "weapon").length) {
+          const wmsg = `🌟 ${dname} refuses you — sin still clings to your worn gear. Shed every sin level (or the sinful gear) before sacred dawnstone will suffer you as its bearer.`;
+          try { toast(wmsg, 8000); } catch (e) { }
+          try { dawnstoneAlarm(wmsg); } catch (e) { }
+          return true;
+        }
+      }
+    }
+    // already bound somewhere? that slot becomes the default. Otherwise
+    // bind THIS copy into the current default slot, then wield it.
+    let idx = -1;
+    try {
+      (owner.hotbar || []).forEach((s, i) => {
+        if (idx >= 0 || !s || s.kind !== "item" || s.id !== id) return;
+        if (window.Items && !window.Items.hotbarBindMatches(s, stack)) return;
+        idx = i;
+      });
+    } catch (e) { }
+    if (idx < 0) {
+      try { idx = window.Items.getDefaultWeaponSlot(owner); } catch (e) { idx = 0; }
+      if (!(idx >= 0) || idx >= owner.hotbar.length) {
+        try { idx = (window.Items && window.Items.firstFreeHotbarSlot) ? window.Items.firstFreeHotbarSlot(owner) : (owner.hotbar || []).findIndex(s => !s); } catch (e2) { idx = -1; }
+      }
+      if (!(idx >= 0) || idx >= owner.hotbar.length) { toast("Hotbar full — free a slot in 🎒 Inventory first."); return true; }
+      owner.hotbar.forEach((s, i) => {
+        if (!s || s.kind !== "item" || s.id !== id) return;
+        if (window.Items && !window.Items.hotbarBindMatches(s, stack)) return;
+        owner.hotbar[i] = null;
+      });
+      owner.hotbar[idx] = { kind: "item", id, ...(up > 0 ? { up } : {}), ...(nick ? { nick } : {}), ...(wsin > 0 ? { sin: wsin } : {}) };
+      try { if (window.Items.setDefaultWeaponSlot) window.Items.setDefaultWeaponSlot(owner, idx); } catch (e) { }
+    } else {
+      try { if (window.Items.setDefaultWeaponSlot) window.Items.setDefaultWeaponSlot(owner, idx); } catch (e) { }
+    }
+    try {
+      if (!window.Items.isEquipped(owner, id, stack)) {
+        const r = window.Items.equip(owner, id, stack);
+        if (r && r.msg) { toast(r.msg); return true; }
+      }
+    } catch (e) { }
+    try { if (window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(owner); } catch (e) { }
+    toast("⚔️ " + dname + " is now your default weapon (slot " + (idx + 1) + ").");
+    return true;
+  }
+  // Recipes: affordable-first, selectable rows with have/need cost chips,
+  // source hints for missing ingredients, and a details sidebar.
+  function renderCraftList(listEl, p, st, o) {
+    try { listEl.innerHTML = ""; } catch (e) { return; }
+    st = st || {};
+    const q = (st.q || "").trim().toLowerCase();
+    const readyOnly = !!st.craftReady;
+    const all = ((window.Items && window.Items.CRAFTS) || []).filter(r => r && window.Items.ITEMS[r.out]);
+    let ready = 0;
+    const rows = [];
+    for (const r of all) {
+      const a = craftAfford(p, r);
+      if (a.ok) ready++;
+      if (readyOnly && !a.ok) continue;
+      if (q) {
         const out = window.Items.ITEMS[r.out];
-        if (!out) continue;
-        const cost = Object.entries(r.cost).map(function (pair) {
-          var id = pair[0], n = pair[1];
-          var nm = (window.Items.ITEMS[id] || {}).name || id;
-          return window.Items.countItem(p, id) + "/" + n + " " + nm;
-        }).join(" + ");
+        const hay = ((r.name || "") + " " + ((out && out.name) || "") + " " + Object.keys(r.cost || {}).map(id => ((window.Items.ITEMS[id] || {}).name || id)).join(" ")).toLowerCase();
+        if (!q.split(/\s+/).every(w => hay.includes(w))) continue;
+      }
+      rows.push({ r, a });
+    }
+    const catOrd = { field: 0, forge: 1, base: 2, enchant: 3 };
+    rows.sort((x, y) => ((y.a.ok ? 1 : 0) - (x.a.ok ? 1 : 0)) || ((catOrd[x.r.cat || "field"] || 0) - (catOrd[y.r.cat || "field"] || 0)) || String(x.r.name).localeCompare(String(y.r.name)));
+    // header: ready count + craftable-only toggle
+    const bar = document.createElement("div");
+    bar.className = "craftbar";
+    const cnt = document.createElement("b");
+    cnt.textContent = ready > 0 ? `✓ ${ready} craftable now` : "Nothing craftable — gather more";
+    bar.appendChild(cnt);
+    const tg = document.createElement("button");
+    tg.className = "ghost craftchip" + (readyOnly ? " on" : "");
+    tg.textContent = readyOnly ? "✓ Craftable only" : "Show craftable only";
+    tg.title = "Hide recipes you can't afford yet";
+    tg.onclick = () => { st.craftReady = !st.craftReady; renderCraftList(listEl, p, st, o); };
+    bar.appendChild(tg);
+    listEl.appendChild(bar);
+    if (!rows.length) {
+      const e = document.createElement("div");
+      e.className = "invempty";
+      e.textContent = q ? "No recipes match that search." : (readyOnly ? "Nothing craftable yet — untick the filter or gather more." : "No recipes.");
+      listEl.appendChild(e);
+      return;
+    }
+    const groups = [["field", "🌿 Fieldcraft"], ["forge", "⚒️ Forge"], ["base", "🧱 Base-building"], ["enchant", "✨ Enchant"]];
+    for (const [cat] of groups) {
+      const list = rows.filter(x => (x.r.cat || "field") === cat);
+      if (!list.length) continue;
+      const h = document.createElement("h4");
+      h.textContent = cat === "base" ? "Base-building" : cat === "field" ? "Fieldcraft" : cat === "forge" ? "Forge" : "Enchant";
+      h.style.margin = "8px 0 2px";
+      listEl.appendChild(h);
+      for (const { r, a } of list) {
         const d = document.createElement("div");
-        d.className = "invrow";
-        d.style.cursor = "default";
+        d.className = "invrow" + (st.craftSel === r.id ? " sel" : "") + (a.ok ? " craftready" : " craftlack");
         d.innerHTML = '<span class="invicon"></span><span class="invname"></span><span class="invact"></span>';
         try { window.Icons.set(d.querySelector(".invicon"), "item", r.out); } catch (e) { }
-        d.querySelector(".invname").textContent = r.name + ": " + r.n + "× " + out.name + " (" + cost + ")";
+        const nm = d.querySelector(".invname");
+        nm.textContent = r.name;
+        // cost chips: green = have, red = missing
+        const chips = document.createElement("span");
+        chips.className = "costchips";
+        for (const [id, n] of Object.entries(r.cost || {})) {
+          const have = window.Items.countItem(p, id);
+          const c = document.createElement("span");
+          c.className = "costchip " + (have >= n ? "costhave" : "costlack");
+          const iname = ((window.Items.ITEMS[id] || {}).name || id);
+          c.textContent = `${have}/${n} ${iname}`;
+          if (have < n) {
+            const mk = recipeByOut(id);
+            c.title = mk ? `${iname}: ${matHint(id)} — or craft it` : `${iname}: ${matHint(id)}`;
+          } else c.title = `${iname} ✓`;
+        chips.appendChild(c);
+        }
+        nm.appendChild(document.createElement("br"));
+        nm.appendChild(chips);
+        // missing-ingredient hints: where to get it, or jump to craft it
+        if (!a.ok && a.missing.length) {
+          const hint = document.createElement("div");
+          hint.className = "craftneed";
+          let first = true;
+          for (const m of a.missing.slice(0, 3)) {
+            const mk = recipeByOut(m.id);
+            const iname = ((window.Items.ITEMS[m.id] || {}).name || m.id);
+            if (!first) hint.appendChild(document.createTextNode(" · "));
+            first = false;
+            if (mk && mk.id !== r.id) {
+              hint.appendChild(document.createTextNode(`need ${iname} (`));
+              const jb = document.createElement("button");
+              jb.className = "ghost recjump";
+              jb.textContent = `craft ${iname} →`;
+              jb.title = `Jump to ${mk.name}`;
+              jb.onclick = (ev) => { try { ev.stopPropagation(); } catch (e) { } st.craftSel = mk.id; renderCraftList(listEl, p, st, o); try { paintBrowserListSide(o); } catch (e) { } };
+              hint.appendChild(jb);
+              hint.appendChild(document.createTextNode(")"));
+            } else {
+              const hsrc = matHint(m.id);
+              hint.appendChild(document.createTextNode(`need ${iname}${hsrc ? " — " + hsrc : ""}`));
+            }
+          }
+          nm.appendChild(hint);
+        }
+        const act = d.querySelector(".invact");
         const b = document.createElement("button");
-        b.textContent = "Craft";
-        b.onclick = () => { const rr = window.Items.craft(p, r.id); toast(rr.msg); saveAndRefreshInv(); };
-        d.querySelector(".invact").appendChild(b);
+        b.textContent = a.ok ? (a.max > 1 ? `Craft ×${Math.min(a.max, 99)}` : "Craft") : "Craft";
+        b.title = a.ok ? `Craft ${r.name}` : "Missing ingredients (see the red chips)";
+        b.onclick = (ev) => { try { ev.stopPropagation(); } catch (e) { } craftMany(p, r, a.ok ? Math.min(a.max, 99) : 1); };
+        act.appendChild(b);
+        d.onclick = () => { st.craftSel = (st.craftSel === r.id) ? null : r.id; renderCraftList(listEl, p, st, o); try { paintBrowserListSide(o); } catch (e) { } };
         listEl.appendChild(d);
       }
+    }
+  }
+  // Recipe details sidebar: what it makes, cost breakdown, bulk buttons.
+  function renderCraftSide(sideEl, p, r, o) {
+    try { sideEl.innerHTML = ""; } catch (e) { return; }
+    const dh = document.createElement("div");
+    dh.className = "menu-eyebrow items";
+    dh.textContent = "Details — what it makes";
+    sideEl.appendChild(dh);
+    if (!r) {
+      const e = document.createElement("div");
+      e.className = "invempty";
+      e.textContent = "Pick a recipe to see what it makes and what it costs. Finished gear lands in its own tab above.";
+      sideEl.appendChild(e);
+      return;
+    }
+    const out = (window.Items.ITEMS[r.out]) || { name: r.out, desc: "" };
+    const a = craftAfford(p, r);
+    const head = document.createElement("h4");
+    try { head.innerHTML = (window.Icons ? window.Icons.img("item", r.out, 20) : "") + " "; } catch (e) { }
+    try {
+      const tx = document.createElement("span");
+      tx.textContent = `${r.name} → ${r.n}× ${out.name}`;
+      head.appendChild(tx);
+    } catch (e) { }
+    sideEl.appendChild(head);
+    if (out.desc) {
+      const dd = document.createElement("div");
+      dd.className = "sub";
+      dd.textContent = out.desc;
+      sideEl.appendChild(dd);
+    }
+    try {
+      for (const line of itemStatLines(out)) {
+        const s = document.createElement("div");
+        s.className = "statline";
+        s.textContent = line;
+        sideEl.appendChild(s);
+      }
+    } catch (e) { }
+    try {
+      if (window.Items.isHellOnly && window.Items.isHellOnly(r.out)) {
+        const hl = document.createElement("div");
+        hl.className = "statline craftlock";
+        hl.textContent = "🔥 Hell only — forge it in hell (its embers die anywhere else).";
+        sideEl.appendChild(hl);
+      }
+    } catch (e) { }
+    // cost breakdown with have/need coloring + source hints
+    for (const [id, n] of Object.entries(r.cost || {})) {
+      const have = window.Items.countItem(p, id);
+      const iname = ((window.Items.ITEMS[id] || {}).name || id);
+      const line = document.createElement("div");
+      line.className = "statline";
+      const chip = document.createElement("span");
+      chip.className = "costchip " + (have >= n ? "costhave" : "costlack");
+      chip.textContent = `${have}/${n} ${iname}`;
+      line.appendChild(chip);
+      if (have < n) {
+        const mk = recipeByOut(id);
+        if (mk && mk.id !== r.id) {
+          line.appendChild(document.createTextNode(" "));
+          const jb = document.createElement("button");
+          jb.className = "ghost recjump";
+          jb.textContent = `craft ${iname} →`;
+          jb.title = `Jump to ${mk.name}`;
+          jb.onclick = () => { try { if (o && o.state) o.state.craftSel = mk.id; } catch (e) { } try { paintBrowserListSide(o); } catch (e) { } };
+          line.appendChild(jb);
+        } else {
+          const hsrc = matHint(id);
+          if (hsrc) line.appendChild(document.createTextNode(` — ${hsrc}`));
+        }
+      }
+      sideEl.appendChild(line);
+    }
+    const btns = document.createElement("div");
+    btns.className = "sidebtns";
+    sideEl.appendChild(btns);
+    const one = document.createElement("button");
+    one.textContent = "🔨 Craft ×1";
+    one.title = a.ok ? `Craft ${r.name}` : "Missing ingredients";
+    one.onclick = () => craftMany(p, r, 1);
+    btns.appendChild(one);
+    if (a.max > 1) {
+      const mx = document.createElement("button");
+      mx.textContent = `🔨 Craft max (×${Math.min(a.max, 99)})`;
+      mx.title = `Craft as many as your ingredients allow (${Math.min(a.max, 99)} crafts)`;
+      mx.onclick = () => craftMany(p, r, Math.min(a.max, 99));
+      btns.appendChild(mx);
     }
   }
   // sidebar detail + buttons. stack: the selected inventory ROW (one copy-
@@ -3975,13 +4740,14 @@ window.UI = (() => {
     }
     const up = (() => { try { return window.Items.stackUp(stack); } catch (e) { return 0; } })();
     const nick = (() => { try { return window.Items.stackNick(stack); } catch (e) { return ""; } })();
+    const sin = (() => { try { return window.Items.stackSin ? window.Items.stackSin(stack) : 0; } catch (e) { return 0; } })();
     const n = (stack.n | 0) || 1;
     const dname = (() => { try { return window.Items.variantName(stack); } catch (e) { return it.name; } })();
     const head = document.createElement("h4");
     try { head.innerHTML = (window.Icons ? window.Icons.img("item", id, 20) : "") + " "; } catch (e) { }
     try {
       const tx = document.createElement("span");
-      tx.textContent = (nick ? `"${nick}"${it.name !== nick ? ` (${it.name})` : ""}` : it.name) + (n > 1 ? " ×" + n : "") + (up > 0 ? ` +${up * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%` : "");
+      tx.textContent = (nick ? `"${nick}"${it.name !== nick ? ` (${it.name})` : ""}` : it.name) + (n > 1 ? " ×" + n : "") + (up > 0 ? ` +${up * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%` : "") + (sin > 0 ? ` 😈x${sin + 1}` : "");
       head.appendChild(tx);
     } catch (e) { }
     sideEl.appendChild(head);
@@ -3989,7 +4755,7 @@ window.UI = (() => {
     desc.className = "sub";
     desc.textContent = it.desc || "";
     sideEl.appendChild(desc);
-    for (const line of itemStatLines(it, up)) {
+    for (const line of itemStatLines(it, up, sin)) {
       const d = document.createElement("div");
       d.className = "statline";
       d.textContent = line;
@@ -4006,6 +4772,29 @@ window.UI = (() => {
         sideEl.appendChild(v);
       }
     } catch (e) { }
+    // Materials point at what they become: jump straight to the recipe.
+    try {
+      if (mode === "player" && o && o.state && ((window.Items && window.Items.CRAFTS) || []).some(r => r.cost && r.cost[id])) {
+        const uses = window.Items.CRAFTS.filter(r => r.cost && r.cost[id]);
+        const u = document.createElement("div");
+        u.className = "statline craftuses";
+        u.textContent = `🔨 Becomes (${uses.length}): `;
+        uses.slice(0, 6).forEach((r) => {
+          const jb = document.createElement("button");
+          jb.className = "ghost recjump";
+          jb.textContent = r.name;
+          jb.title = "Open this recipe in 🔨 Crafting";
+          jb.onclick = () => { try { o.state.tab = "crafting"; o.state.craftSel = r.id; o.state.q = ""; if (o.searchEl) o.searchEl.value = ""; renderBrowserTabs(o); paintBrowserListSide(o); } catch (e) { } };
+          u.appendChild(jb);
+        });
+        if (uses.length > 6) {
+          const more = document.createElement("span");
+          more.textContent = ` +${uses.length - 6} more`;
+          u.appendChild(more);
+        }
+        sideEl.appendChild(u);
+      }
+    } catch (e) { }
     if (mode === "player" && stackWornMark(owner, stack)) {
       const e = document.createElement("div");
       e.className = "statline";
@@ -4018,7 +4807,7 @@ window.UI = (() => {
         const sl = it.slot;
         if (sl && window.Items.wornVariantOf) {
           const wv = window.Items.wornVariantOf(owner, sl);
-          mine = (wv.up === up && wv.nick === nick);
+          mine = (wv.up === up && wv.nick === nick && (wv.sin == null || wv.sin === sin));
         }
       } catch (e) { }
       if (mine) {
@@ -4043,55 +4832,14 @@ window.UI = (() => {
     };
     const sealed = it.quest || it.type === "quest";
     if (mode === "player") {
-      if (it.type === "equipment" && (it.slot === "armor" || it.slot === "trinket" || it.slot === "shield")) {
+      if (it.type === "equipment" && (it.slot === "armor" || it.slot === "trinket" || it.slot === "shield" || it.slot === "focus")) {
         const worn = stackWornMark(owner, stack);
         addBtn(worn ? "Unequip" : "Equip", () => {
           const r = worn ? window.Items.unequip(owner, it.slot) : window.Items.equip(owner, id, stack);
           toast(r.msg); o.onChange();
-        }, false, it.slot === "shield" ? "Wear this shield: passive +DEF/+SDEF, and Q parries at 1/20 x tier with it in your off-hand slot" : undefined);
+        }, false, it.slot === "shield" ? "Wear this shield: passive +DEF/+SDEF, and Q parries at 1/20 x tier with it in your off-hand slot" : (it.slot === "focus" ? "Wear this focus in the FOCUS slot — its discounts and power apply, and landed spells feed its tree" : undefined));
       } else if (it.type === "equipment") {
-        addBtn("⚔️ Default weapon", () => {
-          // already bound somewhere? that slot becomes the default. Otherwise
-          // bind THIS copy into the current default slot, then wield it.
-          let idx = -1;
-          try {
-            (owner.hotbar || []).forEach((s, i) => {
-              if (idx >= 0 || !s || s.kind !== "item" || s.id !== id) return;
-              if (window.Items && !window.Items.hotbarBindMatches(s, stack)) return;
-              idx = i;
-            });
-          } catch (e) { }
-          if (idx < 0) {
-            // Not bound anywhere: bind into the current default slot — or,
-            // when the Attack slot is "No slot" (or otherwise unusable), the
-            // first free non-Off-hand slot (never write hotbar[-1] / clobber
-            // slot 1 blindly). Re-arming from "No slot" is deliberate, so the
-            // new slot becomes the default.
-            try { idx = window.Items.getDefaultWeaponSlot(owner); } catch (e) { idx = 0; }
-            if (!(idx >= 0) || idx >= owner.hotbar.length) {
-              try { idx = (window.Items && window.Items.firstFreeHotbarSlot) ? window.Items.firstFreeHotbarSlot(owner) : (owner.hotbar || []).findIndex(s => !s); } catch (e2) { idx = -1; }
-            }
-            if (!(idx >= 0) || idx >= owner.hotbar.length) { toast("Hotbar full — free a slot in 🎒 Inventory first."); o.onChange(); return; }
-            owner.hotbar.forEach((s, i) => {
-              if (!s || s.kind !== "item" || s.id !== id) return;
-              if (window.Items && !window.Items.hotbarBindMatches(s, stack)) return;
-              owner.hotbar[i] = null;
-            });
-            owner.hotbar[idx] = { kind: "item", id, ...(up > 0 ? { up } : {}), ...(nick ? { nick } : {}) };
-            try { if (window.Items.setDefaultWeaponSlot) window.Items.setDefaultWeaponSlot(owner, idx); } catch (e) { }
-          } else {
-            try { if (window.Items.setDefaultWeaponSlot) window.Items.setDefaultWeaponSlot(owner, idx); } catch (e) { }
-          }
-          try {
-            if (!window.Items.isEquipped(owner, id, stack)) {
-              const r = window.Items.equip(owner, id, stack);
-              if (r && r.msg) { toast(r.msg); o.onChange(); return; }
-            }
-          } catch (e) { }
-          try { if (window.Items.syncPlayerAttackWeapon) window.Items.syncPlayerAttackWeapon(owner); } catch (e) { }
-          toast("⚔️ " + dname + " is now your default weapon (slot " + (idx + 1) + ").");
-          o.onChange();
-        }, false, "Make this copy your default attack weapon (attack button / click / Space use it)");
+        addBtn("⚔️ Default weapon", () => { if (wieldDefaultWeapon(owner, stack)) o.onChange(); }, false, "Make this copy your default attack weapon (attack button / click / Space use it)");
         const h = document.createElement("div");
         h.className = "sub";
         try {
@@ -4149,11 +4897,11 @@ window.UI = (() => {
       }
     } else if (mode === "npc") {
       const npc = owner;
-      let worn = !!(npc.equipment && (npc.equipment.weapon === id || npc.equipment.armor === id || npc.equipment.trinket === id));
+      let worn = !!(npc.equipment && (npc.equipment.weapon === id || npc.equipment.armor === id || npc.equipment.trinket === id || npc.equipment.shield === id || npc.equipment.focus === id));
       try {
         if (worn && it.slot && window.Items.wornVariantOf) {
           const wv = window.Items.wornVariantOf(npc, it.slot);
-          worn = (wv.up === up && wv.nick === nick);
+          worn = (wv.up === up && wv.nick === nick && (wv.sin == null || wv.sin === sin));
         }
       } catch (e) { }
       if (it.type === "equipment") {
@@ -4193,58 +4941,79 @@ window.UI = (() => {
       // side can answer (counter-give) before the first side approves.
       // Copies travel whole: bench-work and names arrive with the gift.
       const peer = o.tradePeer;
-      const vv = { up, nick };
-      addBtn("🎁 Give 1", async () => {
+      const vv = { up, nick, ...(sin > 0 ? { sin } : {}) };
+      // quantity picker: any 1..stack-size (no prompt() anywhere) — the two
+      // buttons below act on the picked amount
+      const qw = document.createElement("span");
+      qw.style.cssText = "display:inline-flex;gap:4px;align-items:center;font-size:12px";
+      const qm = document.createElement("button");
+      qm.textContent = "−"; qm.title = "Fewer";
+      const qv = document.createElement("input");
+      qv.type = "number"; qv.min = "1"; qv.max = String(n); qv.value = String(n);
+      qv.style.cssText = "width:56px;background:#0d141b;color:#fff;border:1px solid #3a4a5a;border-radius:6px;padding:5px;font-size:12px";
+      qv.title = "How many of this copy (1–" + n + ")";
+      const qp = document.createElement("button");
+      qp.textContent = "+"; qp.title = "More";
+      const qval = () => Math.max(1, Math.min(n, Math.round(Number(qv.value) || 1) || 1));
+      qm.onclick = () => { qv.value = String(Math.max(1, qval() - 1)); };
+      qp.onclick = () => { qv.value = String(Math.min(n, qval() + 1)); };
+      qw.appendChild(qm); qw.appendChild(qv); qw.appendChild(qp);
+      btns.appendChild(qw);
+      const qn = document.createElement("span");
+      qn.style.cssText = "font-size:11px;opacity:0.75";
+      qn.textContent = "of " + n;
+      btns.appendChild(qn);
+      addBtn("🎁 Give", async () => {
+        const k = qval();
+        if (k >= n && n > 1 && !confirm("Give all " + n + "× " + dname + " to " + tradePeerShort(peer) + "?")) return;
         try {
-          await window.MP.give(peer, id, 1, null, vv);
-          sysBubbleSafe(`*You give ${tradePeerShort(peer)} 1× ${dname}.*`);
+          await window.MP.give(peer, id, k, null, vv);
+          if (k >= n && o.state) o.state.sel = null;
+          sysBubbleSafe(`*You give ${tradePeerShort(peer)} ${tradeLeg(id, k, vv)}.*`);
           updateHUD(); updateHotbar(); o.onChange();
         } catch (e) { toast("⚠️ " + (e.message || "Give failed."), 4000); }
-      }, false, "Give 1 of this copy instantly (no strings)");
-      if (n > 1) {
-        addBtn("🎁 Give all", async () => {
-          if (!confirm("Give all " + n + "× " + dname + " to " + tradePeerShort(peer) + "?")) return;
-          try {
-            await window.MP.give(peer, id, n, null, vv);
-            if (o.state) o.state.sel = null;
-            sysBubbleSafe(`*You give ${tradePeerShort(peer)} ${n}× ${dname}.*`);
-            updateHUD(); updateHotbar(); o.onChange();
-          } catch (e) { toast("⚠️ " + (e.message || "Give failed."), 4000); }
-        }, true, "Give this whole row instantly");
-        addBtn("⚖️ Offer all", async () => {
-          try {
-            window.MP.tradeOffer(peer, id, n, vv);
-            toast("⚖️ Offered " + n + "× " + dname + " — they can give something back, then you approve.", 5000);
-            o.onChange();
-          } catch (e) { toast("⚠️ " + (e.message || "Offer failed."), 4000); }
-        }, false, "Offer this whole row for trade");
-      }
-      addBtn("⚖️ Offer 1", async () => {
+      }, false, "Give the picked amount instantly (no strings)");
+      addBtn("⚖️ Offer", async () => {
+        const k = qval();
         try {
-          window.MP.tradeOffer(peer, id, 1, vv);
-          toast("⚖️ Offered 1× " + dname + " — they can give something back, then you approve.", 5000);
+          window.MP.tradeOffer(peer, id, k, vv);
+          toast("⚖️ Offered " + tradeLeg(id, k, vv) + " — they can give something back, then you approve.", 5000);
           o.onChange();
         } catch (e) { toast("⚠️ " + (e.message || "Offer failed."), 4000); }
-      }, false, "Offer 1 of this copy for trade (they answer, you approve)");
+      }, false, "Offer the picked amount for trade (they answer, you approve)");
     } else if (mode === "counter") {
       // answering an incoming offer: pick what to give back for THEIR item
       const offerId = o.offerId;
-      const vv = { up, nick };
-      addBtn("↩️ Counter ×1", async () => {
+      const vv = { up, nick, ...(sin > 0 ? { sin } : {}) };
+      // quantity picker: any 1..stack-size back
+      const qw = document.createElement("span");
+      qw.style.cssText = "display:inline-flex;gap:4px;align-items:center;font-size:12px";
+      const qm = document.createElement("button");
+      qm.textContent = "−"; qm.title = "Fewer";
+      const qv = document.createElement("input");
+      qv.type = "number"; qv.min = "1"; qv.max = String(n); qv.value = String(n);
+      qv.style.cssText = "width:56px;background:#0d141b;color:#fff;border:1px solid #3a4a5a;border-radius:6px;padding:5px;font-size:12px";
+      qv.title = "How many of this copy to offer back (1–" + n + ")";
+      const qp = document.createElement("button");
+      qp.textContent = "+"; qp.title = "More";
+      const qval = () => Math.max(1, Math.min(n, Math.round(Number(qv.value) || 1) || 1));
+      qm.onclick = () => { qv.value = String(Math.max(1, qval() - 1)); };
+      qp.onclick = () => { qv.value = String(Math.min(n, qval() + 1)); };
+      qw.appendChild(qm); qw.appendChild(qv); qw.appendChild(qp);
+      btns.appendChild(qw);
+      const qn = document.createElement("span");
+      qn.style.cssText = "font-size:11px;opacity:0.75";
+      qn.textContent = "of " + n;
+      btns.appendChild(qn);
+      addBtn("↩️ Counter", async () => {
+        const k = qval();
         try {
-          window.MP.tradeCounter(offerId, id, 1, vv);
-          toast("↩️ You offer back 1× " + dname + " — they approve to seal it.", 5000);
+          window.MP.tradeCounter(offerId, id, k, vv);
+          if (k >= n && o.state) o.state.sel = null;
+          toast("↩️ You offer back " + tradeLeg(id, k, vv) + " — they approve to seal it.", 5000);
           o.onChange();
         } catch (e) { toast("⚠️ " + (e.message || "Counter failed."), 4000); }
-      }, false, "Offer back 1 of this copy");
-      if (n > 1) addBtn("↩️ Counter all", async () => {
-        try {
-          window.MP.tradeCounter(offerId, id, n, vv);
-          if (o.state) o.state.sel = null;
-          toast("↩️ You offer back " + n + "× " + dname + " — they approve to seal it.", 5000);
-          o.onChange();
-        } catch (e) { toast("⚠️ " + (e.message || "Counter failed."), 5000); }
-      }, true, "Offer back this whole row");
+      }, false, "Offer back the picked amount");
     } else if (mode === "give") {
       const npc = o.giveTo;
       addBtn("Give", async () => { const r = window.Items.giveToNpc(o.giveFrom, npc, id, 1, stack); toast(r.msg); await o.onChange(); }, false, "Give 1 of this copy × " + dname);
@@ -4254,26 +5023,21 @@ window.UI = (() => {
   function paintBrowserListSide(o) {
     const st = o.state;
     const view = browserViewOf(o);
+    syncSearchPlaceholder(o);
     if (view === "crafting" && o.showCraft) {
-      o.listEl.innerHTML = "";
+      renderCraftList(o.listEl, o.owner, st, o);
       const lh = document.createElement("div");
       lh.className = "menu-eyebrow items";
       lh.textContent = browserListTitle(o, view);
-      o.listEl.appendChild(lh);
-      renderCraftList(o.listEl, o.owner);
-      o.sideEl.innerHTML = "";
-      const dh = document.createElement("div");
-      dh.className = "menu-eyebrow items";
-      dh.textContent = "Details — what it makes";
-      o.sideEl.appendChild(dh);
-      const e = document.createElement("div");
-      e.className = "invempty";
-      e.textContent = "Pick a recipe to brew, forge or enchant it. Finished gear lands in its own tab above.";
-      o.sideEl.appendChild(e);
+      o.listEl.insertBefore(lh, o.listEl.firstChild);
+      let selR = null;
+      try { selR = st.craftSel ? ((window.Items.CRAFTS || []).find(r => r.id === st.craftSel) || null) : null; } catch (e) { selR = null; }
+      renderCraftSide(o.sideEl, o.owner, selR, o);
       return;
     }
     if ((view === "spells" || view === "techs") && o.showSpells) {
       renderAbilityList(o.listEl, o.sideEl, o.owner, (st.q || "").trim().toLowerCase(), view);
+      try { if (o.mode === "player") wireAbilityRowDrag(o.listEl); } catch (e) { }
       try {
         const lh = document.createElement("div");
         lh.className = "menu-eyebrow items";
@@ -4330,7 +5094,72 @@ window.UI = (() => {
       } catch (e) { }
       d.querySelector(".invname").textContent = nm;
       d.title = ((() => { try { const nk = window.Items.stackNick(s); if (nk) return `"${nk}" (${it.name}) — ${it.desc}`; } catch (e) { } return it.desc || it.name; })());
-      d.onclick = () => { const k = stackRowKey(s); st.sel = (st.sel === k) ? null : k; paintBrowserListSide(o); };
+      // NEW badge for fresh pickups (your pockets only)
+      try {
+        if (o.mode === "player" && window.Items.recentlyGot && (Date.now() - window.Items.recentlyGot(s.id)) < 120000) {
+          const nb = document.createElement("span");
+          nb.className = "newbadge";
+          nb.textContent = "NEW";
+          d.querySelector(".invname").appendChild(nb);
+        }
+      } catch (e) { }
+      // one-tap primary action on the row itself (the sidebar keeps the
+      // full set of buttons) — player pockets only
+      try {
+        if (o.mode === "player") {
+          let primary = null;
+          if (it.type === "consumable" || (it.type === "material" && it.usable) || it.type === "placeable") {
+            let lbl = "Use";
+            if (s.id === "torch") lbl = "🔥 Plant";
+            else if (s.id === "raft") lbl = o.owner.sailing ? "Haul in" : "⛵ Launch";
+            primary = { label: lbl, title: "Use 1 right now", fn: () => { const r = window.Items.useItem(o.owner, s.id); toast(r.msg, 4000); o.onChange(); } };
+          } else if (it.type === "spellbook" && !((o.owner.abilities || []).includes(it.teaches))) {
+            primary = { label: "📖 Read", title: "Learn this spell", fn: () => { const r = window.Items.useItem(o.owner, s.id); toast(r.msg, 4000); o.onChange(); } };
+          } else if (it.type === "equipment" && (it.slot === "armor" || it.slot === "trinket" || it.slot === "shield" || it.slot === "focus") && !stackWornMark(o.owner, s)) {
+            primary = { label: "Equip", title: "Wear this copy", fn: () => { const r = window.Items.equip(o.owner, s.id, s); toast(r.msg); o.onChange(); } };
+          } else if (it.type === "equipment" && it.slot === "weapon") {
+            primary = { label: "⚔️ Wield", title: "Make this copy your default weapon", fn: () => { if (wieldDefaultWeapon(o.owner, s)) o.onChange(); } };
+          }
+          if (primary) {
+            const act = document.createElement("span");
+            act.className = "invact";
+            const b = document.createElement("button");
+            b.textContent = primary.label;
+            if (primary.title) b.title = primary.title;
+            b.onclick = (ev) => { try { ev.stopPropagation(); } catch (e) { } primary.fn(); };
+            act.appendChild(b);
+            d.appendChild(act);
+          }
+        }
+      } catch (e) { }
+      d.onclick = (ev) => {
+        // armed strip slot (tap-a-slot-then-tap-an-item, the touch path):
+        // bind this exact copy there instead of selecting the row.
+        try {
+          if (o.mode === "player" && invArmedSlot != null && !(ev.target && ev.target.closest && ev.target.closest("button,select,input,a"))) {
+            let pup2 = 0, pnick2 = "", psin2 = 0;
+            try { pup2 = window.Items.stackUp(s); pnick2 = window.Items.stackNick(s); psin2 = window.Items.stackSin ? window.Items.stackSin(s) : 0; } catch (e) { }
+            if (assignHotbarPayload({ kind: "item", id: s.id, up: pup2, nick: pnick2, sin: psin2 }, invArmedSlot)) return;
+          }
+        } catch (e) { }
+        const k = stackRowKey(s); st.sel = (st.sel === k) ? null : k; paintBrowserListSide(o);
+      };
+      // drag onto the hotbar strip below (player pockets only): bindable
+      // items drag by their exact copy-identity, like the bind dropdown.
+      try {
+        if (o.mode === "player" && window.Items && window.Items.bindable && window.Items.bindable(s.id)) {
+          const pup = window.Items.stackUp(s), pnick = window.Items.stackNick(s), psin = window.Items.stackSin ? window.Items.stackSin(s) : 0;
+          d.draggable = true;
+          d.ondragstart = (ev) => {
+            try {
+              ev.dataTransfer.setData(INVHB_MIME, JSON.stringify({ kind: "item", id: s.id, up: pup, nick: pnick, sin: psin }));
+              ev.dataTransfer.effectAllowed = "copy";
+            } catch (e) { }
+            try { d.classList.add("dragging"); } catch (e2) { }
+          };
+          d.ondragend = () => { try { d.classList.remove("dragging"); } catch (e) { } };
+        }
+      } catch (e) { }
       o.listEl.appendChild(d);
     }
     const selStack = st.sel ? rows.find(s => stackRowKey(s) === st.sel) || null : null;
@@ -4350,15 +5179,7 @@ window.UI = (() => {
       o.searchEl.oninput = () => { o.state.q = o.searchEl.value; paintBrowserListSide(o); };
     }
     if (o.searchEl && o.searchEl.value !== o.state.q) o.searchEl.value = o.state.q;
-    if (o.searchEl) {
-      try {
-        if (o.mode === "npc") o.searchEl.placeholder = "🔍 Search their backpack…";
-        else if (o.mode === "give") o.searchEl.placeholder = "🔍 Search your pockets to give…";
-        else if (o.mode === "trade" || o.mode === "counter") o.searchEl.placeholder = "🔍 Search your pockets…";
-        else o.searchEl.placeholder = "🔍 Search pockets by name…";
-        o.searchEl.setAttribute("aria-label", o.searchEl.placeholder);
-      } catch (e) { }
-    }
+    syncSearchPlaceholder(o);
     paintBrowserListSide(o);
   }
   function renderInv() {
@@ -4369,36 +5190,103 @@ window.UI = (() => {
     const eq = $("invEquip");
     if (eq) {
       eq.innerHTML = "";
-      const slotLabel = { weapon: "WEAPON", armor: "ARMOR", trinket: "TRINKET", shield: "SHIELD" };
-      for (const slot of ["weapon", "armor", "trinket", "shield"]) {
-        const id = p.equipment && p.equipment[slot];
-        const it = id && window.Items.ITEMS[id];
-        const d = document.createElement("div");
-        d.className = "invrow" + (id ? " sel" : "");
-        d.style.cursor = "default";
-        d.innerHTML = '<span class="invicon"></span><span class="invname"></span><span class="invact"></span>';
-        try { if (it) window.Icons.set(d.querySelector(".invicon"), "item", id); } catch (e) { }
-        let wornName = "empty";
-        try {
-          if (it) {
-            wornName = window.Items.variantName({ id, up: (p.equipmentUp && p.equipmentUp[slot]) || 0, nick: (p.equipmentNick && p.equipmentNick[slot]) || "" });
-            const wup = (p.equipmentUp && p.equipmentUp[slot]) || 0;
-            if (wup > 0) wornName += ` +${wup * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%`;
-            wornName += " (worn)";
+      // paper doll: your sprite in its real gear, slots arranged around it.
+      // Tapping a filled slot inspects that copy in Pockets below; Unequip
+      // doffs it on the spot.
+      try {
+        const wrap = document.createElement("div");
+        wrap.className = "doll";
+      const slotLabel = { weapon: "WEAPON", armor: "ARMOR", trinket: "TRINKET", shield: "SHIELD", focus: "FOCUS" };
+      const slotIcon = { weapon: "🗡️", armor: "🥋", trinket: "📿", shield: "🛡️", focus: "🔮" };
+        const mkSlot = (slot) => {
+          const id = p.equipment && p.equipment[slot];
+          const it = id && window.Items.ITEMS[id];
+          const card = document.createElement("div");
+          card.className = "dollslot" + (id ? " equipped" : "");
+          const lab = document.createElement("div");
+          lab.className = "dslot";
+          lab.textContent = (slotIcon[slot] || "▫️") + " " + (slotLabel[slot] || slot.toUpperCase());
+          card.appendChild(lab);
+          const nm = document.createElement("div");
+          nm.className = "dname";
+          let wname = "— empty —";
+          try {
+            if (it) {
+              wname = window.Items.variantName({ id, up: (p.equipmentUp && p.equipmentUp[slot]) || 0, nick: (p.equipmentNick && p.equipmentNick[slot]) || "" });
+              const wup = (p.equipmentUp && p.equipmentUp[slot]) || 0;
+              if (wup > 0) wname += ` +${wup * ((window.Items && window.Items.GEAR_UP_PCT) || 50)}%`;
+              try { const wsn = (p.equipmentSin && p.equipmentSin[slot]) || 0; if (wsn > 0) wname += ` 😈x${wsn + 1}`; } catch (e) { }
+            }
+          } catch (e) { wname = it ? it.name : "— empty —"; }
+          try { const ic = document.createElement("span"); if (it) window.Icons.set(ic, "item", id); nm.appendChild(ic); } catch (e) { }
+          const tx = document.createElement("span");
+          tx.textContent = wname;
+          nm.appendChild(tx);
+          nm.title = it ? it.desc : "Empty slot — equip one from Pockets below";
+          card.appendChild(nm);
+          if (id) {
+            card.title = "Tap to inspect " + ((it && it.name) || id) + " in Pockets below";
+            card.onclick = () => {
+              try {
+                if (invBrowserRef && invBrowserRef.state) {
+                  const o = invBrowserRef;
+                  const vv = { up: (p.equipmentUp && p.equipmentUp[slot]) || 0, nick: (p.equipmentNick && p.equipmentNick[slot]) || "" };
+                  try { vv.sin = (p.equipmentSin && p.equipmentSin[slot]) || 0; } catch (e) { vv.sin = 0; }
+                  const found = (p.inventory || []).find(s => s.id === id && window.Items.stackUp(s) === vv.up && window.Items.stackNick(s) === vv.nick && (!window.Items.stackSin || window.Items.stackSin(s) === vv.sin)) || (p.inventory || []).find(s => s.id === id);
+                  if (found) {
+                    try {
+                      const cat = itemCatFor(found.id);
+                      const tabs = (o.tabs || []).map(t => t[0]);
+                      o.state.tab = tabs.includes(cat) ? cat : "all";
+                    } catch (e) { o.state.tab = "all"; }
+                    o.state.q = "";
+                    try { if (o.searchEl) o.searchEl.value = ""; } catch (e) { }
+                    try { o.state.sel = stackRowKey(found); } catch (e) { }
+                    renderBrowserTabs(o);
+                    paintBrowserListSide(o);
+                    return;
+                  }
+                }
+              } catch (e) { }
+              toast((it && (it.desc || it.name)) || id || "Empty slot");
+            };
+            const b = document.createElement("button");
+            b.textContent = "Unequip";
+            b.className = "ghost";
+            b.title = "Take off " + ((it && it.name) || id);
+            b.onclick = (ev) => { try { ev.stopPropagation(); } catch (e) { } const r = window.Items.unequip(p, slot); toast(r.msg); saveAndRefreshInv(); };
+            card.appendChild(b);
+          } else {
+            card.style.cursor = "default";
           }
-        } catch (e) { wornName = it ? it.name + " (worn)" : "empty"; }
-        d.querySelector(".invname").textContent = (slotLabel[slot] || slot.toUpperCase()) + " — " + wornName;
-        d.querySelector(".invname").title = it ? it.desc : "Empty slot — equip one from Pockets below";
-        const act = d.querySelector(".invact");
-        if (id) {
-          const b = document.createElement("button");
-          b.textContent = "Unequip"; b.className = "ghost";
-          b.title = "Take off " + it.name;
-          b.onclick = () => { const r = window.Items.unequip(p, slot); toast(r.msg); saveAndRefreshInv(); };
-          act.appendChild(b);
+          return card;
+        };
+        const left = document.createElement("div");
+        left.className = "dollside";
+        left.appendChild(mkSlot("weapon"));
+        left.appendChild(mkSlot("shield"));
+        left.appendChild(mkSlot("focus"));
+        const right = document.createElement("div");
+        right.className = "dollside";
+        right.appendChild(mkSlot("armor"));
+        right.appendChild(mkSlot("trinket"));
+        const mid = document.createElement("div");
+        mid.className = "dollmid";
+        try {
+          const img = window.Sprites.drawPortrait({ kind: "player", id: (p && p.tag) || (p && p.name) || "x", name: (p && p.name) || "Wanderer", role: (p && p.role) || "adventurer", tint: (p && p.tint) || "#4da3ff", equipment: (p && p.equipment) || null, hotbar: (p && p.hotbar) || null, offhandSlot: (p && p.offhandSlot), appearance: (p && p.appearance) || null }, 168, true);
+          if (img) { img.className = "dollcanvas"; mid.appendChild(img); }
+        } catch (e) { }
+        if (!mid.childNodes.length) {
+          const ph = document.createElement("div");
+          ph.className = "dollcanvas";
+          ph.textContent = "🙂";
+          mid.appendChild(ph);
         }
-        eq.appendChild(d);
-      }
+        wrap.appendChild(left);
+        wrap.appendChild(mid);
+        wrap.appendChild(right);
+        eq.appendChild(wrap);
+      } catch (e) { }
       // attack slot picker: attack button / click / empty Space use this
       // hotbar slot (weapons swing, spells cast, empty = bare fists) — or
       // "No slot" to always fight unarmed.
@@ -4407,8 +5295,7 @@ window.UI = (() => {
         arow.className = "invrow";
         arow.style.cursor = "default";
         arow.style.borderColor = "#ffd76a";
-        arow.innerHTML = '<span class="invicon"></span><span class="invname"></span><span class="invact"></span>';
-        try { window.Icons.set(arow.querySelector(".invicon"), "tree", "unarmed"); } catch (e) { }
+        arow.innerHTML = '<span class="invname"></span><span class="invact"></span>';
         const acur = window.Items.getDefaultWeaponSlot(p);
         const AHN = (window.CFG && window.CFG.HOTBAR_SIZE) || 10;
         arow.querySelector(".invname").textContent = "ATTACK — " + (acur < 0 ? "No slot (unarmed)" : hotkeyLabel(acur)) + " · attack button / click use it (empty = bare fists)";
@@ -4435,8 +5322,7 @@ window.UI = (() => {
         orow.className = "invrow";
         orow.style.cursor = "default";
         orow.style.borderColor = "#7fc4ff";
-        orow.innerHTML = '<span class="invicon"></span><span class="invname"></span><span class="invact"></span>';
-        try { window.Icons.set(orow.querySelector(".invicon"), "item", "iron_shield"); } catch (e) { }
+        orow.innerHTML = '<span class="invname"></span><span class="invact"></span>';
         const cur = window.Items.getOffhandSlot(p);
         const HN = (window.CFG && window.CFG.HOTBAR_SIZE) || 10;
         orow.querySelector(".invname").textContent = "OFF-HAND (Q) — " + (cur < 0 ? "No slot (unarmed)" : hotkeyLabel(cur)) + " · Q uses it (spell/throwable fires, weapon/shield/empty parries)";
@@ -4463,14 +5349,13 @@ window.UI = (() => {
         hrow.className = "invrow";
         hrow.style.cursor = "default";
         hrow.style.borderColor = "#ff3a00";
-        hrow.innerHTML = '<span class="invicon"></span><span class="invname"></span><span class="invact"></span>';
+        hrow.innerHTML = '<span class="invname"></span><span class="invact"></span>';
         let fragN = 0, hasSph = false;
         try { fragN = window.Hell ? window.Hell.fragmentCount(p) : 0; } catch (e2) { fragN = 0; }
         try { hasSph = window.Hell ? window.Hell.hasSphere(p) : false; } catch (e2) { hasSph = false; }
-        try { window.Icons.set(hrow.querySelector(".invicon"), "item", hasSph ? "hell_sphere" : "hell_fragment"); } catch (e) { }
         const nmEl = hrow.querySelector(".invname");
-        nmEl.textContent = hasSph ? "HELL SPHERE — awake. E on a far tower (1000 out) to enter hell." : ("Hell fragments " + fragN + "/12 — slay 12 different delve lords." + (fragN >= 12 ? " Ready to join!" : ""));
-        nmEl.title = "Hell fragments drop from surface delve lords (distinct delves only). Join 12 into a Hell Sphere to wake the far towers.";
+        nmEl.textContent = hasSph ? "HELL SPHERE — awake. E on a far tower (1000 out) to enter hell." : ("Hell fragments " + fragN + "/12 — clear 12 different surface delves (mirage castles pay mythril, not shards)." + (fragN >= 12 ? " Ready to join!" : ""));
+        nmEl.title = "Hell fragments drop from surface delves (distinct delves only, bottom portal; mirage castles pay mythril gear instead). Join 12 into a Hell Sphere to wake the far towers.";
         const act = hrow.querySelector(".invact");
         if (!hasSph && fragN >= 12) {
           const b = document.createElement("button");
@@ -4481,13 +5366,32 @@ window.UI = (() => {
         }
         eq.appendChild(hrow);
       } catch (e) { }
+      // sin fragments: key items from hell delves (distinct hell delves only).
+      // No forge yet — the count rides here until their purpose lands.
+      try {
+        const srow = document.createElement("div");
+        srow.className = "invrow";
+        srow.style.cursor = "default";
+        srow.style.borderColor = "#7a2ae0";
+        srow.innerHTML = '<span class="invname"></span><span class="invact"></span>';
+        let sinN = 0;
+        try { sinN = window.Hell && window.Hell.sinFragmentCount ? window.Hell.sinFragmentCount(p) : 0; } catch (e2) { sinN = 0; }
+        const snm = srow.querySelector(".invname");
+        snm.textContent = "Sin fragments " + sinN + " — clear hell delves (bottom portal).";
+        snm.title = "Sin fragments drop from hell delves (distinct delves only, bottom portal). Key items — their purpose is coming.";
+        eq.appendChild(srow);
+      } catch (e) { }
     }
     // tabbed pockets + sidebar (+ crafting + spells tabs)
-    paintBrowser({
+    invBrowserRef = {
       tabsEl: $("invTabs"), searchEl: $("invSearch"), listEl: $("invList"), sideEl: $("invSide"),
       owner: p, mode: "player", state: invState, tabs: INV_TABS, showCraft: true, showSpells: true,
       onChange: () => saveAndRefreshInv(),
-    });
+    };
+    paintBrowser(invBrowserRef);
+    // hotbar strip along the bottom: every slot's key + content at a glance,
+    // and the drop target for the rows above (dropdowns keep working).
+    try { renderInvHotbar(); } catch (e) { }
     // spells & weapon arts live on their own ✨ Spells / ⚔️ Weapon Arts view now (rendered by
     // paintBrowserListSide) — keep the old section hidden, never rendered.
     const abs = $("invAbilities");
@@ -4536,13 +5440,13 @@ window.UI = (() => {
             if (rc !== "human") {
               const b = A.RACE_BONUS[rc] || {};
               const names = { str: "Strength", end: "Endurance", agi: "Agility", int: "Intellect", cha: "Charm", luk: "Luck", for: "Fortitude" };
-              bonus = Object.keys(b).filter(k => b[k] > 0).map(k => `+${b[k]} ${names[k] || k}`).join(", ");
+              bonus = Object.keys(b).filter(k => (b[k] | 0) !== 0).map(k => `${(b[k] | 0) > 0 ? "+" : ""}${b[k] | 0} ${names[k] || k}`).join(", ");
             }
           } catch (e2) { }
           f.textContent = `${A.RACE_ICON[rc] || "🌟"} Race: ${A.RACE_LABEL[rc] || rc} (${bonus})`;
           d.appendChild(f);
           try {
-            const ab = (A.RACE_ABILITY && A.RACE_ABILITY[rc]) || "";
+            const ab = (A.raceAbilityText && A.raceAbilityText(rc)) || (A.RACE_ABILITY && A.RACE_ABILITY[rc]) || "";
             if (ab) {
               const f2 = document.createElement("div");
               f2.className = "sub";
@@ -4557,7 +5461,7 @@ window.UI = (() => {
         if (focus) {
           const f = document.createElement("div");
           f.className = "sub";
-          f.textContent = "🎯 " + focus + " (first wand/staff in hotbar counts)";
+          f.textContent = "🎯 " + focus + " (focus slot)";
           d.appendChild(f);
         }
       } catch (e) { }
@@ -4572,11 +5476,30 @@ window.UI = (() => {
         d.className = "invrow";
         d.innerHTML = `<span class="invicon"></span><span class="invname"></span><span class="invact"></span>`;
         try { window.Icons.set(d.querySelector(".invicon"), "stat", key); } catch (e) { }
-        d.querySelector(".invname").textContent = `${def.name} ${p.stats[key]} — ${def.desc}`;
+        // Live tier readout (formula lives in def.desc): total bonus so far +
+        // next-point marginal, from the same unbounded tier helpers as combat.
+        let live = "";
+        try {
+          const E = window.Entities;
+          const sval = (p.stats && p.stats[key] != null) ? p.stats[key] : 5;
+          const over = E && E.toStatInt ? E.toStatInt(sval, 5) - 5 : Math.floor(Number(sval)) - 5;
+          const tierNext = (E && E.statTierFor) ? E.statTierFor(over) : Math.floor(Math.max(0, over) / 10) + 1;
+          const fmt = (n) => { try { const v = Number(n); if (!Number.isFinite(v)) return "?"; return Math.round(v).toLocaleString("en-US"); } catch (e2) { return String(n); } };
+          if (key === "str" || key === "int" || key === "end" || key === "for") {
+            const total = (E && E.scaledFlat) ? E.scaledFlat(over, 10) : Math.max(0, over) * 10;
+            const what = key === "str" ? "ATK" : key === "int" ? "MATK" : key === "end" ? "DEF/HP/stam" : "SDEF/MP";
+            live = ` · now +${fmt(total)} ${what} (tier ${fmt(tierNext)}, next +${fmt(10 * tierNext)})`;
+          } else if (key === "cha") {
+            const units = (E && E.statTierUnits) ? E.statTierUnits(Math.max(0, over)) : Math.max(0, over);
+            live = ` · now +${fmt(units)} party/tames (tier ${fmt(tierNext)}, next +${fmt(tierNext)})`;
+          }
+        } catch (eLive) { }
+        d.querySelector(".invname").textContent = `${def.name} ${p.stats[key]} — ${def.desc}${live}`;
         const b = document.createElement("button");
         b.textContent = "+";
-        b.disabled = (p.statPoints | 0) <= 0;
-        b.title = (p.statPoints | 0) > 0 ? "Spend 1 stat point" : "Level up to earn stat points";
+        // No 32-bit truncation: billions of banked points keep the button alive.
+        b.disabled = !(Math.floor(Number(p.statPoints)) > 0);
+        b.title = (Math.floor(Number(p.statPoints)) > 0) ? "Spend 1 stat point" : "Level up to earn stat points";
         b.onclick = () => {
           if (window.Entities.spendStatPoint(p, key)) { toast(`${def.name} → ${p.stats[key]}`); try { window.Sfx.level(); } catch (e) { } }
           else toast("No stat points. Level up to earn more.");
@@ -4602,12 +5525,12 @@ window.UI = (() => {
             if (!E.treePoints) return leg;
             if (showWeapons) {
               let n = leg;
-              try { for (const id of Object.keys((window.CFG && window.CFG.SKILL_TREES) || {})) { if (id === "armor" || id === "robe" || id === "kasaya" || id === "habitus") continue; n += E.treePoints(p, id) | 0; } } catch (e) { }
+              try { for (const id of Object.keys((window.CFG && window.CFG.SKILL_TREES) || {})) { if (id === "armor" || id === "light" || id === "robe" || id === "kasaya" || id === "habitus" || id === "taming") continue; n += E.treePoints(p, id) | 0; } } catch (e) { }
               return n;
             }
             if (showGuard) {
               let n = leg;
-              try { n += E.treePoints(p, "armor") | 0; n += E.treePoints(p, "robe") | 0; n += E.treePoints(p, "kasaya") | 0; n += E.treePoints(p, "habitus") | 0; } catch (e) { }
+              try { n += E.treePoints(p, "armor") | 0; n += E.treePoints(p, "light") | 0; n += E.treePoints(p, "robe") | 0; n += E.treePoints(p, "kasaya") | 0; n += E.treePoints(p, "habitus") | 0; } catch (e) { }
               return n;
             }
             if (showSpells) {
@@ -4635,12 +5558,12 @@ window.UI = (() => {
         })();
         const msgs = {
           stats: `📊 Attributes — spend ${sp} stat point${sp === 1 ? "" : "s"} from levels here. Only this tab spends stat points.`,
-          weapons: `🗡️ Weapon mastery — each tree earns its own points by fighting (${ptsHere} to spend here). Pick a weapon below, then a node.`,
-          guard: `🛡️ Guard — armor, robes, kasaya and habitus earn their own points (${ptsHere} to spend here). Stoneskin and Wardweave learn by taking hits; Ascetic by dealing physical hits in kasaya; Devotion by dealing spell hits in a habitus.`,
-          spells: `✨ Spell mastery — each spell earns its own points by casting (${ptsHere} to spend here). Pick a spell below, then a node.`,
-          arts: `⚔️ Weapon Arts — deep + shallow (${ptsHere} to spend here). Each art earns its own points by casting (deep: 10 casts = 1 point; shallow: 5 casts = 1 point). Actives bind like spells; passives are always on.`,
-          taming: `🐾 Taming — each rank bends more beasts (${ptsHere} to spend here). Tame to earn.`,
-          afflictions: `☠️ Afflictions — each ailment earns its own points by afflicting foes (${ptsHere} to spend here). Blind harder, slow deeper, exploit the suffering.`,
+          weapons: `🗡️ Weapon mastery — each tree earns its own points by fighting (${ptsHere} to spend here). First point is cheapest — each further point needs more. Pick a weapon below, then a node.`,
+          guard: `🛡️ Guard — heavy plate, light garb, robes, kasaya and habitus earn their own points (${ptsHere} to spend here). Stoneskin, Zephyr and Wardweave learn by taking hits (plate, light garb and habitus); Ascetic by dealing physical hits in kasaya; Evocation by dealing spell hits in robes. First point is cheapest — each further point needs more.`,
+          spells: `✨ Spell mastery — each spell earns its own points by casting (${ptsHere} to spend here). First point is cheapest — each further point needs more. Pick a spell below, then a node.`,
+          arts: `⚔️ Weapon Arts — deep + shallow (${ptsHere} to spend here). Each art earns its own points by casting (deep: first point 10 casts; shallow: first point 5 casts — each further point needs more). Actives bind like spells; passives are always on.`,
+          taming: `🐾 Taming — each rank bends more beasts (${ptsHere} to spend here). Tame to earn — first point per 2 tames, each further point needs more.`,
+          afflictions: `☠️ Afflictions — each ailment earns its own points by afflicting foes (${ptsHere} to spend here). First point is cheapest — each further point needs more. Blind harder, slow deeper, exploit the suffering.`,
         };
         intro.textContent = msgs[charTab] || "";
         intro.style.borderColor = ptsHere > 0 ? "#ffd93d" : "";
@@ -4712,7 +5635,7 @@ window.UI = (() => {
     skirmisher: "Close shots bite deeper (2x -> 2.5x)",
     viper_flurry: "Eight strikes, stronger venom",
     iron_palm: "Heavier hand: 12x, longer stun",
-    feint_attack: "A fourth feint: chain one more dash before the cooldown.",
+    feint_attack: "A third feint: chain one more dash before the cooldown.",
     backstab: "Openings strike deeper (3x -> 3.5x)",
     deadeye: "Far shots bite deeper (2x -> 2.5x)",
     executioner: "Finish harder (2x -> 2.5x)",
@@ -4738,6 +5661,10 @@ window.UI = (() => {
     wrist_snap: "Longer stun",
     palm_star: "A third star",
     brace_bash: "Deeper sunder",
+    drive_kick: "Longer drive, crueler burn",
+    diving_punch: "Five punches, longer stun",
+    gut_rake: "Harder rake, deeper bleed",
+    shuriken_flux: "Two more stars, longer slow",
   };
   // Codex reads this live so mastery notes stay in sync with balance edits.
   function masteryDesc(abId) { try { return SPELL_MASTERY_DESC[abId] || ""; } catch (e) { return ""; } }
@@ -4759,7 +5686,7 @@ window.UI = (() => {
       return n;
     };
     let wIds = [];
-    try { wIds = Object.keys((window.CFG && window.CFG.SKILL_TREES) || {}).filter(id => id !== "armor" && id !== "robe" && id !== "kasaya" && id !== "habitus"); } catch (e) { }
+    try { wIds = Object.keys((window.CFG && window.CFG.SKILL_TREES) || {}).filter(id => id !== "armor" && id !== "light" && id !== "robe" && id !== "kasaya" && id !== "habitus" && id !== "taming"); } catch (e) { }
     let sIds = [], tIds = [], shIds = [];
     try {
       const isTech = (id) => { try { return (window.CFG.ABILITIES[id] || {}).kind === "technique"; } catch (e) { return false; } };
@@ -4771,9 +5698,9 @@ window.UI = (() => {
     } catch (e) { }
     let aIds = [];
     try { aIds = Object.keys((window.CFG && window.CFG.STATUS_TREES) || {}); } catch (e) { }
-    const defs = [["stats", "📊 Attributes" + (sp ? " (" + sp + ")" : ""), 0],
+    const defs = [["stats", "📊 Attributes", sp],
       ["weapons", "🗡️ Weapons", spendIn(wIds)],
-      ["guard", "🛡️ Guard", spendIn(["armor", "robe", "kasaya", "habitus"])],
+      ["guard", "🛡️ Guard", spendIn(["armor", "light", "robe", "kasaya", "habitus"])],
       ["spells", "✨ Spells", spendIn(sIds)],
       ["arts", "⚔️ Weapon Arts", spendIn([...tIds, ...shIds])],
       ["taming", "🐾 Taming", spendIn(["taming"])],
@@ -4781,14 +5708,14 @@ window.UI = (() => {
     for (const triple of defs) {
       const id = triple[0], n = triple[2];
       const b = document.createElement("button");
-      b.textContent = triple[1] + (id !== "stats" && n > 0 ? " (+" + n + ")" : "");
+      b.textContent = triple[1] + (n > 0 ? " (+" + n + ")" : "");
       const cls = [];
       if (charTab === id) cls.push("active");
-      if (id !== "stats" && n > 0) cls.push("haspts");
+      if (n > 0) cls.push("haspts");
       b.className = cls.join(" ");
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", charTab === id ? "true" : "false");
-      if (id !== "stats" && n > 0) b.title = n + " point" + (n === 1 ? "" : "s") + " to spend in this tab";
+      if (n > 0) b.title = n + " point" + (n === 1 ? "" : "s") + " to spend in this tab";
       else b.title = triple[1] + " — tab (only one section shows at a time)";
       b.onclick = ((tid) => () => { charTab = tid; renderChar(); })(id);
       bar.appendChild(b);
@@ -4799,9 +5726,9 @@ window.UI = (() => {
     if (!list) return;
     list.innerHTML = "";
     const trees = (window.CFG && window.CFG.SKILL_TREES) || {};
-    const ids = Object.keys(trees).filter(id => id !== "armor" && id !== "robe" && id !== "kasaya" && id !== "habitus");
+    const ids = Object.keys(trees).filter(id => id !== "armor" && id !== "light" && id !== "robe" && id !== "kasaya" && id !== "habitus" && id !== "taming");
     if (!ids.length) return;
-    if (!trees[charWeaponSel] || charWeaponSel === "armor" || charWeaponSel === "robe" || charWeaponSel === "kasaya" || charWeaponSel === "habitus") charWeaponSel = ids[0];
+    if (!trees[charWeaponSel] || charWeaponSel === "armor" || charWeaponSel === "light" || charWeaponSel === "robe" || charWeaponSel === "kasaya" || charWeaponSel === "habitus" || charWeaponSel === "taming") charWeaponSel = ids[0];
     let totals = {};
     try { totals = window.Entities.weaponTreeTotals(p); } catch (e) { }
     const sub = document.createElement("div");
@@ -4833,7 +5760,7 @@ window.UI = (() => {
       let leg = 0;
       try { leg = Math.max(0, p.skillPoints | 0); } catch (e2) { }
       const spend = (own | 0) + leg;
-      const need = E.treeEarnNeed ? E.treeEarnNeed(charWeaponSel) : null;
+      const need = E.treeEarnNeed ? E.treeEarnNeed(charWeaponSel, p) : null;
       const bought = E.treeRanksBought ? E.treeRanksBought(p, charWeaponSel) : 0;
       const max = E.treeRanksMax ? E.treeRanksMax(charWeaponSel) : 0;
       if (need) {
@@ -4846,7 +5773,7 @@ window.UI = (() => {
           ? `${tr.name} is complete (${bought}/${max})${spend ? ` · ${spend} unspent point${spend === 1 ? "" : "s"} left` : ""}.`
           : capped
             ? `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · enough to finish the tree — no more to earn.`
-            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}).`;
+            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).`;
         list.appendChild(d);
       }
     } catch (e) { }
@@ -4858,7 +5785,7 @@ window.UI = (() => {
       if (charWeaponSel === "parry") {
         const d = document.createElement("div");
         d.className = "invempty";
-        d.textContent = "Empowers your guard: Open Window widens the Q parry window, Quick Recovery shortens its cooldown, Instinct answers blows on its own. Needs no weapon — the off-hand slot does the work (weapon 1/10, shield 1/20 x tier, fists 1/5).";
+        d.textContent = "Empowers your guard: Open Window widens the Q parry window, Quick Recovery shortens its cooldown, Instinct answers blows on its own. Needs no weapon — the off-hand slot does the work (weapon 1/10, shield 1/20 x tier, fists 1/5). Crits punch through any guard for at least 30%.";
         list.appendChild(d);
       } else if (charWeaponSel === "shield") {
         const d = document.createElement("div");
@@ -4874,21 +5801,21 @@ window.UI = (() => {
         }).join(", ");
         const d = document.createElement("div");
         d.className = "invempty";
-        d.textContent = "Empowers Weapon Arts: " + names + ". Actives require this weapon as your default weapon, gain every unlocked rank of this tree (multi-weapon arts like Faux Chop gain EVERY listed weapon tree at once), and scale with the wielded weapon's strength (iron > rusted, better bow > worse bow). Deep arts ALSO gain their linked spell + shallow-art trees (see each art). Passives only trigger while this weapon is wielded.";
+        d.textContent = "Empowers Weapon Arts: " + names + ". Deep-art actives require this weapon as your default weapon and gain every unlocked rank of this tree (multi-weapon arts like Faux Chop gain EVERY listed weapon tree at once); shallow arts need no weapon at all — any build casts any of them with anything wielded (or bare fists). Both ride the wielded weapon's strength (iron > rusted, better bow > worse bow). Deep arts ALSO gain their linked spell + shallow-art trees (see each art). Passives only trigger while this weapon is wielded.";
         list.appendChild(d);
       }
     } catch (e) { }
     renderSkillTree(list, p, charWeaponSel, tr.nodes, (p.weaponPerks && p.weaponPerks[charWeaponSel]) || {}, null);
   }
-  // Guard tab (🛡️): Stoneskin + Wardweave + Ascetic + Devotion. Same
-  // gated node cards as weapons; armor/robes earn by taking hits in the
-  // matching shell, kasaya by dealing physical hits, habitus by spell hits.
+  // Guard tab (🛡️): Stoneskin + Zephyr + Wardweave + Ascetic + Evocation. Same
+  // gated node cards as weapons; heavy plate, light garb and habitus earn by
+  // taking hits in the matching shell, kasaya by dealing physical hits, robes by spell hits.
   function renderGuardTrees(p) {
     const list = $("guardList");
     if (!list) return;
     list.innerHTML = "";
     const trees = (window.CFG && window.CFG.SKILL_TREES) || {};
-    const ids = ["armor", "robe", "kasaya", "habitus"].filter(id => trees[id]);
+    const ids = ["armor", "light", "robe", "kasaya", "habitus"].filter(id => trees[id]);
     if (!ids.length) { const e = document.createElement("div"); e.className = "invempty"; e.textContent = "No guard shells yet."; list.appendChild(e); return; }
     if (!trees[charGuardSel]) charGuardSel = ids[0];
     let totals = {};
@@ -4909,7 +5836,7 @@ window.UI = (() => {
       const cls = [];
       if (id === charGuardSel) cls.push("active");
       if (spend) { cls.push("haspts"); b.title = spend + " point" + (spend === 1 ? "" : "s") + " to spend here"; }
-      if (worn === id) b.title = (b.title ? b.title + " · " : "") + (id === "kasaya" ? "worn now — dealing physical hits feeds this tree" : id === "habitus" ? "worn now — dealing spell hits feeds this tree" : "worn now — taking hits feeds this tree");
+      if (worn === id) b.title = (b.title ? b.title + " · " : "") + (id === "kasaya" ? "worn now — dealing physical hits feeds this tree" : id === "robe" ? "worn now — dealing spell hits feeds this tree" : "worn now — taking hits feeds this tree");
       b.className = cls.join(" ");
       b.onclick = ((fid) => () => { charGuardSel = fid; renderGuardTrees(p); })(id);
       sub.appendChild(b);
@@ -4925,7 +5852,7 @@ window.UI = (() => {
         const aid = p.equipment && p.equipment.armor;
         aname = aid && window.Items && window.Items.ITEMS[aid] ? window.Items.ITEMS[aid].name : "bare";
       } catch (e) { }
-      const feeding = worn === "armor" ? "🛡️ Stoneskin is learning from your hits" : worn === "robe" ? "🧙 Wardweave is learning from your hits" : worn === "kasaya" ? "📿 Ascetic is learning from your strikes" : worn === "habitus" ? "🕯️ Devotion is learning from your spells" : "⚠️ Wear a shell — bare skin learns nothing";
+      const feeding = worn === "armor" ? "🛡️ Stoneskin is learning from your hits" : worn === "light" ? "🌬️ Zephyr is learning from your hits" : worn === "habitus" ? "🧙 Wardweave is learning from your hits" : worn === "kasaya" ? "📿 Ascetic is learning from your strikes" : worn === "robe" ? "💥 Evocation is learning from your spells" : "⚠️ Wear a shell — bare skin learns nothing";
       shell.textContent = `Worn shell: ${aname} · ${feeding}.`;
       list.appendChild(shell);
     } catch (e) { }
@@ -4935,7 +5862,7 @@ window.UI = (() => {
       let leg = 0;
       try { leg = Math.max(0, p.skillPoints | 0); } catch (e2) { }
       const spend = (own | 0) + leg;
-      const need = E.treeEarnNeed ? E.treeEarnNeed(charGuardSel) : null;
+      const need = E.treeEarnNeed ? E.treeEarnNeed(charGuardSel, p) : null;
       const bought = E.treeRanksBought ? E.treeRanksBought(p, charGuardSel) : 0;
       const max = E.treeRanksMax ? E.treeRanksMax(charGuardSel) : 0;
       if (need) {
@@ -4948,7 +5875,7 @@ window.UI = (() => {
           ? `${tr.name} is complete (${bought}/${max})${spend ? ` · ${spend} unspent point${spend === 1 ? "" : "s"} left` : ""}.`
           : capped
             ? `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · enough to finish the tree — no more to earn.`
-            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}).`;
+            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).`;
         list.appendChild(d);
       }
     } catch (e) { }
@@ -4993,7 +5920,7 @@ window.UI = (() => {
     const shallowIds = (p.abilities || []).filter(isShallow);
     if (!shallowIds.length) { const e = document.createElement("div"); e.className = "invempty"; e.textContent = "No shallow weapon arts yet - they are earned by light deeds in battle."; sl.appendChild(e); return; }
     if (!shallowIds.includes(charShallowSel)) charShallowSel = shallowIds[0];
-    renderTreeSection(p, sl, "Shallow Weapon Arts", "Light arts: a little MP + a little stamina per cast, usable far more often than Deep Arts. Most require their weapon as your default weapon (bare fists for Flowing Strikes and One-Armed Guard); thrown arts need only shurikens in your pack. Shield arts need a shield equipped. Arts listing several families (Faux Chop: axe/sword/dagger) gain EVERY listed weapon tree's ranks at once.", shallowIds, "shallow");
+    renderTreeSection(p, sl, "Shallow Weapon Arts", "Light arts: a little MP + a little stamina per cast, usable far more often than Deep Arts. They need no weapon at all — any build casts any of them with anything wielded (or bare fists); Palm Star still spends a shuriken from your pack. Arts listing several families (Faux Chop: axe/sword/dagger) gain EVERY listed weapon tree's ranks at once.", shallowIds, "shallow");
   }
   // Taming lives in its own tab now (🐾 next to ⚔️): alongside caps, kind +
   // level gates, and the deed counter toward 🦗 Locust Swarm.
@@ -5012,7 +5939,7 @@ window.UI = (() => {
     const lvlTxt = lvlCap === Infinity ? "no limit" : ("lv " + lvlCap);
     const d = document.createElement("div");
     d.className = "invempty";
-    d.textContent = `🐾 ${cap} beast${cap === 1 ? "" : "s"} alongside you (your mount counts; beasts lent to friends never do) · tame up to ${lvlTxt} · tamable now: horses + a few beasts${vermin ? " + insects" : ""}${broad ? " + most wild animals" : ""} · tamed ${Math.min(tamed, 50)}/50 (+ ${Math.min(bugs, 10)}/10 🪲) toward 🦗 Locust Swarm. Earn points by taming (1 per 2 tames). Warlords never submit; 👑 apex ancients need a FULLY maxed tree (1 in 20 asks).`;
+    d.textContent = `🐾 ${cap} beast${cap === 1 ? "" : "s"} alongside you (your mount counts; beasts lent to friends never do) · tame up to ${lvlTxt} · tamable now: horses + a few beasts${vermin ? " + insects" : ""}${broad ? " + most wild animals" : ""} · tamed ${Math.min(tamed, 50)}/50 (+ ${Math.min(bugs, 10)}/10 🪲) toward 🦗 Locust Swarm. Earn points by taming (first point per 2 tames — each further point needs more). Warlords never submit; 👑 apex ancients need a FULLY maxed tree (1 in 20 asks).`;
     tl.appendChild(d);
     let def = null;
     try { def = E.skillTreeDef ? E.skillTreeDef("taming") : null; } catch (e) { }
@@ -5022,7 +5949,7 @@ window.UI = (() => {
       let leg = 0;
       try { leg = Math.max(0, p.skillPoints | 0); } catch (e2) { }
       const spend = (own | 0) + leg;
-      const need = E.treeEarnNeed ? E.treeEarnNeed("taming") : null;
+      const need = E.treeEarnNeed ? E.treeEarnNeed("taming", p) : null;
       const bought = E.treeRanksBought ? E.treeRanksBought(p, "taming") : 0;
       const max = E.treeRanksMax ? E.treeRanksMax("taming") : 0;
       if (need) {
@@ -5035,7 +5962,7 @@ window.UI = (() => {
           ? `🌟 Beastmastery is complete (${bought}/${max})${spend ? ` · ${spend} unspent point${spend === 1 ? "" : "s"} left` : ""}.`
           : capped
             ? `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · enough to finish the tree — no more to earn.`
-            : `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}).`;
+            : `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).`;
         tl.appendChild(pd);
       }
     } catch (e) { }
@@ -5080,7 +6007,7 @@ window.UI = (() => {
       let leg = 0;
       try { leg = Math.max(0, p.skillPoints | 0); } catch (e2) { }
       const spend = (own | 0) + leg;
-      const need = E.treeEarnNeed ? E.treeEarnNeed(charAffSel) : null;
+      const need = E.treeEarnNeed ? E.treeEarnNeed(charAffSel, p) : null;
       const bought = E.treeRanksBought ? E.treeRanksBought(p, charAffSel) : 0;
       const max = E.treeRanksMax ? E.treeRanksMax(charAffSel) : 0;
       if (need) {
@@ -5093,7 +6020,7 @@ window.UI = (() => {
           ? `${tr.name} is complete (${bought}/${max})${spend ? ` · ${spend} unspent point${spend === 1 ? "" : "s"} left` : ""}.`
           : capped
             ? `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · enough to finish the tree — no more to earn.`
-            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}).`;
+            : `${spend} ${tr.name} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).`;
         list.appendChild(d);
       }
     } catch (e) { }
@@ -5150,7 +6077,7 @@ window.UI = (() => {
       let leg = 0;
       try { leg = Math.max(0, p.skillPoints | 0); } catch (e2) { }
       const spend = (own | 0) + leg;
-      const need = E.treeEarnNeed ? E.treeEarnNeed(S) : null;
+      const need = E.treeEarnNeed ? E.treeEarnNeed(S, p) : null;
       const bought = E.treeRanksBought ? E.treeRanksBought(p, S) : 0;
       const max = E.treeRanksMax ? E.treeRanksMax(S) : 0;
       if (need) {
@@ -5163,7 +6090,7 @@ window.UI = (() => {
           ? `🌟 This tree is complete (${bought}/${max})${spend ? ` · ${spend} unspent point${spend === 1 ? "" : "s"} left` : ""}.`
           : capped
             ? `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · enough to finish the tree — no more to earn.`
-            : `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}).`;
+            : `🌟 ${spend} point${spend === 1 ? "" : "s"} to spend · earn more by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).`;
         ml.appendChild(pd);
       }
     } catch (e) { }
@@ -5183,12 +6110,32 @@ window.UI = (() => {
         const mult = window.Entities.spellPowerMult(p, S);
         const techS = !!(ab2 && ab2.kind === "technique");
         const shallowS = !!(ab2 && ab2.kind === "shallow");
-        const cost = techS && window.Entities.effectiveStamCost ? window.Entities.effectiveStamCost(p, S) : shallowS && window.Entities.effectiveShallowMpCost ? window.Entities.effectiveShallowMpCost(p, S) + " MP + " + window.Entities.effectiveShallowStamCost(p, S) + " stamina" : window.Entities.effectiveMpCost(p, S);
+        const dualCost = (techS && !!(ab2 && ab2.st)) || shallowS;
+        const cost = techS && ab2.st && window.Entities.effectiveStamCost && window.Entities.effectiveMpCost ? window.Entities.effectiveMpCost(p, S) + " MP + " + window.Entities.effectiveStamCost(p, S) + " stamina" : techS && window.Entities.effectiveStamCost ? window.Entities.effectiveStamCost(p, S) : shallowS && window.Entities.effectiveShallowMpCost ? window.Entities.effectiveShallowMpCost(p, S) + " MP + " + window.Entities.effectiveShallowStamCost(p, S) + " stamina" : window.Entities.effectiveMpCost(p, S);
         let extra = "";
         try {
           if (ab2 && (ab2.kind === "technique" || ab2.kind === "shallow")) {
             const fam = window.Entities.techWeaponFam ? window.Entities.techWeaponFam(S) : null;
-            if (S === "locust_swarm") {
+            if (shallowS) {
+              let fams0 = [];
+              try { if (window.Entities.techWeaponFams) fams0 = window.Entities.techWeaponFams(S) || []; } catch (e) { }
+              if (!fams0.length && fam) fams0 = [fam];
+              const wnames0 = fams0.map((f) => {
+                try {
+                  if (window.CFG.SKILL_TREES && window.CFG.SKILL_TREES[f]) return window.CFG.SKILL_TREES[f].name;
+                  if (f === "unarmed") return "Martial Arts (bare fists)";
+                } catch (e) { }
+                return f || "?";
+              });
+              const wlabel0 = wnames0.length > 1 ? wnames0.join(" + ") : (wnames0[0] || "?");
+              if (S === "palm_star" || S === "shuriken_flux") {
+                extra = S === "palm_star"
+                  ? " Instant; usable with any weapon (or bare fists) — hurls your best shuriken (consumed, needs shurikens in your pack); inherits Hurling ranks."
+                  : " Instant; usable with any weapon (or bare fists) — hurls water-made stars at your foe for 2s (no pack needed), slowing everything they touch.";
+              } else {
+                extra = " Instant; usable with any weapon (or bare fists); inherits " + wlabel0 + " ranks" + (fams0.length > 1 ? " (ALL at once)" : "") + " + strikes ride your wielded weapon.";
+              }
+            } else if (S === "locust_swarm") {
               extra = " Instant; needs no weapon wielded — a leech-cloud of untouchable locusts orbits you for 12s (Mastery: 16s, 7 tiles), draining nearby foes to feed you and your allies. Earn Locust Swarm ranks by casting it.";
             } else if (!fam) {
               extra = " Instant; needs no weapon wielded — hurls your best shuriken (consumed); inherits Hurling ranks.";
@@ -5232,14 +6179,14 @@ window.UI = (() => {
           } else if (window.Entities.spellParent && window.Entities.spellParent(S)) {
             const lab = window.Entities.spellLineageLabel ? window.Entities.spellLineageLabel(S) : null;
             let chan = "";
-            try { const s = window.Entities.spellChannelTime ? window.Entities.spellChannelTime(S) : 0; if (s > 0) chan = " Channels " + s.toFixed(1) + "s (move freely, attacks held)."; } catch (e) { }
+            try { const s = window.Entities.effectiveChannelTime ? window.Entities.effectiveChannelTime(p, S) : (window.Entities.spellChannelTime ? window.Entities.spellChannelTime(S) : 0); if (s > 0) chan = " Channels " + s.toFixed(1) + "s (move freely, attacks held)."; } catch (e) { }
             if (lab) extra = " Inherits every unlocked rank from: " + lab + " (one-way — lower tiers never gain from higher)." + chan;
             else if (chan) extra = chan;
           } else if (ab2 && (ab2.kind === "cataclysm")) {
-            try { const s = window.Entities.spellChannelTime ? window.Entities.spellChannelTime(S) : 0; if (s > 0) extra = " Channels " + s.toFixed(1) + "s (move freely, attacks held)."; } catch (e) { }
+            try { const s = window.Entities.effectiveChannelTime ? window.Entities.effectiveChannelTime(p, S) : (window.Entities.spellChannelTime ? window.Entities.spellChannelTime(S) : 0); if (s > 0) extra = " Channels " + s.toFixed(1) + "s (move freely, attacks held)."; } catch (e) { }
           }
         } catch (e) { }
-        info.textContent = ab2.name + " - x" + mult.toFixed(2) + " power \u00b7 " + cost + (techS ? " stamina" : " MP") + " \u00b7 " + ab2.desc + extra;
+        info.textContent = ab2.name + " - x" + mult.toFixed(2) + " power \u00b7 " + cost + (dualCost ? "" : (techS ? " stamina" : " MP")) + " \u00b7 " + ab2.desc + extra;
       }
       ml.appendChild(info);
     } catch (e) { }
@@ -5279,7 +6226,7 @@ window.UI = (() => {
     try {
       const E = window.Entities;
       own = E.treePoints ? E.treePoints(p, treeId) : 0;
-      need = E.treeEarnNeed ? E.treeEarnNeed(treeId) : null;
+      need = E.treeEarnNeed ? E.treeEarnNeed(treeId, p) : null;
       prog = E.treeProgress ? E.treeProgress(p, treeId) : 0;
       try { const def = E.skillTreeDef ? E.skillTreeDef(treeId) : null; if (def && def.name) tname = def.name; } catch (e) { }
     } catch (e) { }
@@ -5308,7 +6255,7 @@ window.UI = (() => {
     let why = "";
     if (maxed) why = "Already maxed.";
     else if (lockName) why = "Locked \u2014 " + lockName + " first.";
-    else if (broke) why = need ? `Need ${tname} points \u2014 earn by ${need.how} (${prog}/${need.per} ${need.unit}).` : "Need skill points.";
+    else if (broke) why = need ? `Need ${tname} points \u2014 earn by ${need.how} (${prog}/${need.per} ${need.unit}${(need.step|0)>0?` · +${need.step} each point`:""}).` : "Need skill points.";
     btn.disabled = !!(maxed || lockName || broke);
     if (why) btn.title = why;
     btn.onclick = () => {
@@ -5477,11 +6424,24 @@ window.UI = (() => {
       case 34: c = [228, 236, 246]; break;          // dawn cloud
       case 35: c = [122, 70, 170]; break;           // shroom cap (alien violet)
       case 36: c = [50, 170, 165]; break;           // spire crystal (alien teal)
-      case 37: c = [86, 118, 62]; break;            // birch canopy
-      case 38: c = [150, 68, 34]; break;            // maple canopy
-      case 39: c = [86, 76, 66]; break;             // dead snag
-      case 40: c = [48, 108, 46]; break;            // bamboo clump
-      case 41: c = [60, 118, 52]; break;            // oasis palm
+      case 37: c = [46, 122, 90]; break;            // willow (drooping teal-green)
+      case 38: c = [93, 162, 74]; break;            // birch (light canopy)
+      case 39: c = [138, 58, 34]; break;            // redwood (rust canopy)
+      case 40: c = [63, 138, 70]; break;            // palm (coast crown)
+      case 41: c = [70, 106, 80]; break;            // frostpine (snow pine)
+      case 42: c = [74, 42, 26]; break;             // cinderbark (charred + ember)
+      case 43: c = [138, 36, 48]; break;            // bloodthorn (fleshy red)
+      case 44: c = [176, 168, 144]; break;          // bonecage (bone-white)
+      case 45: c = [58, 42, 106]; break;            // gloomcap (dark violet)
+      case 46: c = [42, 168, 138]; break;           // verdfan (teal fronds)
+      case 47: c = [232, 212, 136]; break;          // dawnoak (gold-white)
+      case 48: c = [242, 232, 240]; break;          // choirbloom (white-pink)
+      case 49: c = [176, 154, 58]; break;           // harpcypress (gold slim)
+      case 50: c = [242, 184, 208]; break;          // cloudblossom (pink crown)
+      case 51: c = [207, 216, 226]; break;          // mistwillow (pale drift)
+      case 52: c = [34, 84, 44]; break;              // root (dark-green grove ground)
+      case 53: c = [188, 148, 122]; break;           // sandstone (banded rose-tan block)
+      case 54: c = [38, 102, 48]; break;              // world-tree foliage (living boundary)
       default: c = [34, 51, 31];                    // grass
     }
     let h = 0.5;
@@ -5506,11 +6466,52 @@ window.UI = (() => {
     let pdim = "surf", pdok = false;
     try { const _pd = (window.Game && window.Game.G && window.Game.G.player && window.Game.G.player.dim) || null; if (_pd === "heaven" || _pd === "hell" || _pd === "surf") { pdim = _pd; pdok = true; } } catch (e) {}
     try { if (!pdok && window.World && window.World.getDim) pdim = window.World.getDim(); } catch (e) {}
+    // Far-hearth fallback: the live-chunk window is capped (~600), so hearths
+    // in evicted chunks seed the list from the persistent hearth index
+    // (world.js, fed by every streamed/saved/bulk-loaded chunk). Live chunks
+    // below replace their own seeded entry, so RAM always wins when present.
+    const seededByKey = new Map();
+    try {
+      const _idx = (window.World && window.World.hearthIndex) ? window.World.hearthIndex() : [];
+      for (const r of (_idx || [])) {
+        try {
+          if (!r || r.dim !== pdim || !r.name) continue;
+          const q = { x: +r.x, y: +r.y, name: String(r.name).slice(0, 28), kind: r.kind || "town", cx: r.cx, cy: r.cy };
+          if (r.dungeonId) q.dungeonId = r.dungeonId;
+          q._idxKey = r.dim + ":" + r.cx + "," + r.cy; q._seeded = true;
+          const prev = seen.get(q.name);
+          if (prev) {
+            const dPrev = (prev.x - px) * (prev.x - px) + (prev.y - py) * (prev.y - py);
+            const dNew = (q.x - px) * (q.x - px) + (q.y - py) * (q.y - py);
+            if (dNew < dPrev) {
+              const i = out.indexOf(prev); if (i >= 0) out[i] = q; seen.set(q.name, q);
+              try { if (prev._idxKey) seededByKey.delete(prev._idxKey); } catch (eD) {}
+              seededByKey.set(q._idxKey, q);
+            }
+            continue;
+          }
+          seen.set(q.name, q);
+          out.push(q);
+          seededByKey.set(q._idxKey, q);
+        } catch (eR) { }
+      }
+    } catch (eI) { }
     try {
       for (const ch of window.World._mem.chunks.values()) {
         try {
           const cdim = (ch && (ch.dim === "hell" || ch.dim === "heaven" || ch.dim === "surf")) ? ch.dim : ((ch && ch.cx != null && window.World.isHellBaseGround && window.World.isHellBaseGround(ch.cx * 16 + 8, ch.cy * 16 + 8) && pdim === "hell") ? "hell" : "surf");
           if (cdim !== pdim) continue;
+          // live chunk supersedes its seeded index entry (same ground, newer
+          // truth — including chunks that went pin-less, e.g. ruined holdings)
+          try {
+            const _lk = cdim + ":" + ch.cx + "," + ch.cy;
+            const _se = seededByKey.get(_lk);
+            if (_se) {
+              const _oi = out.indexOf(_se); if (_oi >= 0) out.splice(_oi, 1);
+              if (seen.get(_se.name) === _se) seen.delete(_se.name);
+              seededByKey.delete(_lk);
+            }
+          } catch (eSE) { }
         } catch (e) {}
         let name = ch.placeName, kind = ch.settlementType || ch.biome || "wild";
         if (ch.hasDungeon) {
@@ -5542,13 +6543,21 @@ window.UI = (() => {
         // town plots at the origin it was built around. Chunk centers sit on a
         // 16-tile grid, which made every connector axis-aligned and grid-like.
         let hx = ch.cx * 16 + 8, hy = ch.cy * 16 + 8;
+        let _dunId = null;
         try {
-          if (ch.scx != null && ch.scy != null) { hx = ch.scx; hy = ch.scy; }
-          else if (ch.base && ch.base.cx != null && ch.base.cy != null) { hx = ch.base.cx; hy = ch.base.cy; }
-          else if (ch.hasDungeon && Array.isArray(ch.pois)) {
+          // Dungeon mouth first (same rule as world.js hearthRecordForChunk):
+          // a delve chunk inside a settlement pins at its stairs, never at
+          // the settlement center, so the delve dot can't stack on the
+          // hearth dot and eat its teleport click.
+          if (ch.hasDungeon && Array.isArray(ch.pois)) {
             const st = ch.pois.find(pl => pl && pl.type === "dungeon" && Number.isFinite(pl.gx));
-            if (st) { hx = st.gx; hy = st.gy; }
-          } else if (!ch.hasDungeon) {
+            if (st) { hx = st.gx; hy = st.gy; _dunId = st.dungeonId || null; }
+            else if (ch.scx != null && ch.scy != null) { hx = ch.scx; hy = ch.scy; }
+            else if (ch.base && ch.base.cx != null && ch.base.cy != null) { hx = ch.base.cx; hy = ch.base.cy; }
+          }
+          else if (ch.scx != null && ch.scy != null) { hx = ch.scx; hy = ch.scy; }
+          else if (ch.base && ch.base.cx != null && ch.base.cy != null) { hx = ch.base.cx; hy = ch.base.cy; }
+          else if (!ch.hasDungeon) {
             let isSpawn = !!ch.spawn;
             if (!isSpawn) {
               try { isSpawn = String(name) === String(spawnName) && Math.hypot(hx, hy) < 48; } catch (e) { }
@@ -5556,7 +6565,7 @@ window.UI = (() => {
             if (isSpawn) { hx = 0; hy = 0; }
           }
         } catch (e) { }
-        const q = { x: hx, y: hy, name: String(name).slice(0, 28), kind, cx: ch.cx, cy: ch.cy };
+        const q = { x: hx, y: hy, name: String(name).slice(0, 28), kind, cx: ch.cx, cy: ch.cy, dungeonId: _dunId };
         const prev = seen.get(q.name);
         if (prev) {
           // keep the copy nearest the player
@@ -5615,7 +6624,7 @@ window.UI = (() => {
             const hx2 = window.Heaven.CENTER.x, hy2 = window.Heaven.CENTER.y;
             const ccx2 = Math.floor(hx2 / 16), ccy2 = Math.floor(hy2 / 16);
             let known2 = false;
-            try { known2 = window.World._mem.chunks.has("v_" + ccx2 + "_" + ccy2); } catch (e2) {}
+            try { known2 = window.World._mem.chunks.has("v_" + ccx2 + "_" + ccy2) || (window.World._mem.hearthIdx && window.World._mem.hearthIdx.has("heaven:" + ccx2 + "," + ccy2)); } catch (e2) {}
             if (known2) {
               // the settlement branch already pins "Radiant Pantheon" at the
               // same heart — don't stack a second dot + label on it.
@@ -5632,7 +6641,7 @@ window.UI = (() => {
             const hx = window.Hell.CENTER.x, hy = window.Hell.CENTER.y;
             const ccx = Math.floor(hx / 16), ccy = Math.floor(hy / 16);
             let known = false;
-            try { known = window.World._mem.chunks.has("h_" + ccx + "_" + ccy) || window.World._mem.chunks.has("c_" + ccx + "_" + ccy); } catch (e2) {}
+            try { known = window.World._mem.chunks.has("h_" + ccx + "_" + ccy) || window.World._mem.chunks.has("c_" + ccx + "_" + ccy) || (window.World._mem.hearthIdx && window.World._mem.hearthIdx.has("hell:" + ccx + "," + ccy)); } catch (e2) {}
             if (known) {
               // same dedup: the settlement branch already pins "Dark Castle"
               // at the same heart.
@@ -5643,6 +6652,71 @@ window.UI = (() => {
             }
           }
         } catch (e2) {}
+      } catch (e) { }
+      // ally map share removed: every hearth pin already travels (visited or
+      // unexplored preview), so ally ghost pins are redundant.
+      // unexplored-hearth preview: deterministic settlement scan of the view
+      // (no chunk baking, no storage touch). Preview pins lose to known
+      // HEARTH pins only — same name, or within ~24 tiles (covers uniquified
+      // renames like "Oakvale North") — so the real pin always wins once its
+      // ground streams in. Delves, holdings and towers never suppress: a
+      // crypt named after its village ("Embermoor" vs "Embermoor") or stairs
+      // near a center must not eat the hearth preview.
+      try {
+        if (window.World && window.World.previewHearths) {
+          let bx0 = 0, bx1 = 0, by0 = 0, by1 = 0, hasB = false;
+          try {
+            if (mapView && Number.isFinite(mapView.x) && Number.isFinite(mapView.y)) {
+              const rr = Math.min(12, Math.max(2, mapView.range | 0 || 6));
+              const vw2 = (rr * 2 + 1) * 16, vh2 = vw2 * 360 / 520;
+              const mg = 176;
+              bx0 = mapView.x - vw2 / 2 - mg; bx1 = mapView.x + vw2 / 2 + mg;
+              by0 = mapView.y - vh2 / 2 - mg; by1 = mapView.y + vh2 / 2 + mg;
+              hasB = true;
+            } else if (Number.isFinite(px) && Number.isFinite(py)) {
+              const m2 = 6 * 16 + 176;
+              bx0 = px - m2; bx1 = px + m2; by0 = py - m2; by1 = py + m2;
+              hasB = true;
+            }
+          } catch (eB) { hasB = false; }
+          if (hasB) {
+            // only KNOWN HEARTH pins suppress previews by name or proximity
+            // (same settlement under a uniquified rename) — previews never
+            // suppress each other, so tight neighbours both plot.
+            const knownPts = [];
+            const knownHearthNames = new Set();
+            const addedPrev = new Set();
+            for (const q of out) {
+              try {
+                if (q.preview) continue;
+                if (q.kind === "dungeon" || q.kind === "base" || q.kind === "hell_tower") continue;
+                knownHearthNames.add(q.name);
+                knownPts.push({ x: q.x, y: q.y });
+              } catch (eK) { }
+            }
+            for (const pv of (window.World.previewHearths(bx0, bx1, by0, by1, pdim) || [])) {
+              try {
+                if (!pv || !pv.name) continue;
+                const nm = String(pv.name).slice(0, 28);
+                if (knownHearthNames.has(nm)) continue;
+                if (addedPrev.has(nm)) continue;
+                let dup = false;
+                for (const k of knownPts) {
+                  const dx = k.x - pv.x, dy = k.y - pv.y;
+                  if (dx * dx + dy * dy < 24 * 24) { dup = true; break; }
+                }
+                if (dup) continue;
+                const q = { x: pv.x, y: pv.y, name: nm, kind: pv.kind || "town", cx: pv.cx, cy: pv.cy, preview: true };
+                addedPrev.add(nm);
+                // seen is write-only past this merge, but keep it truthful:
+                // never let a preview alias shadow a real (delve/base/tower)
+                // pin sharing its name.
+                try { if (!seen.has(nm)) seen.set(nm, q); } catch (eS) { }
+                out.push(q);
+              } catch (eP) { }
+            }
+          }
+        }
       } catch (e) { }
     } catch (e) { }
     return out;
@@ -5720,6 +6794,7 @@ window.UI = (() => {
     ctx.restore();
   }
   let worldBuf = null;
+  let worldContour = null;
   function drawWorldMap() {
     const cv = $("worldmap"); if (!cv || !mapView) return;
     mapCenter();
@@ -5807,6 +6882,42 @@ window.UI = (() => {
       try { ctx.imageSmoothingQuality = "high"; } catch (e) { }
       ctx.drawImage(worldBuf, 0, 0, SW, SH, 0, 0, W, H);
     } catch (e) { }
+    // Elevation contours, same steps as the relief shade: thin vector
+    // strokes over the terrain, cached by view + seed and recomputed at most
+    // every 0.7s while panning. Skipped in delves (no elevation field).
+    try {
+      const inDunW = !!(p && p.inDungeon);
+      if (!inDunW && W > 0) {
+        const seed = worldSeedNow();
+        const vx = Math.round(wcx * 2) / 2, vy = Math.round(wcy * 2) / 2;
+        let wc = worldContour;
+        const nowMs = (window.Game && window.Game.G) ? window.Game.G.time : 0;
+        const staleW = !wc || !wc.minor || wc.R !== R || Math.abs(vx - wc.x) > 1 || Math.abs(vy - wc.y) > 1 || seed !== wc.seed || (nowMs - wc.t) > 0.7;
+        if (staleW) {
+          const n = Math.max(32, Math.min(96, Math.round(viewW / 2)));
+          const segs = reliefContourSegs(wcx - viewW / 2, wcy - viewH / 2, n, viewW / n, worldKnownAt);
+          worldContour = { minor: segs.minor, index: segs.index, x: vx, y: vy, R, t: nowMs, seed };
+          wc = worldContour;
+        }
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+        ctx.lineCap = "round";
+        const strokeSegs = (list, style, lw) => {
+          if (!list || !list.length) return;
+          ctx.strokeStyle = style; ctx.lineWidth = lw;
+          ctx.beginPath();
+          for (const s of list) {
+            const a = w2s(s[0], s[1]), b = w2s(s[2], s[3]);
+            if ((a[0] < -20 && b[0] < -20) || (a[0] > W + 20 && b[0] > W + 20) || (a[1] < -20 && b[1] < -20) || (a[1] > H + 20 && b[1] > H + 20)) continue;
+            ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+          }
+          ctx.stroke();
+        };
+        strokeSegs(wc.minor, "rgba(4,6,16,0.8)", 1);
+        strokeSegs(wc.index, "rgba(255,217,61,0.85)", 1);
+        ctx.restore();
+      }
+    } catch (eWC) {}
     // hearth roads: thin khaki connectors, each hearth to its ~2 nearest
     // neighbours (deduped) — under dots + labels, like hand-drawn trade roads
     const places = mapPlaces();
@@ -5846,28 +6957,48 @@ window.UI = (() => {
     // hearth dots + glyphs
     let tick = 0;
     try { tick = performance.now() / 700; } catch (e) { }
+    // visited = ground the hero has charted themselves (seenPlaces).
     for (const q of inView) {
       const s = w2s(q.x, q.y);
       const c = MAP_NODE_C[q.kind] || "#9a8a6a";
       let seen = false;
-      try { const _ss = (p.seenPlaces || []).map(s => String(s).slice(0, 28)); seen = p && _ss.includes(String(q.name).replace(" 🕳️", "").slice(0, 28)); } catch (e) { }
+      try {
+        const _qn = String(q.name).replace(" 🕳️", "").slice(0, 28);
+        let _mine = false;
+        try { const _ss = (p.seenPlaces || []).map(s => String(s).slice(0, 28)); _mine = !!(p && _ss.includes(_qn)); } catch (e) { _mine = false; }
+        seen = _mine;
+      } catch (e) { }
       const pu = 0.7 + 0.3 * Math.sin(tick + q.cx * 1.3 + q.cy * 1.7);
       ctx.save();
       ctx.globalAlpha = seen ? 0.65 : 1;
-      ctx.shadowColor = c; ctx.shadowBlur = (seen ? 5 : 11) * pu;
-      ctx.fillStyle = c;
-      ctx.beginPath(); ctx.arc(s[0], s[1], seen ? 4.5 : 6, 0, 7); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = "#0b0b0b"; ctx.beginPath(); ctx.arc(s[0], s[1], 2.2, 0, 7); ctx.fill();
+      if (q.kind === "dungeon" && window.Game && window.Game.dungeonEntranceInfo && window.Game.drawDungeonEntrance) {
+        // delves plot as their real overworld mouth, not a purple dot —
+        // same art as the main view, small static frame (no per-frame anim).
+        let dkey = "stairs";
+        try {
+          const info = window.Game.dungeonEntranceInfo({ gx: Math.round(q.x), gy: Math.round(q.y), dungeonId: q.dungeonId });
+          if (info && info.key) dkey = info.key;
+        } catch (eK) { }
+        const ts = 20;
+        try {
+          ctx.shadowBlur = 0;
+          window.Game.drawDungeonEntrance(ctx, s[0] - ts / 2, s[1] - ts / 2, ts, dkey, 0, q.x * 1.7 + q.y);
+        } catch (eD) { }
+      } else {
+        ctx.shadowColor = c; ctx.shadowBlur = (seen ? 5 : 11) * pu;
+        ctx.fillStyle = c;
+        ctx.beginPath(); ctx.arc(s[0], s[1], seen ? 4.5 : 6, 0, 7); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#0b0b0b"; ctx.beginPath(); ctx.arc(s[0], s[1], 2.2, 0, 7); ctx.fill();
+      }
       ctx.restore();
       // travel-ready hearths announce their portal: visited (non-delve,
-      // non-base) dots get a ✨ badge so "the portal shows up" on the map
+      // non-base) dots get a ✨ badge so "the portal shows up" on the map.
       try {
         if (seen && q.kind !== "dungeon" && q.kind !== "base") { ctx.save(); ctx.font = "10px sans-serif"; ctx.textAlign = "center"; ctx.fillText("✨", s[0] + 9, s[1] - 7); ctx.restore(); }
       } catch (e2) {}
       ctx.textAlign = "center";
       if (SETTLE_GLYPH[q.kind]) { ctx.font = "13px Georgia, serif"; ctx.fillText(SETTLE_GLYPH[q.kind], s[0], s[1] - 9); }
-      else if (q.kind === "dungeon") { ctx.font = "12px serif"; ctx.fillText("💀", s[0], s[1] - 10); }
     }
     // labels: priority + vertical separation
     {
@@ -5888,11 +7019,12 @@ window.UI = (() => {
       ctx.font = "12px Georgia, serif"; ctx.textAlign = "center";
       for (const it of kept) {
         const yy = Math.min(Math.max(it.y, 12), H - 6);
-        // every hearth keeps a Stable lodge — the 🐴 suffix answers
-        // "where do I stable my beasts?" right on the map
+        // visited hearths show their Stable via the 🐴 suffix ("where
+        // do I stable my beasts?"). Unexplored towns hide it — and all
+        // service pins below — so layouts aren't spoiled sight-unseen.
         let lname = it.q.name;
         try {
-          if (it.q.kind && (SETTLE_GLYPH[it.q.kind] || it.q.kind === "town") && it.q.kind !== "dungeon") {
+          if (it.q.kind && (SETTLE_GLYPH[it.q.kind] || it.q.kind === "town") && it.q.kind !== "dungeon" && isMineVisited(it.q.name)) {
             if (!/🐴/.test(lname)) lname = lname + " 🐴";
           }
         } catch (e) { }
@@ -5913,7 +7045,11 @@ window.UI = (() => {
         const pinFor = window.Buildings.servicePinFor;
         const isCollapsed = window.Buildings.buildingCollapsed;
         for (const q of inView) {
-          if (!q || q.kind === "dungeon") continue;
+          // unexplored towns pin no services: buildings stay hidden until the
+          // hero charts the hearth themselves (previews were never baked, and
+          // even known-but-unvisited ground would spoil the layout sight-unseen).
+          if (!q || q.kind === "dungeon" || q.preview) continue;
+          try { if (!isMineVisited(q.name)) continue; } catch (eV) { continue; }
           if (!(SETTLE_GLYPH[q.kind] || q.kind === "town")) continue;
           let s = null;
           try { s = window.World.settlementAt(Math.floor(q.x), Math.floor(q.y)); } catch (e) { }
@@ -6080,29 +7216,48 @@ window.UI = (() => {
         let qt = 0;
         try { qt = performance.now() / 500; } catch (e) { }
         const qmarks = [];
-        for (const q of window.Quests.active(p)) {
-          const tp = window.Quests.targetPos(q);
-          if (!tp || tp.dungeon || p.inDungeon) continue;
-          // v18: quest targets are dimension-local — never mark foreign ground.
-          // (v21: heaven heroes used to read as surf, hiding heaven marks.)
+       for (const q of window.Quests.active(p)) {
+         const tp = window.Quests.targetPos(q);
+         if (!tp || tp.dungeon || p.inDungeon) continue;
+          // dim-local marks — the Known World map renders one world at a
+          // time (mapDim), so a foreign-dim target must never plot here even
+          // when its numbers overlap this world's ground.
           try {
+            const td = (tp.dim === "hell" || tp.dim === "heaven") ? tp.dim : "surf";
+            if (td !== mapDim) continue;
             const qd = q && q.target && (q.target.dim === "hell" || q.target.dim === "heaven" || q.target.dim === "surf") ? q.target.dim : null;
-            const _pdd = p && p.dim;
-            const pd = (_pdd === "hell" || _pdd === "heaven" || _pdd === "surf") ? _pdd : "surf";
-            if (qd && qd !== pd) continue;
+            if (qd && qd !== td) continue;
           } catch (e) {}
-          qmarks.push({ x: tp.x, y: tp.y, title: q.title, glyph: "❗" });
-        }
-        // guild contracts mark their grounds too — Track centers on empty land otherwise
+         qmarks.push({ x: tp.x, y: tp.y, title: q.title, glyph: "❗" });
+       }
+       // guild contracts mark their grounds too — Track centers on empty land otherwise
+       try {
+         if (window.Guild && window.Guild.active) {
+           for (const q of (window.Guild.active(p) || [])) {
+             const t = q && q.target;
+             if (!t || !isFinite(t.gx) || !isFinite(t.gy)) continue;
+              // dim-local contracts — same numbers exist in every world.
+              try {
+                const gd = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+                if (gd !== mapDim) continue;
+              } catch (e) {}
+             qmarks.push({ x: t.gx, y: t.gy, title: q.title, glyph: "🏛️" });
+           }
+         }
+       } catch (eG) { }
+        // goddess errands mark their targets too (🌅 glyph, dim-local —
+        // only the current map dim plots, same rule as villager quests)
         try {
-          if (window.Guild && window.Guild.active) {
-            for (const q of (window.Guild.active(p) || [])) {
-              const t = q && q.target;
-              if (!t || !isFinite(t.gx) || !isFinite(t.gy)) continue;
-              qmarks.push({ x: t.gx, y: t.gy, title: q.title, glyph: "🏛️" });
+          if (window.Heaven && window.Heaven.questMarkers) {
+            for (const m of (window.Heaven.questMarkers(p) || [])) {
+              try {
+                const md = (m.dim === "hell" || m.dim === "heaven") ? m.dim : "surf";
+                if (md !== mapDim) continue;
+              } catch (e) {}
+              qmarks.push({ x: m.x, y: m.y, title: m.title, glyph: "🌅" });
             }
           }
-        } catch (eG) { }
+        } catch (eH) { }
         for (const m of qmarks) {
           const s = w2s(m.x, m.y);
           if (s[0] < -24 || s[1] < -24 || s[0] > W + 24 || s[1] > H + 24) continue;
@@ -6159,7 +7314,7 @@ window.UI = (() => {
       try { visited = visitedHearths().length; } catch (e) { }
       $("mapInfo").textContent = p && p.inDungeon
         ? `Inside ${(window.Game.G.dungeon || {}).name || "dungeon"} — level ${((p.dungeonLevel | 0) || 1)}. Stairs climb out; the 🌀 portal goes deeper. Global exit: ${p.exitPos ? `${p.exitPos.x.toFixed(0)},${p.exitPos.y.toFixed(0)}` : "?"}`
-        : p ? `Center ${(mapView.x / 16).toFixed(1)},${(mapView.y / 16).toFixed(1)} · drag to pan, wheel to zoom · You: ${p.x.toFixed(0)}, ${p.y.toFixed(0)} · ${visited} visited of ${places.length} known hearths`
+        : p ? `Center ${(mapView.x / 16).toFixed(1)},${(mapView.y / 16).toFixed(1)} · drag to pan, wheel to zoom · You: ${p.x.toFixed(0)}, ${p.y.toFixed(0)} · ${visited} visited of ${places.length} hearths (? = unexplored)`
         : "";
     }
   }
@@ -6198,7 +7353,16 @@ window.UI = (() => {
       toast("The dream slips away — try again.");
     } catch (e) { toast("The dream slips away — try again."); }
   }
-  // ---------- hearth travel: portals + map teleport (visited hearths only) ----------
+  // ---------- hearth travel: portals + map teleport (visited + unexplored hearths) ----------
+  function mineVisitedSet() {
+    try {
+      const seen = (window.Game.G.player.seenPlaces) || [];
+      return new Set((seen || []).map(s => String(s).slice(0, 28)));
+    } catch (e) { return new Set(); }
+  }
+  function isMineVisited(name) {
+    try { return mineVisitedSet().has(String(name || "").slice(0, 28)); } catch (e) { return false; }
+  }
   function visitedHearths() {
     let seen = [];
     try { seen = (window.Game.G.player.seenPlaces) || []; } catch (e) { }
@@ -6210,6 +7374,9 @@ window.UI = (() => {
   async function teleportToHearth(place) {
     const p = window.Game.G.player;
     if (!p || !place) return;
+    // Kept heroes (stayed with the Dancer) cannot hearth out — the veils
+    // hold. Ask HER to let you out.
+    try { if (window.Mirage && window.Mirage.isKept && window.Mirage.isKept()) { toast("🌀 The hearth-call dissolves into shimmer — the veils hold you. (Ask HER to let you out.)", 4000); return; } } catch (e) { }
     try {
       if (p.inDungeon) await window.Game.exitDungeon();
       const heroDim = (p.dim === "hell") ? "hell" : (p.dim === "heaven") ? "heaven" : "surf";
@@ -6273,6 +7440,39 @@ window.UI = (() => {
       p.x = tx; p.y = ty;
       try { window.Sfx.stairs(); } catch (e) { }
       await window.Game.ensureChunks();
+      // chart the TRUE baked name: unexplored previews carry the deterministic
+      // base name, but the baked pin may uniquify it ("Oakvale North") — chart
+      // the ground truth (and drop the preview alias) so the pin reads visited.
+      try {
+        if (place && place.preview) {
+          try {
+            const ccx = Math.floor(tx / 16), ccy = Math.floor(ty / 16);
+            let slot = null, ep = 0;
+            try { slot = window.World.getSlot(); } catch (eS) { }
+            try { ep = window.World.slotEpoch(); } catch (eE) { }
+            const ddim = (p.dim === "hell") ? "hell" : (p.dim === "heaven") ? "heaven" : "surf";
+            await window.AIDirector.enrichChunk(ccx, ccy, slot, ep, ddim);
+          } catch (eE) { }
+        }
+      } catch (e) { }
+      // arrivals chart locally so they stay visited (same as walking in —
+      // discovery would catch it next tick, but stamping now keeps
+      // map/search/teleport consistent).
+      try {
+        let chartName = place && place.name ? String(place.name).slice(0, 28) : null;
+        try {
+          if (place && place.preview && window.Game.chunkAt) {
+            const chHere = window.Game.chunkAt(tx, ty);
+            if (chHere && chHere.placeName) chartName = String(chHere.placeName).slice(0, 28);
+          }
+        } catch (eC) { }
+        if (chartName && p.seenPlaces) {
+          if (place && place.preview && chartName !== String(place.name).slice(0, 28)) {
+            try { p.seenPlaces = p.seenPlaces.filter(n => String(n).slice(0, 28) !== String(place.name).slice(0, 28)); } catch (eF) { }
+          }
+          if (!p.seenPlaces.includes(chartName)) p.seenPlaces.push(chartName);
+        }
+      } catch (e) { }
       // v21: arrivals are vetted ground — stamp last safe hell ground so an
       // unbound hell death wakes back here, not at the corpse.
       try { if (window.Game.noteSafeHellGround) window.Game.noteSafeHellGround(true); } catch (e) { }
@@ -6287,7 +7487,9 @@ window.UI = (() => {
       drawWorldMap();
       refreshHearthList();
       try { window.UI.updateHUD(); window.Game.saveGame(true); } catch (e) { }
-      toast(`✨ The miles fold away. ${place.name}.`, 3000);
+      try {
+        toast(`✨ The miles fold away. ${place.name}.`, 3000);
+      } catch (e) { toast(`✨ The miles fold away. ${place.name}.`, 3000); }
     } catch (e) { }
   }
   function refreshHearthList() {
@@ -6303,13 +7505,20 @@ window.UI = (() => {
   function mapKnownPlaces() {
     try { return mapPlaces(); } catch (e) { return []; }
   }
+  function isTeleportable(q) {
+    // every hearth pin travels — visited or unexplored preview. Delves and
+    // holdings never teleport (no portal).
+    if (!q || q.kind === "dungeon" || q.kind === "base") return false;
+    return true;
+  }
   function isVisitedHearth(q) {
     if (!q || q.kind === "dungeon" || q.kind === "base") return false;
     try {
       const seen = (window.Game.G.player.seenPlaces) || [];
       const norm = new Set(seen.map(s => String(s).slice(0, 28)));
-      return norm.has(String(q.name).slice(0, 28));
-    } catch (e) { return false; }
+      if (norm.has(String(q.name).slice(0, 28))) return true;
+    } catch (e) { }
+    return false;
   }
   function renderMapSearch() {
     try {
@@ -6319,11 +7528,17 @@ window.UI = (() => {
       const needle = inp ? (inp.value || "").trim().toLowerCase() : "";
       box.innerHTML = "";
       if (!needle) return;
-      const hits = mapKnownPlaces().filter(q => q.name.toLowerCase().includes(needle)).slice(0, 8);
+      const hits = mapKnownPlaces().filter(q => q.name.toLowerCase().includes(needle)).sort((a, b) => {
+        // teleportable hearths first — a delve sharing the hearth's name
+        // ("Keelgate" vs "Keelgate 🕳️") must not bury the ✨ go row.
+        const at = isTeleportable(a) ? 0 : 1, bt = isTeleportable(b) ? 0 : 1;
+        if (at !== bt) return at - bt;
+        return String(a.name).localeCompare(String(b.name));
+      }).slice(0, 8);
       if (!hits.length) {
         const d = document.createElement("div");
         d.style.cssText = "font-size:12px;opacity:0.7;padding:2px 4px";
-        d.textContent = "No known place matches — explore further.";
+        d.textContent = "No hearth matches — pan or zoom out to reveal more.";
         box.appendChild(d);
         return;
       }
@@ -6334,8 +7549,11 @@ window.UI = (() => {
         go.className = "ghost";
         go.style.cssText = "flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:44px";
         const glyph = q.kind === "dungeon" ? "\u{1F573}\uFE0F " : q.kind === "hell_tower" ? "\u{1F5FC} " : "\u{1F4CD} ";
-        const star = isVisitedHearth(q) ? "\u2728 " : "";
-        go.textContent = star + glyph + q.name;
+        const _isV = isVisitedHearth(q);
+        const star = _isV ? "\u2728 " : "";
+        // unexplored previews travel too — no star until the ground knows you
+        const unTag = (!_isV && q.preview) ? "? " : "";
+        go.textContent = star + unTag + glyph + q.name;
         go.title = q.kind === "hell_tower" ? "Center map here (teleport offers both sides)" : "Center map here";
         go.onclick = () => {
           try {
@@ -6345,10 +7563,10 @@ window.UI = (() => {
           } catch (e) { }
         };
         row.appendChild(go);
-        if (isVisitedHearth(q)) {
+        if (isTeleportable(q)) {
           const tp = document.createElement("button");
           tp.textContent = "\u2728 go";
-          tp.title = "Teleport to " + q.name;
+          tp.title = "Teleport to " + q.name + (q.preview && !isVisitedHearth(q) ? " (unexplored — charts on arrival)" : "");
           tp.onclick = async () => { await promptMapTeleport(q); };
           row.appendChild(tp);
         }
@@ -6372,17 +7590,23 @@ window.UI = (() => {
     try {
       if (!mapView || $("mapModal").hidden) return;
       const w = mapScreenToWorld(cssX, cssY, cssW, cssH);
-      // nearest known place in screen space (scales with zoom)
+      // nearest known place in screen space (scales with zoom). When two
+      // pins stack (a delve mouth inside a settlement), the teleportable
+      // hearth must win the click — delves never teleport, hearths do.
       let best = null, bd = 28; // css px
       for (const q of mapKnownPlaces()) {
         const sx = (q.x - (mapView.x - w.vw / 2)) / w.vw * cssW;
         const sy = (q.y - (mapView.y - w.vh / 2)) / w.vh * cssH;
         const d = Math.hypot(sx - cssX, sy - cssY);
+        if (d >= 28) continue;
+        if (!best) { best = q; bd = d; continue; }
+        const bT = isTeleportable(best) ? 1 : 0, qT = isTeleportable(q) ? 1 : 0;
+        if (qT !== bT) { if (qT > bT && d < bd + 12) { best = q; bd = Math.min(bd, d); } continue; }
         if (d < bd) { bd = d; best = q; }
       }
       if (!best) return; // empty wilds — plain pan click
       hideMapTeleportPrompt();
-      if (isVisitedHearth(best)) {
+      if (isTeleportable(best)) {
         try {
           const p = window.Game.G.player;
           // towers share coordinates across dims — never "already here",
@@ -6394,13 +7618,13 @@ window.UI = (() => {
         } catch (e) { }
         promptMapTeleport(best);
       } else {
-        // delve or not-yet-visited: center it so the player can look around
+        // delves and holdings can't be teleported to: center them instead
         try {
           mapCenter();
           if (mapView) { mapView.x = best.x; mapView.y = best.y; }
           drawWorldMap();
         } catch (e) { }
-        toast(best.kind === "dungeon" ? ("\u{1F573}\uFE0F " + best.name + " — delves can't be teleported to.") : ("\u{1F4CD} " + best.name + " doesn't know your name yet — visit first."));
+        toast(best.kind === "dungeon" ? ("\u{1F573}\uFE0F " + best.name + " — delves can't be teleported to.") : ("\u{1F4CD} " + best.name + " — holdings can't be teleported to."));
       }
     } catch (e) { }
   }
@@ -6607,7 +7831,75 @@ window.UI = (() => {
 
   // ---------- minimap ----------
   let mmBuf = null;
-  function mmRGB(t) {
+  let mmContour = null;
+  // dungeon-entrance art keys by delve id (a delve's theme never changes,
+  // so one dungeonEntranceInfo lookup per delve is enough).
+  const _mmEntranceCache = new Map();
+  // Tile-edge contour segments over [x0,y0]+n*cell tiles. Returns {minor,
+  // index} arrays of [x1,y1,x2,y2] in tile coords; shared by the minimap and
+  // the world map so both read the same steps. Index = upper level % 5.
+  // knownAt(gx,gy) limits segments to loaded/explored ground (fog-of-war);
+  // pass null to allow everything.
+  function reliefContourSegs(x0, y0, n, cell, knownAt) {
+    const minor = [], index = [];
+    try {
+      if (!window.World || !window.World.elevationLevelAt || !(n > 0)) return { minor, index };
+      const lv = new Int16Array(n * n);
+      const ok = new Uint8Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const gx = Math.floor(x0 + (i + 0.5) * cell), gy = Math.floor(y0 + (j + 0.5) * cell);
+        let known = true;
+        try { known = !knownAt || knownAt(gx, gy); } catch (eK) { known = true; }
+        ok[j * n + i] = known ? 1 : 0;
+        let L = 0;
+        if (known) {
+          try { L = window.World.elevationLevelAt(gx, gy) | 0; } catch (eL) { L = 0; }
+        }
+        lv[j * n + i] = L;
+      }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        if (!ok[j * n + i]) continue;
+        const a = lv[j * n + i];
+        if (i + 1 < n && ok[j * n + i + 1]) {
+          const b = lv[j * n + i + 1];
+          if (b !== a) ((Math.max(a, b) % 5 === 0) ? index : minor).push([x0 + (i + 1) * cell, y0 + j * cell, x0 + (i + 1) * cell, y0 + (j + 1) * cell]);
+        }
+        if (j + 1 < n && ok[(j + 1) * n + i]) {
+          const b = lv[(j + 1) * n + i];
+          if (b !== a) ((Math.max(a, b) % 5 === 0) ? index : minor).push([x0 + i * cell, y0 + (j + 1) * cell, x0 + (i + 1) * cell, y0 + (j + 1) * cell]);
+        }
+      }
+    } catch (e) {}
+    return { minor, index };
+  }
+  // Fog check for contour sampling on the world map: loaded in mem or in the
+  // explored-fog set (any dim prefix — contour-only, no terrain detail).
+  function worldKnownAt(gx, gy) {
+    try {
+      const ccx = Math.floor(gx / 16), ccy = Math.floor(gy / 16);
+      const mem = (window.World && window.World._mem) || null;
+      if (mem && mem.chunks) {
+        try {
+          if (mem.chunks.get("c_" + ccx + "_" + ccy) || mem.chunks.get("h_" + ccx + "_" + ccy) ||
+              mem.chunks.get("v_" + ccx + "_" + ccy) || mem.chunks.get(ccx + "," + ccy)) return true;
+        } catch (e) {}
+      }
+      let ex = null;
+      try { ex = window.Game && window.Game.G && window.Game.G.explored; } catch (e) {}
+      if (ex && ex.has) {
+        try {
+          if (ex.has("c_" + ccx + "_" + ccy) || ex.has("h_" + ccx + "_" + ccy) ||
+              ex.has("v_" + ccx + "_" + ccy) || ex.has(ccx + "," + ccy)) return true;
+        } catch (e) {}
+      }
+    } catch (e) {}
+    return false;
+  }
+  function worldSeedNow() {
+    try { if (window.World && window.World.getWorldSeed) return window.World.getWorldSeed() >>> 0; } catch (e) {}
+    return 0;
+  }
+  function mmRGB(t, gx, gy) {
     switch (t) {
       case 3: case 4: return [42, 158, 70];
       case 5: case 6: return [63, 142, 240];
@@ -6620,30 +7912,83 @@ window.UI = (() => {
       case 24: return [150, 112, 62];
       case 25: return [122, 106, 85];
       case 7: return [217, 194, 127];
-      case 19: return [255, 91, 46];
+      case 19: {
+        // lava lakes read as texture: dark red flows with orange streak tiles
+        // + rare white-hot tiles (seed-stable hash)
+        let hh = 0.5;
+        try { hh = window.World.hash2(Math.floor(gx), Math.floor(gy)); } catch (eH) {}
+        if (!(hh >= 0) || !(hh < 1)) hh = 0.5;
+        if (hh < 0.13) return [255, 150, 60];
+        if (hh < 0.33) return [120, 30, 16];
+        const lm = 0.85 + hh * 0.3;
+        return [(205 * lm) | 0, (70 * lm) | 0, (28 * lm) | 0];
+      }
       case 26: return [159, 212, 232];
       case 27: return [74, 58, 50];
-      case 28: return [46, 139, 58];
+      case 28: return [24, 86, 34];
       case 29: return [176, 168, 144];
      case 30: return [127, 212, 255];
      case 31: return [217, 160, 58];
      case 32: return [160, 74, 74];
-     case 33: return [192, 16, 32];
+     case 33: {
+        // blood pools read as texture, not a flat slab: mostly dark arterial
+        // red with coagulum-dark tiles (seed-stable hash)
+        let bh = 0.5;
+        try { bh = window.World.hash2(Math.floor(gx), Math.floor(gy)); } catch (eH2) {}
+        if (!(bh >= 0) || !(bh < 1)) bh = 0.5;
+        if (bh < 0.18) return [112, 10, 14];
+        const bm = 0.85 + bh * 0.3;
+        return [(192 * bm) | 0, (16 * bm) | 0, (32 * bm) | 0];
+      }
       case 34: return [238, 244, 251];
       case 35: return [122, 70, 170];
       case 36: return [50, 170, 165];
-      case 37: return [122, 176, 108];  // birch
-      case 38: return [206, 104, 44];   // maple
-      case 39: return [118, 104, 90];   // dead snag
-      case 40: return [72, 148, 76];    // bamboo
-      case 41: return [84, 150, 70];    // palm
+      case 37: return [46, 122, 90];
+      case 38: return [93, 162, 74];
+      case 39: return [138, 58, 34];
+      case 40: return [63, 138, 70];
+      case 41: return [70, 106, 80];
+      case 42: return [74, 42, 26];
+      case 43: return [138, 36, 48];
+      case 44: return [176, 168, 144];
+      case 45: return [58, 42, 106];
+      case 46: return [42, 168, 138];
+      case 47: return [232, 212, 136];
+      case 48: return [242, 232, 240];
+      case 49: return [176, 154, 58];
+      case 50: return [242, 184, 208];
+      case 51: return [207, 216, 226];
+      case 52: return [36, 102, 56];
+      case 53: return [206, 164, 132];
+      case 54: return [34, 139, 60];
       default: return [61, 122, 68];
     }
   }
   function drawMinimap() {
     const cv = $("minimap"); if (!cv || !window.Game.G.player) return;
     const ctx = cv._ctx2d || (cv._ctx2d = cv.getContext("2d"));
-    const S = cv.width || MM_DEFAULT;
+    // CSS-px coordinate space over a device-px backing (see applyMinimapSize).
+    let S = 0, dpr = 1, cssKnown = false;
+    try { S = cv._mmCss || 0; if (S > 0) cssKnown = true; } catch (eS) { S = 0; }
+    if (!(S > 0)) { try { const pw = parseFloat(cv.style.width); if (pw > 0) { S = pw; cssKnown = true; } else S = cv.width || MM_DEFAULT; } catch (eS2) { S = cv.width || MM_DEFAULT; } }
+    try { dpr = cv._mmDpr || 1; if (!(dpr > 0)) dpr = 1; } catch (eD) { dpr = 1; }
+    // self-healing upgrade: sessions whose backing predates the dpr change
+    // (or a dpr shift from zooming/moving windows across monitors) get the
+    // right backing on the next repaint — no boot or resize needed.
+    try {
+      let liveDpr = 1;
+      try { liveDpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1)); } catch (eL) { liveDpr = 1; }
+      try { if (window.__swCanvas) liveDpr = 1; } catch (eS2) { }
+      if (cssKnown && (liveDpr !== dpr || cv.width !== Math.round(S * liveDpr))) {
+        dpr = liveDpr;
+        cv.width = Math.round(S * dpr); cv.height = Math.round(S * dpr);
+        try { cv._mmDpr = dpr; } catch (eM2) {}
+      }
+    } catch (eH) {}
+    try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); } catch (eT) {}
+    // Circular map: terrain, contours and dots all clip to the inscribed
+    // circle (CSS border-radius crops the corners as backstop).
+    try { ctx.save(); ctx.beginPath(); ctx.arc(S / 2, S / 2, S / 2, 0, 7); ctx.clip(); } catch (eC) {}
     const p = window.Game.G.player;
     // Fixed zoom that always fits inside the guaranteed-loaded chunks:
     // streaming keeps the player's chunk ±1 (3x3) resident, and from any
@@ -6682,7 +8027,7 @@ window.UI = (() => {
               else t = window.Game.tileAtGx(gx, gy);
             }
           } catch (e) { loaded = false; t = 0; }
-          const c = loaded ? mmRGB(t) : [0, 0, 0];
+          const c = loaded ? mmRGB(t, gx, gy) : [0, 0, 0];
           const idx = (j * N + i) * 4;
           data[idx] = c[0]; data[idx + 1] = c[1]; data[idx + 2] = c[2]; data[idx + 3] = 255;
         }
@@ -6695,6 +8040,69 @@ window.UI = (() => {
     } catch (e) {
       ctx.fillStyle = "rgba(8,14,20,0.9)"; ctx.fillRect(0, 0, S, S);
     }
+    // Elevation contours as thin vector strokes (tile-edge segments, same
+    // steps as the relief shade): recompute at most every ~2s and only after
+    // moving 0.4+ tiles or a seed switch, so the 1024 samples never run per
+    // repaint. Index contours (upper level % 5) stroke gold, the rest dark.
+    // Surface only — delves have no elevation field.
+    try {
+      const inDunC = !!(p.inDungeon && window.Game.G.dungeon);
+      if (!inDunC && S > 0) {
+        const Gx = window.Game.G;
+        const seed = worldSeedNow();
+        let mc = mmContour;
+        const stale = !mc || !mc.minor || Math.abs(p.x - mc.px) + Math.abs(p.y - mc.py) > 0.4 || seed !== mc.seed || (Gx.time - mc.t) > 2;
+        if (stale) {
+          const M = 32, cell = (range * 2) / M;
+          const knownAt = (gx, gy) => { try { return !!(window.Game.chunkAt && window.Game.chunkAt(gx, gy)); } catch (eK) { return true; } };
+          const segs = reliefContourSegs(p.x - range, p.y - range, M, cell, knownAt);
+          mmContour = { minor: segs.minor, index: segs.index, px: p.x, py: p.y, t: Gx.time, seed };
+          mc = mmContour;
+        }
+        const toS = (wx, wy) => [(wx - (p.x - range)) / (range * 2) * S, (wy - (p.y - range)) / (range * 2) * S];
+        ctx.save();
+        ctx.lineCap = "round";
+        if (mc.minor.length) {
+          ctx.strokeStyle = "rgba(6,8,24,0.55)"; ctx.lineWidth = 1;
+          ctx.beginPath();
+          for (const s of mc.minor) { const a = toS(s[0], s[1]), b = toS(s[2], s[3]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+          ctx.stroke();
+        }
+        if (mc.index.length) {
+          ctx.strokeStyle = "rgba(255,217,61,0.9)"; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (const s of mc.index) { const a = toS(s[0], s[1]), b = toS(s[2], s[3]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } catch (eCC) {}
+    // dungeon mouths paint as their real overworld entrances (same art as
+    // the main view, ~2 tiles wide) — under all dots and pins, surface only.
+    try {
+      if (!p.inDungeon && window.Game.dungeonEntranceInfo && window.Game.drawDungeonEntrance) {
+        for (const ch of window.Game.G.chunks.values()) {
+          if (!ch || !ch.pois) continue;
+          for (const poi of ch.pois) {
+            if (!poi || poi.type !== "dungeon") continue;
+            const ex = poi.gx + 0.5, ey = poi.gy + 0.5;
+            if (Math.abs(ex - p.x) > range || Math.abs(ey - p.y) > range) continue;
+            const tsE = S / 16;
+            const ex0 = (ex - p.x + range) / (range * 2) * S - tsE / 2;
+            const ey0 = (ey - p.y + range) / (range * 2) * S - tsE / 2;
+            const ck = poi.dungeonId || ("g" + poi.gx + "," + poi.gy);
+            let ekey = _mmEntranceCache.get(ck);
+            if (!ekey) {
+              try { const info = window.Game.dungeonEntranceInfo(poi); ekey = (info && info.key) || "stairs"; }
+              catch (eI) { ekey = "stairs"; }
+              if (_mmEntranceCache.size > 400) { try { _mmEntranceCache.clear(); } catch (eC) { } }
+              _mmEntranceCache.set(ck, ekey);
+            }
+            try { window.Game.drawDungeonEntrance(ctx, ex0, ey0, tsE, ekey, window.Game.G.time, poi.gx * 1.7 + poi.gy); } catch (eD) { }
+          }
+        }
+      }
+    } catch (e) { }
     const dot = (x, y, c, r = 2.5) => {
       const sx = (x - p.x + range) / (range * 2) * S, sy = (y - p.y + range) / (range * 2) * S;
       if (sx < -8 || sy < -8 || sx > S + 8 || sy > S + 8) return;
@@ -6779,25 +8187,58 @@ window.UI = (() => {
         }
       }
     } catch (e) { }
-    try {
-      if (window.Quests) {
-        for (const q of window.Quests.active(p)) {
-          const tp = window.Quests.targetPos(q);
-          if (!tp || tp.dungeon || p.inDungeon) continue;
-          if (Math.abs(tp.x - p.x) > range || Math.abs(tp.y - p.y) > range) continue;
-          dot(tp.x, tp.y, "#ffd93d", 3.5);
+   try {
+     if (window.Quests) {
+       for (const q of window.Quests.active(p)) {
+         const tp = window.Quests.targetPos(q);
+         if (!tp || tp.dungeon || p.inDungeon) continue;
+          // dim-local dots — a surface cache must never dot the heaven/hell
+          // minimap even when its numbers overlap this world's ground.
+          try {
+            const td = (tp.dim === "hell" || tp.dim === "heaven") ? tp.dim : "surf";
+            const pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+            if (td !== pd) continue;
+          } catch (e) {}
+         if (Math.abs(tp.x - p.x) > range || Math.abs(tp.y - p.y) > range) continue;
+         dot(tp.x, tp.y, "#ffd93d", 3.5);
+       }
+     }
+     // guild contract grounds get the same gold dots
+     if (window.Guild && window.Guild.active) {
+       for (const q of (window.Guild.active(p) || [])) {
+         const t = q && q.target;
+         if (!t || !isFinite(t.gx) || !isFinite(t.gy) || p.inDungeon) continue;
+          try {
+            const gd = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+            const pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+            if (gd !== pd) continue;
+          } catch (e) {}
+         if (Math.abs(t.gx - p.x) > range || Math.abs(t.gy - p.y) > range) continue;
+         dot(t.gx, t.gy, "#ffd93d", 3.5);
+       }
+     }
+      // goddess errands get the same gold dots (dim-local via questMarkers)
+      try {
+        if (window.Heaven && window.Heaven.questMarkers && !p.inDungeon) {
+          for (const m of (window.Heaven.questMarkers(p) || [])) {
+            if (m == null || !isFinite(m.x) || !isFinite(m.y)) continue;
+            if (Math.abs(m.x - p.x) > range || Math.abs(m.y - p.y) > range) continue;
+            dot(m.x, m.y, "#ffd93d", 3.5);
+          }
         }
-      }
-      // guild contract grounds get the same gold dots
-      if (window.Guild && window.Guild.active) {
-        for (const q of (window.Guild.active(p) || [])) {
-          const t = q && q.target;
-          if (!t || !isFinite(t.gx) || !isFinite(t.gy) || p.inDungeon) continue;
-          if (Math.abs(t.gx - p.x) > range || Math.abs(t.gy - p.y) > range) continue;
-          dot(t.gx, t.gy, "#ffd93d", 3.5);
-        }
-      }
+      } catch (eH) { }
     } catch (e) { }
+    // portal pin: violet plate + 🌀, the shared "this is a portal" marker
+    // (dungeon way-down, hearth + home portals on the surface). Vector spirals
+    // fuse into a blob at this size, so the emoji face does the work.
+    const portalPin = (x, y, sc = 1) => {
+      const sx = (x - p.x + range) / (range * 2) * S, sy = (y - p.y + range) / (range * 2) * S;
+      if (sx < -8 || sy < -8 || sx > S + 8 || sy > S + 8) return;
+      ctx.beginPath(); ctx.arc(sx, sy, 8.0 * sc, 0, 7); ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(sx, sy, 6.8 * sc, 0, 7); ctx.fillStyle = "#9a5ae0"; ctx.fill();
+      ctx.font = `${Math.max(9, Math.round(12 * sc))}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🌀", sx, sy + 0.5 * sc);
+    };
     try {
       for (const ch of window.Game.G.chunks.values()) {
         if (!ch || !ch.pois) continue;
@@ -6805,7 +8246,7 @@ window.UI = (() => {
         for (const poi of ch.pois) {
           if (!poi || poi.type !== "portal") continue;
           if (Math.abs(poi.gx + 0.5 - p.x) > range || Math.abs(poi.gy + 0.5 - p.y) > range) continue;
-          dot(poi.gx + 0.5, poi.gy + 0.5, "#4de3ff", 3);
+          portalPin(poi.gx + 0.5, poi.gy + 0.5, 0.8);
         }
       }
     } catch (e) { }
@@ -6866,9 +8307,41 @@ window.UI = (() => {
       }
     } catch (e) { }
     dot(p.x, p.y, "#ffd93d", 3.5);
+    // delve entry stairs, same marker language as the portal (dark plate +
+    // hinted emoji glyph — vector art fuses into a blob at this size), drawn
+    // BEFORE the portal so the way-down keeps top priority on overlap.
+    // Amber plate + ladder glyph; smaller than the portal, larger than dots.
+    try {
+      if (_mmInD && _mmDun && _mmDun.entryPos) {
+        const ex = _mmDun.entryPos.x + 0.5, ey = _mmDun.entryPos.y + 0.5;
+        if (Math.abs(ex - p.x) <= range && Math.abs(ey - p.y) <= range) {
+          const sx = (ex - p.x + range) / (range * 2) * S, sy = (ey - p.y + range) / (range * 2) * S;
+          ctx.beginPath(); ctx.arc(sx, sy, 6.6, 0, 7); ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fill();
+          ctx.beginPath(); ctx.arc(sx, sy, 5.5, 0, 7); ctx.fillStyle = "#c98a2e"; ctx.fill();
+          ctx.font = "10px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("🪜", sx, sy + 0.5);
+        }
+      }
+    } catch (e) { }
+    // delve way-down portal, drawn LAST so nothing covers it — not even the
+    // hero (or an NPC/clone) standing right on top of it: a violet plate
+    // deliberately LARGER than any unit dot, with a white 🌀 glyph. (A vector
+    // spiral was tried first: at ~12px across, arm spacing < line width, so
+    // anti-aliasing fused it into a solid white dot at ANY zoom. The emoji
+    // face survives because its curves are hinted for small sizes — same
+    // reason the service pins use glyphs. Dec 2026.)
+    try {
+      if (_mmInD && _mmDun && _mmDun.portalPos) {
+        const qx = _mmDun.portalPos.x + 0.5, qy = _mmDun.portalPos.y + 0.5;
+        if (Math.abs(qx - p.x) <= range && Math.abs(qy - p.y) <= range) {
+          portalPin(qx, qy, 1);
+        }
+      }
+    } catch (e) { }
+    try { ctx.restore(); } catch (eR) {}
   }
 
-  // ---------- stable (beast lodge) ----------
+  // ---------- stable (hatchery) ----------
   function openStable(building) {
     try {
       const G = window.Game.G, p = G && G.player;
@@ -6881,7 +8354,7 @@ window.UI = (() => {
       const title = $("stableTitle");
       if (title) title.textContent = `🐴 Stable${building && building.title ? " — " + building.title : ""}`;
       const desc = $("stableDesc");
-      if (desc) desc.innerHTML = `Tamed beasts rest here in bought pen grids (every pen cell and every new box costs gold — first row of each box is free). The <b>🐴 Horse Market</b> tab buys stable-bred horses (more HP, faster, tougher — but no attack training) and pays gold for your horses by level. Only horses ever trade. Breeding happens at the <b>🧬 Beast Lodge</b> (bigger hearths keep one beside the Stable). Bought horses count as tamed. Beasts only — party members and slaves retire at <b>🛏️ inns</b> (E at any inn counter), never in these pens.`;
+      if (desc) desc.innerHTML = `Tamed beasts rest here in bought pen grids (every pen cell and every new box costs gold — first row of each box is free). The <b>🐴 Horse Market</b> tab buys stable-bred horses (more HP, faster, tougher — but no attack training) and pays gold for your horses by level. Only horses ever trade. The <b>🏹 Tack</b> tab sells low-tier whips + bows. Breeding + hatchlings live at the <b>🧬 Hatchery</b> (bigger hearths keep one beside the Stable). Bought horses count as tamed. Beasts only — party members and slaves retire at <b>🛏️ inns</b> (E at any inn counter), never in these pens.`;
       renderStable(building);
       $("stableModal").hidden = false;
     } catch (e) {}
@@ -6897,11 +8370,11 @@ window.UI = (() => {
       stableTab = "breed";
       const title = $("stableTitle");
       if (title) {
-        const bt = (building && building.title) || "Beast Lodge";
-        title.textContent = (bt === "Beast Lodge" || bt === "Bestiary") ? `🧬 Beast Lodge` : `🧬 ${bt} (beast lodge)`;
+        const bt = (building && building.title) || "Hatchery";
+        title.textContent = (bt === "Beast Lodge" || bt === "Bestiary" || bt === "Hatchery") ? `🧬 Hatchery` : `🧬 ${bt} (hatchery)`;
       }
       const desc = $("stableDesc");
-      if (desc) desc.innerHTML = `Hand two same-kin beasts (steeds: any horse × any horse, hounds, shellbacks, coils, skyborn, swarms — else same kind) to <b>this beast lodge</b> for a few real minutes — parents wait here and can't fight, ride, or stable meanwhile. Return <b>here</b> to collect both parents + one newborn (random mix of their stats/attacks, sometimes mutated — always counts as tamed). Several pairs can breed at once. The <b>🏹 Tack</b> tab sells low-tier whips + bows. Storage + horse trading live at the <b>🐴 Stable</b>, and <b>📖 Bestiary</b> catalogues every beast you've met.`;
+      if (desc) desc.innerHTML = `Hand two same-kin beasts (steeds: any horse × any horse, hounds, shellbacks, coils, skyborn, swarms — else same kind) to <b>this hatchery</b> for a few real minutes — parents wait here and can't fight, ride, or stable meanwhile. Return <b>here</b> to collect both parents + one newborn (random mix of their stats/attacks, sometimes mutated — always counts as tamed). Several pairs can breed at once. The <b>🐣 Beasts</b> tab hatches low-level slimes, wolves and crabs. Storage lives in <b>📦 Boxes</b> (same pens as the <b>🐴 Stable</b>). Horse trading + <b>🏹 Tack</b> live at the <b>🐴 Stable</b>.`;
       renderStable(building);
       $("stableModal").hidden = false;
     } catch (e) {}
@@ -7455,25 +8928,17 @@ window.UI = (() => {
       h.textContent = `🧑‍🤝‍🧑 With you (${members.length}) — Retire one into an open room`;
       list.appendChild(h);
       for (const n of members) {
-        const row = document.createElement("div");
-        row.className = "trow";
-        const tn = document.createElement("span");
-        tn.className = "tn";
         const slaveBit = (n.role === "slave" || n.slave || n.noLoyalty) ? " ⛓️" : "";
-        tn.textContent = `${n.hp <= 0 ? "💀" : "🙂"} ${n.name} (lv ${n.lv} ${n.role || "friend"})${slaveBit} · HP ${Math.ceil(Math.max(0, n.hp))}/${n.maxHp}`;
-        row.appendChild(tn);
-        const b = document.createElement("button");
-        b.textContent = "Retire 🛏️";
-        b.className = "ghost";
-        b.title = `Retire ${n.name} to an open inn room (buy one below if the house is full)`;
-        b.onclick = ((id, nm) => () => {
-          const r = window.Game.retireNpcToInn(id);
-          if (r && r.ok) toast(`🛏️ ${String(nm).split(" ")[0]} retires to room ${r.room} — retrieve at any inn.`);
-          else toast("⚠️ " + ((r && r.msg) || "Couldn't retire."));
-          renderInn(building); updateHUD();
-        })(n.id, n.name);
-        row.appendChild(b);
-        list.appendChild(row);
+        const card = npcCard(n, {
+          sub: `${n.hp <= 0 ? "💀 Down" : "🙂 With you"} · lv ${n.lv} ${(() => { try { return (window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(n) + " " : ""; } catch (e) { return ""; } })()}${n.role || "friend"}${slaveBit} · HP ${Math.ceil(Math.max(0, n.hp))}/${n.maxHp} · 💛 ${n.loyalty | 0}`,
+          buttons: [["Retire 🛏️", ((id, nm) => () => {
+            const r = window.Game.retireNpcToInn(id);
+            if (r && r.ok) toast(`🛏️ ${String(nm).split(" ")[0]} retires to room ${r.room} — retrieve at any inn.`);
+            else toast("⚠️ " + ((r && r.msg) || "Couldn't retire."));
+            renderInn(building); updateHUD();
+          })(n.id, n.name), true, `Retire ${n.name} to an open inn room (buy one below if the house is full)`]],
+        });
+        list.appendChild(card);
       }
     }
     const rh = document.createElement("div");
@@ -7515,7 +8980,7 @@ window.UI = (() => {
         l.textContent = "lv" + n.lv;
         c.appendChild(e); c.appendChild(l);
         const slaveBit = (n.role === "slave" || n.slave || n.noLoyalty) ? " ⛓️" : "";
-        c.title = `Room ${i + 1}: ${n.name} (lv ${n.lv} ${n.role || "friend"})${slaveBit} · HP ${Math.ceil(Math.max(0, n.hp))}/${n.maxHp}`;
+        c.title = `Room ${i + 1}: ${n.name} (lv ${n.lv} ${(() => { try { return (window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(n) + " " : ""; } catch (e) { return ""; } })()}${n.role || "friend"})${slaveBit} · HP ${Math.ceil(Math.max(0, n.hp))}/${n.maxHp}`;
         c.onclick = ((id2, ri) => () => {
           if (innMoveId && innMoveId !== id2) {
             const aIdx = (p.innRooms || []).indexOf(innMoveId);
@@ -7562,7 +9027,7 @@ window.UI = (() => {
       const slaveBit = (sel.role === "slave" || sel.slave || sel.noLoyalty) ? " ⛓️" : "";
       const nm = document.createElement("div");
       nm.className = "pt-nm";
-      nm.textContent = `${sel.hp <= 0 ? "💀" : "😴"} ${sel.name} — lv ${sel.lv} ${sel.role || "friend"}${slaveBit}`;
+      nm.textContent = `${sel.hp <= 0 ? "💀" : "😴"} ${sel.name} — lv ${sel.lv} ${(() => { try { return (window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(sel) + " " : ""; } catch (e) { return ""; } })()}${sel.role || "friend"}${slaveBit}`;
       const sub = document.createElement("div");
       sub.className = "pt-lv";
       sub.textContent = `HP ${Math.ceil(Math.max(0, sel.hp))}/${sel.maxHp}`;
@@ -7726,22 +9191,22 @@ window.UI = (() => {
     } catch (e) { }
   }
   function closeLore() { try { $("loreModal").hidden = true; } catch (e) {} }
-  // selected beast in the box grid (tame id). Reset whenever the lodge opens.
+  // selected beast in the box grid (tame id). Reset whenever the stable/hatchery opens.
   let stableSelId = null;
   // stable reorder carry: beast id picked up by ⇄ Move — tap a pen to drop
   // (occupied = swap). Survives box flips (< >), cleared on tab/open.
   let stableMoveId = null;
   // stable modal tab: "boxes" (paid pen grids), "market" (buy/sell horses),
-  // "breed" (beast-lodge pairings — timed hand-over, same modal) or
-  // "bestiary" (monster compendium — every kind the hero has met or slain).
-  // Breed + archive tabs only exist at a beast lodge: stables store and
-  // trade horses, nothing more. stableBuilding remembers the lodge whose
+  // "breed" (hatchery pairings — timed hand-over, same modal) or
+  // "tack" (low-tier whips + bows, stable only).
+  // Breed + tack tabs only exist at a hatchery: stables store and
+  // trade horses, nothing more. stableBuilding remembers the building whose
   // nexus opened the modal, so the breed tab's deposit/collect keys stay
-  // pinned to the right lodge.
+  // pinned to the right building.
   let stableBuilding = null;
   let breedSelA = null, breedSelB = null;
   let stableTab = "boxes";
-  // ---------- stable boxes: the lodge's paid 6x6 grids ----------
+  // ---------- stable boxes: the paid 6x6 grids (shared by stable + hatchery) ----------
   // One box per page (BOX 1, BOX 2, ...), 36 pens each — every pen cell and
   // every new box is bought with gold (game.js stableBuySlot/stableBuyBox).
   // Stabled beasts live in cells; the With-you roster above the grid stores
@@ -7771,8 +9236,8 @@ window.UI = (() => {
     try { for (const b of boxes) for (const id of (b || [])) if (id && byId[id] && byId[id].stabled) used++; } catch (e) {}
     const head = document.createElement("div");
     head.className = "psec-sub";
-    // ---- split duties: Stables store + trade (Boxes + Horse Market);
-    // Beast Lodges breed + archive (Breed + Bestiary) and never sell ----
+    // ---- split duties: Stables store + trade (Boxes + Horse Market + Tack);
+    // Hatcheries store + breed + hatch (Boxes + Breed + Beasts) ----
     const isLodge = (() => {
       try {
         const b = building || null;
@@ -7781,19 +9246,19 @@ window.UI = (() => {
         return b.classKey === "beast_lodge" || b.classKey === "bestiary";
       } catch (e) { return false; }
     })();
-    if (isLodge) head.textContent = `🪙 ${(p.gold | 0)}g · beasts with you: ${counts.tames}/${counts.mountMax || 5} · breeding pairs lodge here (storage + horse trade live at the 🐴 Stable)`;
+    if (isLodge) head.textContent = `🪙 ${(p.gold | 0)}g · beasts with you: ${counts.tames}/${counts.mountMax || 5} · breeding pairs lodge here (same 📦 Boxes as the 🐴 Stable — horse trade + tack live at the Stable)`;
     else head.textContent = `🪙 ${(p.gold | 0)}g · Friends: ${counts.npc}/${counts.max} · beasts with you: ${counts.tames}/${counts.mountMax || 5} · ${used} resting in ${boxes.length} box${boxes.length === 1 ? "" : "es"} · they keep their levels.`;
     list.appendChild(head);
-    if (isLodge && (stableTab === "boxes" || stableTab === "market")) stableTab = "breed";
-    if (!isLodge && (stableTab === "breed" || stableTab === "bestiary" || stableTab === "tack")) stableTab = "boxes";
+    if (isLodge && (stableTab === "market" || stableTab === "tack" || stableTab === "bestiary")) stableTab = "breed";
+    if (!isLodge && (stableTab === "breed" || stableTab === "beasts" || stableTab === "bestiary")) stableTab = "boxes";
     const tlab = document.createElement("div");
     tlab.className = "menu-eyebrow tabs";
-    tlab.textContent = isLodge ? "Tabs — breed pairs, browse the archive, or buy hunt gear (pick one)" : "Tabs — boxes (store) or horse market (pick one)";
+    tlab.textContent = isLodge ? "Tabs — boxes, breed pairs or hatch beasts (pick one)" : "Tabs — boxes, horse market or tack (pick one)";
     list.appendChild(tlab);
     const tabs = document.createElement("div");
     tabs.className = "sbox-tabs";
     tabs.setAttribute("role", "tablist");
-    tabs.setAttribute("aria-label", isLodge ? "Beast lodge tabs" : "Stable tabs");
+    tabs.setAttribute("aria-label", isLodge ? "Hatchery tabs" : "Stable tabs");
     const tabBtn = (id, label, title) => {
       const b = document.createElement("button");
       b.textContent = label;
@@ -7806,17 +9271,18 @@ window.UI = (() => {
       tabs.appendChild(b);
     };
     if (isLodge) {
-      tabBtn("breed", "🧬 Breed", "Hand two same-kin beasts to this beast lodge for a few minutes — return to collect parents + offspring");
-      tabBtn("bestiary", "📖 Bestiary", "Every beast you've met — stats, abilities, slain counts");
-      tabBtn("tack", "🏹 Tack", "Low-tier whips + bows for the hunt (unlimited, 0.9x)");
+      tabBtn("boxes", "📦 Boxes", "Your paid pen grids — same storage as the Stable");
+      tabBtn("breed", "🧬 Breed", "Hand two same-kin beasts to this hatchery for a few minutes — return to collect parents + offspring");
+      tabBtn("beasts", "🐣 Beasts", "Hatch low-level slimes, wolves and crabs (unlimited, counts as tamed)");
     } else {
       tabBtn("boxes", "📦 Boxes", "Your paid pen grids — unlock cells, raise boxes");
       tabBtn("market", "🐴 Horse Market", "Buy stable-bred horses, sell your horses");
+      tabBtn("tack", "🏹 Tack", "Low-tier whips + bows for the hunt (unlimited, 0.9x)");
     }
     list.appendChild(tabs);
     if (!isLodge && stableTab === "market") { renderStableMarket(list, p, building); return; }
+    if (isLodge && stableTab === "beasts") { renderHatcheryBeasts(list, p, building); return; }
     if (stableTab === "breed") { renderBreedTab(list, p, building); return; }
-    if (stableTab === "bestiary") { renderBestiaryTab(list, p, building); return; }
     if (stableTab === "tack") { renderLodgeTrade(list, p, building); return; }
     // ---- with-you roster (Store files one into the open box) ----
     const active = (p.tames || []).filter(t => t && !t.stabled);
@@ -7826,25 +9292,12 @@ window.UI = (() => {
       h.textContent = `💛 With you (${active.length}) — Store files one into BOX ${bi + 1}`;
       list.appendChild(h);
       for (const t of active) {
-        const row = document.createElement("div");
-        row.className = "trow";
-        const tn = document.createElement("span");
-        tn.className = "tn";
         const mountable = (() => { try { return window.Entities.isMountKind(t.kind); } catch (e) { return false; } })();
         const riding = (() => { try { return p.activeMountId === t.id && p.mounted; } catch (e) { return false; } })();
-        tn.textContent = `${riding ? "🐴" : "💛"} ${t.name} (lv ${t.lv})${riding ? " — ridden" : mountable ? " · rides" : ""}${t.riderId ? " · lent out" : ""} · HP ${Math.ceil(t.hp)}/${t.maxHp}`;
-        row.appendChild(tn);
-        const mk = (label, fn, ghost, title) => {
-          const b = document.createElement("button");
-          b.textContent = label;
-          if (ghost) b.className = "ghost";
-          if (title) b.title = title;
-          b.onclick = fn;
-          row.appendChild(b);
-        };
-        if (mountable && t.hp > 0 && !t.riderId) mk(riding ? "Dismount" : "Ride 🐴", () => { window.Game.toggleMount(t.id); renderStable(building); updateHUD(); });
-        mk("Store", () => { const r = window.Game.storeTameAtStable(t.id); try { if (window.Game.stableBoxSync) window.Game.stableBoxSync(p); } catch (e) {} if (r && !r.ok) toast("⚠️ " + (r.msg || "Couldn't stable.")); renderStable(building); updateHUD(); }, true, `Rest ${t.name} in BOX ${bi + 1}`);
-        mk("✏️ Name", () => {
+        const btns = [];
+        if (mountable && t.hp > 0 && !t.riderId) btns.push([riding ? "Dismount" : "Ride 🐴", () => { window.Game.toggleMount(t.id); renderStable(building); updateHUD(); }, false, riding ? "Dismount (it stands by loose)" : "Ride this beast anywhere"]);
+        btns.push(["Store", () => { const r = window.Game.storeTameAtStable(t.id); try { if (window.Game.stableBoxSync) window.Game.stableBoxSync(p); } catch (e) {} if (r && !r.ok) toast("⚠️ " + (r.msg || "Couldn't stable.")); renderStable(building); updateHUD(); }, true, `Rest ${t.name} in BOX ${bi + 1}`]);
+        btns.push(["✏️ Name", () => {
           try {
             const next = prompt("Name this beast:", (t.name || t.kind || "beast"));
             if (next == null) return;
@@ -7852,10 +9305,14 @@ window.UI = (() => {
             if (r && r.ok) { renderStable(building); updateHUD(); }
             else toast("⚠️ " + ((r && r.msg) || "Couldn't rename."));
           } catch (e) {}
-        }, true, "Give this beast a name");
-        mk(t.fav ? "★" : "☆", () => { window.Game.stableSetFav(t.id, !t.fav); renderStable(building); updateHUD(); }, true, t.fav ? "Unfavourite" : "Favourite — pins to the ⭐ section");
-        mk("✕", () => { if (confirm(`Release ${t.name}? It returns to the wild forever.`)) { window.Game.dismissTame(t.id); if (stableSelId === t.id) stableSelId = null; renderStable(building); updateHUD(); } }, true, "Release back to the wild");
-        list.appendChild(row);
+        }, true, "Give this beast a name"]);
+        btns.push([t.fav ? "★" : "☆", () => { window.Game.stableSetFav(t.id, !t.fav); renderStable(building); updateHUD(); }, true, t.fav ? "Unfavourite" : "Favourite — pins to the ⭐ section"]);
+        btns.push(["✕", () => { if (confirm(`Release ${t.name}? It returns to the wild forever.`)) { window.Game.dismissTame(t.id); if (stableSelId === t.id) stableSelId = null; renderStable(building); updateHUD(); } }, true, "Release back to the wild"]);
+        const card = beastCard(t, {
+          sub: `${riding ? "🐴 Ridden" : mountable ? "🐴 Rides" : "💛 With you"}${t.riderId ? " · lent out" : ""} · HP ${Math.ceil(t.hp)}/${t.maxHp}${t.riderId ? ` · carries ${(() => { try { const rn = (window.Game.G.npcs || []).find(n => n && n.id === t.riderId); return rn ? String(rn.name || "friend").split(" ")[0] : "a friend"; } catch (e) { return "a friend"; } })()}` : ""}`,
+          buttons: btns,
+        });
+        list.appendChild(card);
       }
     }
     // ---- favourites: starred stabled beasts, jump + retrieve ----
@@ -7939,7 +9396,7 @@ window.UI = (() => {
         l.className = "sl";
         l.textContent = "lv" + t.lv;
         c.appendChild(e); c.appendChild(l);
-        c.title = `${t.name} (lv ${t.lv} ${t.kind}) — HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} MATK ${t.matk != null ? t.matk : t.atk} DEF ${t.def}`;
+        c.title = `${t.name} (lv ${t.lv} ${t.kind}) — HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} MATK ${t.matk} DEF ${t.def}`;
         c.onclick = ((id2, si2) => () => {
           if (stableMoveId && stableMoveId !== id2) {
             const r = window.Game.stableSlotMove(p, stableMoveId, bi, si2);
@@ -8011,7 +9468,7 @@ window.UI = (() => {
       const sub2 = document.createElement("div");
       sub2.className = "pt-lv";
       const sp = (sel.spd != null ? sel.spd : 3);
-      sub2.textContent = `ATK ${sel.atk} · MATK ${sel.matk != null ? sel.matk : sel.atk} · DEF ${sel.def} · SDEF ${sel.sdef != null ? sel.sdef : 0} · SPD ${(typeof sp === "number" ? sp.toFixed(1) : sp)}${mountable ? " · rides" : ""}${sel.riderId ? " · lent out" : ""}`;
+      sub2.textContent = `ATK ${sel.atk} · MATK ${sel.matk} · DEF ${sel.def} · SDEF ${sel.sdef} · SPD ${(typeof sp === "number" ? sp.toFixed(1) : sp)}${mountable ? " · rides" : ""}${sel.riderId ? " · lent out" : ""}`;
       det.appendChild(nm); det.appendChild(sub); det.appendChild(sub2);
       const row = document.createElement("div");
       row.className = "sbox-btns";
@@ -8105,7 +9562,7 @@ window.UI = (() => {
     }
     wrap.appendChild(side);
     list.appendChild(wrap);
-    // stabled beasts with no open pen cell (lodge is full): they wait here
+    // stabled beasts with no open pen cell (boxes are full): they wait here
     // until a pen is unlocked — Retrieve still works if a saddle is free
     try {
       const boxed = {};
@@ -8153,160 +9610,12 @@ window.UI = (() => {
       list.appendChild(d);
     }
   }
-  // ---------- bestiary archive tab: the in-game monster compendium ----------
-  // Data-driven like the title-screen Codex (never hardcode stats here), but
-  // gated by discovery: unseen kinds show as ??? until first met, slain
-  // counts accumulate from player-faction kills (Entities.noteBestiarySlain).
-  // Lives on the lodge modal so every 🧬 Beast Lodge browses it.
-  let bestiarySel = null, bestiaryQuery = "";
-  function bestiaryAbName(id) {
-    try { const a = (window.CFG && window.CFG.ABILITIES || {})[id]; if (a) return (a.name || id); } catch (e) { }
-    return String(id);
-  }
-  function renderBestiaryTab(list, p, building) {
-    try { window.Entities.ensureProgression(p); } catch (e) { }
-    const T = (window.CFG && window.CFG.MOB_TEMPLATES) || {};
-    const seen = ((p.bestiary && p.bestiary.seen) || {});
-    const slain = ((p.bestiary && p.bestiary.slain) || {});
-    const ids = Object.keys(T).filter(k => T[k]);
-    let totalSlain = 0;
-    try { for (const k of Object.keys(slain)) totalSlain += (slain[k] | 0) || 0; } catch (e) { }
-    const head = document.createElement("div");
-    head.className = "psec-sub";
-    head.textContent = `📖 Bestiary — met ${Object.keys(seen).length}/${ids.length} kinds · ${totalSlain} slain · meet beasts out in the world, then browse them here`;
-    list.appendChild(head);
-    const q = document.createElement("input");
-    q.placeholder = "🔍 search beasts…";
-    q.value = bestiaryQuery || "";
-    q.style.cssText = "width:100%;max-width:340px;display:block;margin:0 auto 8px auto;background:#0d141b;color:#fff;border:1px solid #3a4a5a;border-radius:8px;padding:8px;font-size:13px;box-sizing:border-box";
-    list.appendChild(q);
-    const detBox = document.createElement("div");
-    list.appendChild(detBox);
-    const resBox = document.createElement("div");
-    list.appendChild(resBox);
-    const drawDetail = () => {
-      detBox.innerHTML = "";
-      if (!bestiarySel || !T[bestiarySel]) return;
-      const t = T[bestiarySel];
-      const isSeen = !!seen[bestiarySel];
-      const d = document.createElement("div");
-      d.className = "trow";
-      d.style.alignItems = "flex-start";
-      try {
-        if (isSeen) {
-          const pc = window.Sprites.drawPortrait({ kind: bestiarySel, tint: t.tint, id: bestiarySel }, 96, true);
-          pc.style.cssText = "width:64px;height:80px;image-rendering:pixelated;flex:none;background:#101820;border-radius:8px;margin-right:8px";
-          d.appendChild(pc);
-        } else {
-          const qq = document.createElement("span");
-          qq.textContent = "❓";
-          qq.style.cssText = "font-size:40px;flex:none;width:64px;text-align:center";
-          d.appendChild(qq);
-        }
-      } catch (e) { }
-      const tx = document.createElement("span");
-      tx.className = "tn";
-      if (!isSeen) {
-        tx.textContent = "??? — you haven't met this beast yet. Explore, fight and tame: sightings record here automatically.";
-      } else {
-        const nm = document.createElement("div");
-        nm.style.fontWeight = "700";
-        nm.textContent = `${t.boss ? "👹 " : ""}${t.name || bestiarySel}`;
-        const tags = document.createElement("div");
-        tags.style.cssText = "font-size:12px;opacity:.7";
-        const bits = [bestiarySel];
-        if (t.undead) bits.push("💀 undead");
-        if (t.demon) bits.push("😈 demon");
-        if (t.tamable) bits.push("💛 tamable");
-        if (t.mount) bits.push("🐴 mount");
-        if (t.aquatic) bits.push("🌊 aquatic");
-        if (t.diver) bits.push("🤿 dives");
-        try {
-          const C = window.CFG || {};
-          if (C.FEMALE_KINDS && C.FEMALE_KINDS.indexOf(bestiarySel) >= 0) bits.push("♀ always female");
-          else if (C.MALE_KINDS && C.MALE_KINDS.indexOf(bestiarySel) >= 0) bits.push("♂ always male");
-          else if (C.GENDERLESS_KINDS && C.GENDERLESS_KINDS.indexOf(bestiarySel) >= 0) bits.push("⚲ genderless");
-          else bits.push("♂/♀ varies");
-        } catch (e2) { }
-        tags.textContent = bits.join(" · ");
-        const kv = document.createElement("div");
-        kv.style.cssText = "font-size:12px;margin-top:2px";
-        kv.textContent = `HP ${t.hp} · MP ${t.mp || 0} · ATK ${t.atk} · MATK ${t.matk != null ? t.matk : t.atk} · DEF ${t.def} · SDEF ${t.sdef != null ? t.sdef : "—"} · SPD ${t.spd} · XP ${t.xp} · 💀 ${((slain[bestiarySel] | 0) || 0)} slain`;
-        const ab = document.createElement("div");
-        ab.style.cssText = "font-size:12px;margin-top:2px";
-        ab.textContent = `Abilities: ${((t.abilities || []).map(bestiaryAbName).join(", ")) || "—"}`;
-        tx.appendChild(nm); tx.appendChild(tags); tx.appendChild(kv); tx.appendChild(ab);
-      }
-      d.appendChild(tx);
-      detBox.appendChild(d);
-    };
-    const drawResults = () => {
-      resBox.innerHTML = "";
-      const needle = (bestiaryQuery || "").trim().toLowerCase();
-      const rows = ids.filter(k => {
-        if (!needle) return true;
-        const t = T[k];
-        return k.toLowerCase().indexOf(needle) >= 0 || String((t && t.name) || "").toLowerCase().indexOf(needle) >= 0;
-      }).sort((a, b) => {
-        const sa = seen[a] ? 0 : 1, sb = seen[b] ? 0 : 1;
-        if (sa !== sb) return sa - sb;
-        const ba = T[a].boss ? 0 : 1, bb = T[b].boss ? 0 : 1;
-        if (ba !== bb) return ba - bb;
-        return String(T[a].name || a).localeCompare(String(T[b].name || b));
-      });
-      if (!rows.length) {
-        const e2 = document.createElement("div");
-        e2.className = "invempty";
-        e2.textContent = "No beasts match.";
-        resBox.appendChild(e2);
-        return;
-      }
-      for (const k of rows.slice(0, 220)) {
-        const t = T[k];
-        const isSeen = !!seen[k];
-        const row = document.createElement("div");
-        row.className = "trow";
-        row.style.cursor = "pointer";
-        try {
-          if (isSeen) {
-            const pc = window.Sprites.drawPortrait({ kind: k, tint: t.tint, id: k }, 48, true);
-            pc.style.cssText = "width:30px;height:38px;image-rendering:pixelated;flex:none;background:#101820;border-radius:6px;margin-right:8px";
-            row.appendChild(pc);
-          } else {
-            const qq = document.createElement("span");
-            qq.textContent = "❓";
-            qq.style.cssText = "flex:none;width:30px;text-align:center;margin-right:8px";
-            row.appendChild(qq);
-          }
-        } catch (e) { }
-        const nm = document.createElement("span");
-        nm.className = "tn";
-        const nSlain = (slain[k] | 0) || 0;
-        nm.textContent = isSeen
-          ? `${bestiarySel === k ? "✅ " : ""}${t.boss ? "👹 " : ""}${t.name || k} — HP ${t.hp} · ATK ${t.atk} · MATK ${t.matk != null ? t.matk : t.atk} · DEF ${t.def}${nSlain ? ` · 💀 ${nSlain} slain` : ""}`
-          : "???";
-        row.appendChild(nm);
-        row.title = isSeen ? "Inspect this beast" : "Not met yet — meet it in the wild first";
-        row.onclick = ((kk) => () => { bestiarySel = (bestiarySel === kk) ? null : kk; drawDetail(); drawResults(); })(k);
-        resBox.appendChild(row);
-      }
-      if (rows.length > 220) {
-        const more = document.createElement("div");
-        more.className = "invempty";
-        more.textContent = `…and ${rows.length - 220} more — narrow the search.`;
-        resBox.appendChild(more);
-      }
-    };
-    // the search box lives outside the re-rendered boxes, so typing never loses focus
-    q.oninput = () => { bestiaryQuery = q.value; drawDetail(); drawResults(); };
-    drawDetail(); drawResults();
-  }
-  // ---------- tack tab: the beast lodge's hunt-gear counter (buy-only) ----------
+  // ---------- tack tab: the stable's hunt-gear counter (buy-only) ----------
   // Low-tier whips (rusted, iron, steel) + bows (oak, yew) at 0.9x base —
   // the old smith prices — priced through the shared shop trade path (like
   // the altar vestry), so values can never drift from the smith lists.
   // Higher tiers stay loot/forge-only. No sell pane: the smithy still buys
-  // everything, and the lodge E-nexus keeps breeding priority.
+  // everything.
   function renderLodgeTrade(list, p, building) {
     try { window.Entities.ensureProgression(p); } catch (e) {}
     const head = document.createElement("div");
@@ -8350,12 +9659,52 @@ window.UI = (() => {
       list.appendChild(row);
     }
   }
-  // ---------- breed tab: the beast lodge's pairing board (stable UI reused) ----------
+  // ---------- beasts tab: the hatchery's starter pens (buy-only, unlimited) ----------
+  // Newly hatched lv1 slimes, wolves and crabs — cheap starters that
+  // count as tamed (Beastmastery + Swarm deed) exactly like whip-tamed ones.
+  // Mirrors the horse market: unlimited stock, walks with you or rests in
+  // the open pen when saddles are full.
+  function renderHatcheryBeasts(list, p, building) {
+    const d = document.createElement("div");
+    d.className = "invempty";
+    d.textContent = "🐣 Newly hatched starters: slimes ooze, wolves hunt in packs, crabs snip with reef-armored claws. All lv1, all count as tamed.";
+    list.appendChild(d);
+    const buyH = document.createElement("div");
+    buyH.className = "tsec";
+    buyH.textContent = "🛒 Hatch a beast";
+    list.appendChild(buyH);
+    let stock = [];
+    try { stock = window.Game.hatcheryShopStock ? window.Game.hatcheryShopStock() : []; } catch (e) { }
+    if (!stock.length) {
+      const e2 = document.createElement("div");
+      e2.className = "invempty";
+      e2.textContent = "No hatchlings right now.";
+      list.appendChild(e2);
+      return;
+    }
+    for (const s of (stock || [])) {
+      let tpl = null;
+      try { tpl = (window.CFG.MOB_TEMPLATES || {})[s.kind] || null; } catch (e) { }
+      if (!tpl) continue;
+      const card = beastCard({ kind: s.kind, tint: tpl.tint, id: s.kind, name: tpl.name, lv: 1 }, {
+        title: `🐣 ${tpl.name} — lv 1 · ${s.price}g`,
+        sub: `HP ${tpl.hp} · ATK ${tpl.atk} · DEF ${tpl.def} · SPD ${tpl.spd}${s.blurb ? " — " + s.blurb : ""}`,
+        buttons: [["Hatch", () => {
+          const r = window.Game.hatcheryBuyBeast(s.kind);
+          if (r && r.ok) toast(`🐣 ${r.name} hatches and trusts you!${r.alongside ? " It walks beside you." : " Rested in your boxes."} (counts as tamed)`);
+          else toast("⚠️ " + ((r && r.msg) || "Couldn't hatch."));
+          renderStable(building); updateHUD();
+        }, false, `Hatch a ${tpl.name} for ${s.price}g (you carry ${(p.gold | 0)}g)`]],
+      });
+      list.appendChild(card);
+    }
+  }
+  // ---------- breed tab: the hatchery's pairing board (stable UI reused) ----------
   // Pick two living, un-lent, non-breeding beasts of the same kinship family
   // (steeds, hounds, shellbacks, coils, skyborn, swarms — else same kind),
   // pay a
   // gold fee scaled by level/stats/attacks, and hand the pair over for a few
-  // real minutes. Many pairs can lodge at once; collect at THIS beast lodge to
+  // real minutes. Many pairs can lodge at once; collect at THIS hatchery to
   // get parents + one bred offspring (random mix of stats/attacks, sometimes
   // mutated, always counts as tamed).
   function breedTameLabel(t) {
@@ -8366,7 +9715,7 @@ window.UI = (() => {
       try { fam = window.Entities.breedFamilyLabel ? window.Entities.breedFamilyLabel(t.kind) : t.kind; } catch (e) { fam = t.kind; }
       let gi = "";
       try { gi = window.Entities.genderIcon ? window.Entities.genderIcon(window.Entities.ensureGender ? window.Entities.ensureGender(t) : t.gender) + " " : ""; } catch (e) { }
-      return `${gi}${t.name} (lv ${t.lv} ${t.kind} · ${fam}) · HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} MATK ${t.matk != null ? t.matk : t.atk} DEF ${t.def}${ab} · ${where}`;
+      return `${gi}${t.name} (lv ${t.lv} ${t.kind} · ${fam}) · HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} MATK ${t.matk} DEF ${t.def}${ab} · ${where}`;
     } catch (e) { return String((t && t.name) || "beast"); }
   }
   function renderBreedTab(list, p, building) {
@@ -8375,7 +9724,7 @@ window.UI = (() => {
     const hereKey = (() => { try { return window.Game.breedKeyFor ? window.Game.breedKeyFor(building) : "beast_lodge"; } catch (e) { return "beast_lodge"; } })();
     const intro = document.createElement("div");
     intro.className = "invempty";
-    intro.textContent = `🧬 Beast-lodge breeding — same kin AND opposite sexes: steeds (any horse × any horse, incl. cinder steeds), hounds (wolves, pups, tanuki, jackals, foxes, gnolls), shellbacks (tide + magma turtles), coils (serpents/eels), skyborn (flyers), swarms (giant insects) — anything else breeds same-kind only. Every pairing needs one ♂ male and one ♀ female (genderless kin can't breed). Every wild beast rolls its own stats, so same-kind pairs combine their rolls. Fee scales with both parents' levels, stats and attacks. Parents lodge here a few real minutes (they can't fight, ride, or stable meanwhile); return to THIS beast lodge to collect both parents + one bred pup/chick/foal. Newborns count as tames. Several pairs can breed at once.`;
+    intro.textContent = `🧬 Hatchery breeding — same kin AND opposite sexes: steeds (any horse × any horse, incl. cinder steeds), hounds (wolves, pups, tanuki, jackals, foxes, gnolls), shellbacks (tide + magma turtles), coils (serpents/eels), skyborn (flyers), swarms (giant insects) — anything else breeds same-kind only. Every pairing needs one ♂ male and one ♀ female (genderless kin can't breed). Every wild beast rolls its own stats, so same-kind pairs combine their rolls. Fee scales with both parents' levels, stats and attacks. Parents lodge here a few real minutes (they can't fight, ride, or stable meanwhile); return to THIS hatchery to collect both parents + one bred pup/chick/foal. Newborns count as tames. Several pairs can breed at once.`;
     list.appendChild(intro);
     // prune stale selections
     const byId = {};
@@ -8387,7 +9736,7 @@ window.UI = (() => {
     if (!cands.length) {
       const d = document.createElement("div");
       d.className = "invempty";
-      d.textContent = jobs.length ? "All your beasts are lodged at beast lodges — collect or reclaim them below." : "No beasts yet — tame a beast first (weaken it until it yields 💛, then E).";
+      d.textContent = jobs.length ? "All your beasts are lodged at hatcheries — collect or reclaim them below." : "No beasts yet — tame a beast first (weaken it until it yields 💛, then E).";
       list.appendChild(d);
     } else {
       const h = document.createElement("div");
@@ -8395,26 +9744,23 @@ window.UI = (() => {
       h.textContent = `💛 Choose two parents (${cands.length} available)`;
       list.appendChild(h);
       const mkRow = (t) => {
-        const row = document.createElement("div");
-        row.className = "trow";
-        const nm = document.createElement("span");
-        nm.className = "tn";
-        nm.textContent = ((breedSelA === t.id || breedSelB === t.id) ? "✅ " : "") + breedTameLabel(t) + (!(t.hp > 0) ? " · 💀 down" : "") + (t.riderId ? " · lent out" : "");
-        row.appendChild(nm);
-        const selBtn = document.createElement("button");
         const isSel = (breedSelA === t.id || breedSelB === t.id);
-        selBtn.textContent = isSel ? "✓ Picked" : ((!(t.hp > 0) || t.riderId) ? "Pick" : "Pick");
-        selBtn.title = "Pick as a parent for this pairing";
-        selBtn.onclick = () => {
-          if (breedSelA === t.id) breedSelA = null;
-          else if (breedSelB === t.id) breedSelB = null;
-          else if (!breedSelA) breedSelA = t.id;
-          else if (!breedSelB) breedSelB = t.id;
-          else { breedSelA = breedSelB; breedSelB = t.id; }
-          renderStable(building); updateHUD();
-        };
-        row.appendChild(selBtn);
-        list.appendChild(row);
+        let sexBit = "";
+        try { sexBit = window.Entities.genderIcon ? window.Entities.genderIcon(window.Entities.ensureGender ? window.Entities.ensureGender(t) : t.gender) + " " : ""; } catch (e) { }
+        const card = beastCard(t, {
+          selected: isSel,
+          sub: `${sexBit}${breedTameLabel(t)}${!(t.hp > 0) ? " · 💀 down" : ""}${t.riderId ? " · lent out" : ""}`,
+          titleAttr: (t.abilities || []).join(", "),
+          buttons: [[isSel ? "✓ Picked" : "Pick", () => {
+            if (breedSelA === t.id) breedSelA = null;
+            else if (breedSelB === t.id) breedSelB = null;
+            else if (!breedSelA) breedSelA = t.id;
+            else if (!breedSelB) breedSelB = t.id;
+            else { breedSelA = breedSelB; breedSelB = t.id; }
+            renderStable(building); updateHUD();
+          }, false, "Pick as a parent for this pairing"]],
+        });
+        list.appendChild(card);
       };
       // show living, usable first, then the rest (down/lent still listed w/ reason)
       const okFirst = cands.slice().sort((a, b) => {
@@ -8453,10 +9799,10 @@ window.UI = (() => {
           list.appendChild(prev);
           const go = document.createElement("button");
           go.textContent = `🧬 Breed for ${chk.cost}g`;
-          go.title = "Hand both parents to this beast lodge (they leave your party/boxes until collected)";
+          go.title = "Hand both parents to this hatchery (they leave your party/boxes until collected)";
           go.onclick = () => {
             const r = window.Game.breedDeposit(A.id, B.id, building);
-            if (r && r.ok) { toast(`🧬 ${A.name} + ${B.name} lodge at the beast lodge — back soon with young!`); breedSelA = null; breedSelB = null; }
+            if (r && r.ok) { toast(`🧬 ${A.name} + ${B.name} lodge at the hatchery — back soon with young!`); breedSelA = null; breedSelB = null; }
             else toast("⚠️ " + ((r && r.msg) || "Couldn't breed."));
             renderStable(building); updateHUD();
           };
@@ -8496,18 +9842,33 @@ window.UI = (() => {
       const a = byId[j.aId], b = byId[j.bId];
       let st = { ready: false, msLeft: 0, secsLeft: 0 };
       try { st = window.Game.breedJobStatus(j); } catch (e) {}
-      const row = document.createElement("div");
-      row.className = "trow";
-      const nm = document.createElement("span");
-      nm.className = "tn";
+      const card = document.createElement("div");
+      card.className = "bcard" + (st.ready ? " sel" : "");
+      for (const x of [a, b]) {
+        let face = null;
+        try { face = x ? beastPortrait(x, 64) : null; } catch (e) { face = null; }
+        if (!face) { face = document.createElement("div"); face.className = "bcard-face"; face.textContent = "💛"; }
+        card.appendChild(face);
+      }
+      const info = document.createElement("div");
+      info.className = "bcard-info";
       const an = a ? `${a.name} (lv ${a.lv})` : "a lost beast";
       const bn = b ? `${b.name} (lv ${b.lv})` : "a lost beast";
-      if (st.ready) nm.textContent = `🎉 ${an} × ${bn} — READY! Collect 2 parents + 1 newborn`;
+      const nm = document.createElement("div");
+      nm.className = "pt-nm";
+      if (st.ready) nm.textContent = `🎉 READY! Collect 2 parents + 1 newborn`;
       else {
         const s = st.secsLeft | 0, mm = Math.floor(s / 60), ss = String(s % 60).padStart(2, "0");
-        nm.textContent = `🧬 ${an} × ${bn} — ${mm}:${ss} left`;
+        nm.textContent = `🧬 ${mm}:${ss} left`;
       }
-      row.appendChild(nm);
+      info.appendChild(nm);
+      const sb = document.createElement("div");
+      sb.className = "pt-sub";
+      sb.textContent = `${an} × ${bn}`;
+      info.appendChild(sb);
+      card.appendChild(info);
+      const bb = document.createElement("div");
+      bb.className = "bcard-btns";
       if (st.ready) {
         const c = document.createElement("button");
         c.textContent = "🎁 Collect";
@@ -8520,13 +9881,13 @@ window.UI = (() => {
           } else toast("⚠️ " + ((r && r.msg) || "Not ready."));
           renderStable(building); updateHUD();
         };
-        row.appendChild(c);
+        bb.appendChild(c);
       } else {
         const w = document.createElement("button");
         w.className = "ghost"; w.textContent = "Refresh";
         w.title = "Recheck the timer";
         w.onclick = () => { renderStable(building); };
-        row.appendChild(w);
+        bb.appendChild(w);
       }
       const x = document.createElement("button");
       x.className = "ghost"; x.textContent = "Reclaim";
@@ -8537,29 +9898,30 @@ window.UI = (() => {
         if (!(r && r.ok)) toast("⚠️ " + ((r && r.msg) || "Couldn't reclaim."));
         renderStable(building); updateHUD();
       };
-      row.appendChild(x);
-      list.appendChild(row);
+      bb.appendChild(x);
+      card.appendChild(bb);
+      list.appendChild(card);
     }
     if (elsewhere.length) {
       const eh = document.createElement("div");
       eh.className = "tsec";
-      eh.textContent = `🧭 Breeding elsewhere (${elsewhere.length}) — collect each pair at its own beast lodge`;
+      eh.textContent = `🧭 Breeding elsewhere (${elsewhere.length}) — collect each pair at its own hatchery`;
       list.appendChild(eh);
       for (const j of elsewhere) {
         const row = document.createElement("div");
         row.className = "trow";
         const nm = document.createElement("span");
         nm.className = "tn";
-        nm.textContent = `🧬 lodged at ${(j.bestiaryName === "Bestiary" ? "Beast Lodge" : null) || j.bestiaryName || "another beast lodge"}`;
+        nm.textContent = `🧬 lodged at ${((j.bestiaryName === "Bestiary" || j.bestiaryName === "Beast Lodge") ? "Hatchery" : null) || j.bestiaryName || "another hatchery"}`;
         row.appendChild(nm);
         const g = document.createElement("button");
         g.className = "ghost"; g.textContent = "Where?";
-        g.title = "Point the compass at a beast lodge";
+        g.title = "Point the compass at a hatchery";
         g.onclick = () => {
           try {
             const gp = window.Game.G.player;
             const gd = window.Buildings.beastLodgeGuidance ? window.Buildings.beastLodgeGuidance(gp.x, gp.y) : null;
-            toast(gd ? `🧭 Nearest beast lodge: ${gd.title} ${gd.dirName} (${Math.round(gd.d)} tiles)` : "🧭 No beast lodge in sight — try a larger hearth.");
+            toast(gd ? `🧭 Nearest hatchery: ${gd.title} ${gd.dirName} (${Math.round(gd.d)} tiles)` : "🧭 No hatchery in sight — try a larger hearth.");
           } catch (e) {}
         };
         row.appendChild(g);
@@ -8581,27 +9943,24 @@ window.UI = (() => {
       } else {
         if (!window._slaveSel) window._slaveSel = [];
         for (const s of slaves) {
-          const row = document.createElement("div");
-          row.className = "trow";
-          const nm = document.createElement("span");
-          nm.className = "tn";
-          const picked = (window._slaveSel || []).includes(s.id) ? "✅ " : "";
+          const picked = (window._slaveSel || []).includes(s.id);
           let sgi = "";
           try { sgi = window.Entities.genderIcon ? window.Entities.genderIcon(window.Entities.ensureGender ? window.Entities.ensureGender(s) : s.gender) + " " : ""; } catch (e) { }
-          nm.textContent = `${picked}⛓️ ${sgi}${s.name} lv${s.lv}`;
-          row.appendChild(nm);
-          const pb = document.createElement("button");
-          pb.textContent = (window._slaveSel || []).includes(s.id) ? "✓ Picked" : "Pick";
-          pb.onclick = () => {
-            try {
-              window._slaveSel = window._slaveSel || [];
-              if (window._slaveSel.includes(s.id)) window._slaveSel = window._slaveSel.filter(x => x !== s.id);
-              else { window._slaveSel.push(s.id); if (window._slaveSel.length > 2) window._slaveSel = window._slaveSel.slice(-2); }
-              renderStable(building);
-            } catch (e) {}
-          };
-          row.appendChild(pb);
-          list.appendChild(row);
+          let srace = "";
+          try { srace = (window.Appearance && window.Appearance.raceTag) ? " · " + window.Appearance.raceTag(s) : ""; } catch (e) { }
+          const card = npcCard(s, {
+            selected: picked,
+            title: `⛓️ ${sgi}${s.name} — lv ${s.lv}${srace}`,
+            buttons: [[picked ? "✓ Picked" : "Pick", () => {
+              try {
+                window._slaveSel = window._slaveSel || [];
+                if (window._slaveSel.includes(s.id)) window._slaveSel = window._slaveSel.filter(x => x !== s.id);
+                else { window._slaveSel.push(s.id); if (window._slaveSel.length > 2) window._slaveSel = window._slaveSel.slice(-2); }
+                renderStable(building);
+              } catch (e) {}
+            }, false, "Pick for the bound pair"]],
+          });
+          list.appendChild(card);
         }
         const sel = window._slaveSel || [];
         if (sel.length === 2) {
@@ -8633,7 +9992,7 @@ window.UI = (() => {
           if (ready) {
             const c = document.createElement("button");
             c.textContent = "🎁 Collect";
-            c.onclick = () => { try { const r = window.Shops.breedSlaveCollect(j.id); toast(r && r.ok ? `🎉 A bound child joins you (never counts for taming)!` : "⚠️ " + ((r && r.msg) || "Not ready.")); } catch (e) {} renderStable(building); updateHUD(); };
+            c.onclick = () => { try { const r = window.Shops.breedSlaveCollect(j.id); toast(r && r.ok ? `🎉 A bound ${(() => { try { return (r.child && window.Appearance && window.Appearance.raceTag) ? window.Appearance.raceTag(r.child) + " " : ""; } catch (e) { return ""; } })()}child joins you (never counts for taming)!` : "⚠️ " + ((r && r.msg) || "Not ready.")); } catch (e) {} renderStable(building); updateHUD(); };
             row.appendChild(c);
           }
           list.appendChild(row);
@@ -8682,34 +10041,23 @@ window.UI = (() => {
       let tpl = null;
       try { tpl = (window.CFG.MOB_TEMPLATES || {})[s.kind] || null; } catch (e) { }
       if (!tpl) continue;
-      const row = document.createElement("div");
-      row.className = "trow shoprow";
-      try {
-        const pc = window.Sprites.drawPortrait({ kind: s.kind, tint: tpl.tint, id: s.kind }, 64, true);
-        pc.className = "shop-portrait";
-        row.appendChild(pc);
-      } catch (e) { }
-      const nm = document.createElement("span");
-      nm.className = "tn";
       const gifts = [];
       if ((tpl.hp | 0) >= 150) gifts.push("big HP");
       else if ((tpl.hp | 0) > 75) gifts.push("HP+");
       if ((tpl.spd || 0) >= 6.2) gifts.push("fast");
       if ((tpl.def | 0) >= 10) gifts.push("armored");
       else if ((tpl.def | 0) > 4) gifts.push("DEF+");
-      nm.textContent = `🐴 ${tpl.name} — lv 1 · HP ${tpl.hp} · ATK ${tpl.atk} (no training) · DEF ${tpl.def} · SPD ${tpl.spd}${gifts.length ? " · " + gifts.join(" + ") : ""} — ${s.blurb || ""}`;
-      row.appendChild(nm);
-      const b = document.createElement("button");
-      b.textContent = `Buy — ${s.price}g`;
-      b.title = `Buy a ${tpl.name} for ${s.price}g (you carry ${(p.gold | 0)}g)`;
-      b.onclick = () => {
-        const r = window.Game.stableBuyHorse(s.kind);
-        if (r && r.ok) toast(`🐴 ${r.name} trusts you!${r.alongside ? " It walks beside you." : " Rested at the stable."} (counts as tamed)`);
-        else toast("⚠️ " + ((r && r.msg) || "Couldn't buy."));
-        renderStable(building); updateHUD();
-      };
-      row.appendChild(b);
-      list.appendChild(row);
+      const card = beastCard({ kind: s.kind, tint: tpl.tint, id: s.kind, name: tpl.name, lv: 1 }, {
+        title: `🐴 ${tpl.name} — lv 1 · ${s.price}g`,
+        sub: `HP ${tpl.hp} · ATK ${tpl.atk} (no training) · DEF ${tpl.def} · SPD ${tpl.spd}${gifts.length ? " · " + gifts.join(" + ") : ""}${s.blurb ? " — " + s.blurb : ""}`,
+        buttons: [["Buy", () => {
+          const r = window.Game.stableBuyHorse(s.kind);
+          if (r && r.ok) toast(`🐴 ${r.name} trusts you!${r.alongside ? " It walks beside you." : " Rested at the stable."} (counts as tamed)`);
+          else toast("⚠️ " + ((r && r.msg) || "Couldn't buy."));
+          renderStable(building); updateHUD();
+        }, false, `Buy a ${tpl.name} for ${s.price}g (you carry ${(p.gold | 0)}g)`]],
+      });
+      list.appendChild(card);
     }
     const sellH = document.createElement("div");
     sellH.className = "tsec";
@@ -8724,37 +10072,31 @@ window.UI = (() => {
       list.appendChild(e2);
     }
     for (const t of horses) {
-      const row = document.createElement("div");
-      row.className = "trow";
-      const nm = document.createElement("span");
-      nm.className = "tn";
       let where = t.stabled ? "stabled" : "with you";
       if (t.riderId) where += " · lent out";
       if (p.activeMountId === t.id && p.mounted) where += " · ridden";
       let price = 0;
       try { price = window.Game.stableSellPrice(t); } catch (e) { }
-      nm.textContent = `🐴 ${t.name} (lv ${t.lv} ${t.kind}) · HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} · DEF ${t.def} · SPD ${t.spd} · ${where} — sells for ${price}g`;
-      row.appendChild(nm);
-      const b = document.createElement("button");
-      b.textContent = `Sell — ${price}g`;
-      b.title = `Sell ${t.name} for ${price}g (level-based; history keeps counting)`;
-      b.onclick = () => {
-        if (!confirm(`Sell ${t.name} (lv ${t.lv}) for ${price}g?`)) return;
-        const r = window.Game.stableSellHorse(t.id);
-        if (r && r.ok) toast(`💰 Sold ${r.name} for ${r.price}g! (still counts as tamed)`);
-        else toast("⚠️ " + ((r && r.msg) || "Couldn't sell."));
-        if (stableSelId === t.id) stableSelId = null;
-        renderStable(building); updateHUD();
-      };
-      row.appendChild(b);
-      list.appendChild(row);
+      const card = beastCard(t, {
+        title: `🐴 ${t.name} — lv ${t.lv} · sells for ${price}g`,
+        sub: `${t.kind} · HP ${Math.ceil(t.hp)}/${t.maxHp} · ATK ${t.atk} · DEF ${t.def} · SPD ${t.spd} · ${where}`,
+        buttons: [[`Sell — ${price}g`, () => {
+          if (!confirm(`Sell ${t.name} (lv ${t.lv}) for ${price}g?`)) return;
+          const r = window.Game.stableSellHorse(t.id);
+          if (r && r.ok) toast(`💰 Sold ${r.name} for ${r.price}g! (still counts as tamed)`);
+          else toast("⚠️ " + ((r && r.msg) || "Couldn't sell."));
+          if (stableSelId === t.id) stableSelId = null;
+          renderStable(building); updateHUD();
+        }, false, `Sell ${t.name} for ${price}g (level-based; history keeps counting)`]],
+      });
+      list.appendChild(card);
     }
   }
   // ---------- death ----------
   function showDeath(cause) {
     $("deathModal").hidden = false;
     const p = window.Game.G.player;
-    $("deathInfo").textContent = `Fell at ${p.x.toFixed(0)}, ${p.y.toFixed(0)} · lv ${p.lv} · 🛡️ ${p.def} DEF / ${p.sdef != null ? p.sdef : p.def} SDEF · ❤️ ${p.maxHp} max HP · kills ${p.kills}`;
+    $("deathInfo").textContent = `Fell at ${p.x.toFixed(0)}, ${p.y.toFixed(0)} · lv ${p.lv} · 🛡️ ${p.def} DEF / ${p.sdef} SDEF · ❤️ ${p.maxHp} max HP · kills ${p.kills}`;
     // last blows: per-hit audit from the incoming-hit log (attacker + level +
     // element + damage), newest last — so a gang death reads as what it was.
     try {
@@ -8815,7 +10157,7 @@ window.UI = (() => {
   async function respawn() {
     const p = window.Game.G.player;
     $("deathModal").hidden = true;
-    if (p.inDungeon) { try { await window.Game.exitDungeon(); } catch (e) { p.inDungeon = null; } }
+    if (p.inDungeon) { try { await window.Game.exitDungeon(true); } catch (e) { p.inDungeon = null; } }
     // Land on proper town ground (portal plaza / outdoor walkable) — the old
     // hardcoded 2.5,4.5 can sit inside a typed spawn town's walls or hall.
     // Wakes at the bound home hearth's portal when one is set, else the
@@ -8926,6 +10268,14 @@ window.UI = (() => {
       // 12-15. Never list floors past the bottom.
       const end = Math.max(1, o.end | 0 || max);
       const cap = Math.min(max, end);
+      // v438: the bottom portal pays what the delve pays — hell delves pay
+      // 😈 Sin Fragments, surface delves 🩸 Hell Fragments. Same discriminator
+      // as the payout (Hell.isHellDelveRun), so label and payment agree.
+      // v439: mirage castles pay no shard at all — a random mythril-grade
+      // equipment piece (Hell.isMirageRun), labeled to match.
+      const mirageRun = (() => { try { return !!(window.Hell && window.Hell.isMirageRun && window.Hell.isMirageRun(baseId)); } catch (e) { return false; } })();
+      const hellRun = (() => { try { return !!(window.Hell && window.Hell.isHellDelveRun && window.Hell.isHellDelveRun(baseId)); } catch (e) { return false; } })();
+      const fragWord = mirageRun ? "🎁 random mythril-grade equipment" : hellRun ? "😈 Sin Fragment" : "🩸 Hell Fragment";
       const atBottom = (mode === "portal" || mode === "stairs") && current >= end;
       const G = window.Game;
       const effOf = (f) => { try { return G.dungeonFloorEff ? G.dungeonFloorEff(depth0, f) : ((depth0 | 0 || 1) + f - 1); } catch (e) { return f; } };
@@ -8937,10 +10287,14 @@ window.UI = (() => {
         ? `You have charted ${cap} floor${cap === 1 ? "" : "s"} of this delve${end <= cap ? ` — it bottoms out at level ${end}` : ""}. Pick where to descend — every floor down hits harder and pays more.`
         : mode === "portal"
           ? (atBottom
-            ? `You stand at the BOTTOM (depth ${effOf(current)}). Step through to daylight — the portal pays the delve's 🩸 Hell Fragment (no boss kill needed, one per delve).`
+            ? (mirageRun
+              ? `You stand at the BOTTOM (depth ${effOf(current)}). Step through to daylight — the portal folds the castle's shimmer into a random mythril-grade equipment piece (no Hell Fragment here, one per castle).`
+              : `You stand at the BOTTOM (depth ${effOf(current)}). Step through to daylight — the portal pays the delve's ${fragWord} (no boss kill needed, one per delve).`)
             : `You stand on depth ${effOf(current)} of ${end} (bottom: level ${end}). The way down is watched — the next floor's boss may already be stirring. Revisit any charted floor, push deeper, or climb out with what you carry.`)
           : (atBottom
-            ? `The entry stairs remember every floor you charted — but only the bottom portal pays the delve's 🩸 Hell Fragment.`
+            ? (mirageRun
+              ? `The entry stairs remember every floor you charted — but only the bottom portal pays, and this castle pays mythril steel, not shards.`
+              : `The entry stairs remember every floor you charted — but only the bottom portal pays the delve's ${fragWord}.`)
             : `The entry stairs remember every floor you charted. Climb back to daylight, or step to a visited floor.`);
       const list = $("dungeonTravelList");
       list.innerHTML = "";
@@ -8964,8 +10318,8 @@ window.UI = (() => {
         }
         const sf = document.createElement("button");
         if (atBottom) {
-          sf.textContent = "🩸 Step through to the surface — claim the Hell Fragment";
-          sf.title = "Leave the delve via the final portal (pays the delve's one Hell Fragment)";
+          sf.textContent = mirageRun ? "🎁 Step through to the surface — claim Mythril Gear" : hellRun ? "😈 Step through to the surface — claim the Sin Fragment" : "🩸 Step through to the surface — claim the Hell Fragment";
+          sf.title = mirageRun ? "Leave the delve via the final portal (pays a random mythril-grade equipment piece, one per castle)" : hellRun ? "Leave the delve via the final portal (pays the delve's one Sin Fragment)" : "Leave the delve via the final portal (pays the delve's one Hell Fragment)";
           sf.onclick = () => { closeDungeonTravel(); try { window.Game.exitDungeonViaPortal(); } catch (e) { } };
         } else {
           sf.className = "ghost"; sf.textContent = "🪜 Return to surface";
@@ -9023,7 +10377,11 @@ window.UI = (() => {
   function slotDesc(info) {
     if (!info || !info.player) return "empty — no save yet";
     const p = info.player;
-    return (p.name || "Wanderer") + " · lv " + (p.lv || 1) + " · 🪙 " + (p.gold | 0) + " · " + fmtSlotTime(info.time);
+    // v36: surface the world seed so players can share/replay exact worlds.
+    try {
+      const seedTxt = (typeof p.worldSeedText === "string" && p.worldSeedText) ? p.worldSeedText : ((p.worldSeed >>> 0) ? String(p.worldSeed >>> 0) : "");
+      return (p.name || "Wanderer") + " · lv " + (p.lv || 1) + " · 🪙 " + (p.gold | 0) + (seedTxt ? " · 🌱 " + seedTxt : "") + " · " + fmtSlotTime(info.time);
+    } catch (e) { return (p.name || "Wanderer") + " · lv " + (p.lv || 1) + " · 🪙 " + (p.gold | 0) + " · " + fmtSlotTime(info.time); }
   }
   // Reincarnate one slot: creator + confirm prompts run here so the flow
   // works identically inline (blocked popup) and in a world window.
@@ -9042,6 +10400,7 @@ window.UI = (() => {
       tint: (curPlayer && curPlayer.tint) || "#4da3ff",
       gender: (curPlayer && curPlayer.gender) || "male",
       confirmLabel: "♻️ Rebirth",
+      hideSeed: true,
     });
     if (!picked) return;
     const clean = picked.name;
@@ -9177,10 +10536,25 @@ window.UI = (() => {
       try {
         if (window.MP && window.MP.M && window.MP.M.active && window.MP.M.channelId === channelId && window.MP.saveNow) await window.MP.saveNow();
       } catch (e) { }
+      // hosting this world: force the traveler roll to disk (saveNow
+      // throttles it) so the file carries every guest's character — the
+      // next host inherits them.
+      try {
+        if (window.MP && window.MP.M && window.MP.M.active && window.MP.M.channelId === channelId && window.MP.isHost && window.MP.isHost() && window.MP.flushVisitorsNow) await window.MP.flushVisitorsNow();
+      } catch (e) { }
       toast(`📤 Packing world ${channelId}…`);
       const payload = await window.World.exportChannelData(channelId);
       if (!payload) { toast(`World ${channelId} is empty on this machine — nothing to export.`, 5000); return; }
       if (payload.error === "world-too-large") { toast(`World ${channelId} is too large to export as one file (${payload.chunks} chunks) — try again after exploring less.`, 7000); return; }
+      // handoff meta: name/seed/spawn ride the file so the next host bakes
+      // the same ground under the same banner. Older files lack it — the
+      // importer tolerates that (fresh seed, fresh name).
+      let wmeta = null;
+      try {
+        const w = window.MP.getHostWorld ? window.MP.getHostWorld(channelId) : null;
+        if (w) wmeta = { name: w.name, partyMax: w.partyMax, spawnType: w.spawnType, spawnName: w.spawnName, worldSeed: w.worldSeed >>> 0, worldSeedText: w.worldSeedText || "" };
+      } catch (e) { wmeta = null; }
+      if (wmeta) { try { payload.world = wmeta; } catch (e) { } }
       let json = null;
       try { json = JSON.stringify(payload); }
       catch (e) { toast("Export failed: that save is too large to stringify (out of memory).", 6000); return; }
@@ -9189,14 +10563,15 @@ window.UI = (() => {
       const stamp = new Date().toISOString().slice(0, 16).replace("T", "-").replace(/:/g, "");
       const firstHero = payload.heroes && payload.heroes[0] && payload.heroes[0].save && payload.heroes[0].save.player;
       const hero = ((firstHero && firstHero.name) || "hero").replace(/[^\w\- ]+/g, "").slice(0, 16) || "hero";
+      const wname = (wmeta && wmeta.name ? String(wmeta.name) : "").replace(/[^\w\- ]+/g, "").slice(0, 20) || channelId;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `emberhold-channel${channelId}-${hero}-${stamp}.json`;
+      a.download = `emberhold-world-${wname}-${channelId}-${hero}-${stamp}.json`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) { } }, 5000);
       const who = (payload.heroes || []).length > 1 ? `(${(payload.heroes || []).length} heroes) ` : "";
-      toast(`📤 World ${channelId} ${who}exported (${(blob.size / 1024).toFixed(0)} KB) — keep the file somewhere safe.`, 5000);
+      toast(`📤 World ${channelId} ${who}exported (${(blob.size / 1024).toFixed(0)} KB) — send the file to the next host; they take over with 📥 Import world.`, 6000);
     } catch (e) { try { console.error(e); } catch (e2) { } toast("Export failed — try again.", 4000); }
   }
   function pickBackupFile() {
@@ -9272,6 +10647,62 @@ window.UI = (() => {
       toast("Import failed — the file may be corrupt.", 5000);
     }
   }
+  // ---------- multiplayer world import (take over hosting) ----------
+  // Takes a channel-backup file (📤 on a multiplayer world row) and
+  // registers it as a hostable world on THIS machine: same world code when
+  // it's free here, a fresh code when it collides (your call). The seed
+  // rides the file, so the new host bakes the same ground — same town,
+  // same builds, same remembered travelers. Everyone brings their own
+  // hero; the new host plays theirs. Blocked while in a channel.
+  async function importChannelFromFile() {
+    if (mpActive()) { toast("Leave the multiplayer channel first — imports land while offline.", 4000); return; }
+    if (!window.MP || !window.MP.importHostWorld) { toast("Import isn't ready — reload the page.", 4000); return; }
+    if ($("loadingScreen") && !$("loadingScreen").hidden) return;
+    let file = null;
+    try { file = await pickBackupFile(); } catch (e) { file = null; }
+    if (!file) return;
+    let payload = null;
+    try {
+      const text = await file.text();
+      payload = JSON.parse(text);
+    } catch (e) { toast("Can't read that file — pick an Emberhold world backup (.json).", 5000); return; }
+    if (!payload || typeof payload !== "object" || payload.kind !== "channel-backup") {
+      toast("That file isn't a multiplayer world backup — world backups come from 📤 on a multiplayer world row.", 6000);
+      return;
+    }
+    const meta = (payload.world && typeof payload.world === "object") ? payload.world : {};
+    const wname = (typeof meta.name === "string" && meta.name.trim()) ? meta.name.trim().slice(0, 32) : (String(payload.channelId || "world"));
+    let targetId = null, fresh = false;
+    try {
+      const cid = String(payload.channelId || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16);
+      const clash = (/^[A-Z0-9]{6,16}$/.test(cid) && window.MP.getHostWorld) ? window.MP.getHostWorld(cid) : null;
+      if (clash) {
+        if (!confirm(`World code ${cid} already exists here as "${clash.name}". OK = REPLACE it with "${wname}" from the file (its local save is erased). Cancel = keep both and import under a fresh code.`)) fresh = true;
+        else targetId = cid;
+      }
+    } catch (e) { }
+    showLoading("Unpacking world...");
+    try {
+      setLoading(25, "Reading the backup...");
+      const res = await window.MP.importHostWorld(payload, { targetId, fresh });
+      if (!res || !res.ok) {
+        hideLoading();
+        toast(`Import failed: ${(res && res.error) || "bad file"}`, 6000);
+        return;
+      }
+      setLoading(80, "Raising the walls...");
+      try { await renderMpWorlds(); } catch (e) { }
+      hideLoading();
+      const c = res.counts || {};
+      const skip = res.skippedHeroes ? ` (${res.skippedHeroes} hero record${res.skippedHeroes === 1 ? "" : "s"} skipped)` : "";
+      const seedNote = res.seedMissing ? " — no seed in the file, so ground bakes fresh on first host" : "";
+      toast(`📥 "${res.world.name}" ready (${res.world.id}) — ${c.chunks | 0} map pieces, ${c.npcs | 0} villagers, ${c.dungeons | 0} delves, ${c.heroes | 0} heroes${skip}.${seedNote} Press Host to open it.`, 8000);
+    } catch (e) {
+      try { console.error(e); } catch (e2) { }
+      try { hideLoading(); } catch (e3) { }
+      toast("Import failed — the file may be corrupt.", 5000);
+    }
+  }
   // title-screen slot selection: clicking a save-file row picks the slot
   // that ✨ New game starts a fresh hero in (the old "Save to slot"
   // dropdown is gone); each row's Load button resumes its saved hero.
@@ -9291,12 +10722,19 @@ window.UI = (() => {
     try { if (window.Game.currentSlot) return String(window.Game.currentSlot()); } catch (e2) { }
     return "1";
   }
+  // Latest render wins: these are async (kv reads) and fire from many
+  // overlapping places (boot, picks, saves, practice flows). Without a
+  // generation guard, two in-flight renders both clear, both await, both
+  // append — and the title shows slots 1-5 twice.
+  let titleSlotsSeq = 0;
   async function renderTitleSlots() {
     const ctn = $("titleSlots");
     if (!ctn) return;
+    const my = ++titleSlotsSeq;
     ctn.innerHTML = "";
     let slots = [];
     try { slots = await window.Game.listSlots(); } catch (e) { slots = []; }
+    if (my !== titleSlotsSeq) return; // superseded by a newer render
     const cur = window.Game.currentSlot ? window.Game.currentSlot() : "1";
     for (const info of slots) ctn.appendChild(slotRow(info, {
       current: String(info.slot) === String(cur),
@@ -9307,12 +10745,15 @@ window.UI = (() => {
     try { const nb = $("newBtn"); if (nb) nb.textContent = "✨ New game — Slot " + (titleSlotSel || "1"); } catch (e) { }
     try { fitTitle(); } catch (e) { }
   }
+  let menuSlotsSeq = 0;
   async function renderMenuSlots() {
     const ctn = $("menuSlots");
     if (!ctn) return;
+    const my = ++menuSlotsSeq;
     ctn.innerHTML = "";
     let slots = [];
     try { slots = await window.Game.listSlots(); } catch (e) { slots = []; }
+    if (my !== menuSlotsSeq) return; // superseded by a newer render
     const cur = window.Game.currentSlot ? window.Game.currentSlot() : "1";
     if ($("menuSlot")) $("menuSlot").textContent = cur === "P" ? "· Practice grounds" : "· Slot " + cur;
     for (const info of slots) ctn.appendChild(slotRow(info, { current: String(info.slot) === String(cur) }));
@@ -9322,14 +10763,15 @@ window.UI = (() => {
   // an actual invite link (#host=...). No sticky preference: returning to
   // the title must not strand players on a side tab.
   function selectTitleTab(which) {
-    const panes = { sp: "paneSP", mp: "paneMP", pr: "panePR" };
-    const tabs = { sp: "tabSP", mp: "tabMP", pr: "tabPR" };
+    const panes = { sp: "paneSP", mp: "paneMP", pr: "panePR", co: "paneCO" };
+    const tabs = { sp: "tabSP", mp: "tabMP", pr: "tabPR", co: "tabCO" };
     for (const k of Object.keys(panes)) {
       try { if ($(panes[k])) $(panes[k]).hidden = k !== which; } catch (e) { }
       try { if ($(tabs[k])) $(tabs[k]).className = k === which ? "" : "ghost"; } catch (e) { }
     }
     if (which === "mp") { try { renderMpWorlds(); } catch (e) { } }
     if (which === "pr") { try { refreshPracticeStatus(); } catch (e) { } }
+    if (which === "co") { try { if (window.Coliseum) { window.Coliseum.boot(); } } catch (e) { } }
     try { fitTitle(); } catch (e) { }
   }
   // ---------- practice grounds (consequence-free build lab, slot P) ----------
@@ -9340,32 +10782,19 @@ window.UI = (() => {
     try {
       const t = $("titleScreen");
       if (!t || t.hidden) return;
-      const card = t.querySelector(".card");
+      const card = t.querySelector(".card.title-wide") || t.querySelector(".card");
       if (!card) return;
-      // reset first so scrollHeight measures the true content height
-      card.style.zoom = ""; card.style.maxHeight = ""; card.style.overflowY = "";
-      // desktop keeps its full-size title + native scroll; auto-fit is for
-      // touch phones and small/short viewports only.
-      let small = false;
+      // Both title panels manage their own scroll (game card internally on
+      // wide screens; the modal scrolls when stacked), so never zoom —
+      // just clear legacy inline sizing and pick the right scroll mode.
+      card.style.zoom = "";
       try {
-        small = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
-          Math.min(window.innerWidth, window.innerHeight) < 700 || window.innerHeight < 650;
-      } catch (e2) { small = true; }
-      if (!small) return;
-      const avail = window.innerHeight * 0.94 - 16;
-      const need = card.scrollHeight;
-      if (need > avail && need > 0) {
-        const z = avail / need;
-        // zoom scales rendering but not this engine's scrollbox math, so a
-        // zoomed card must stop being a scroll container itself — else it
-        // keeps scrolling inside a shrunken box. Below 0.5 it would be
-        // unreadable anyway: leave native scrolling instead of a cut-off.
-        if (z >= 0.5) {
-          card.style.zoom = String(Math.round(z * 100) / 100);
-          card.style.maxHeight = "none";
-          card.style.overflowY = "visible";
+        if (window.matchMedia && window.matchMedia("(max-width: 1100px)").matches) {
+          card.style.maxHeight = "none"; card.style.overflowY = "visible";
+        } else {
+          card.style.maxHeight = ""; card.style.overflowY = "";
         }
-      }
+      } catch (e2) { card.style.maxHeight = ""; card.style.overflowY = ""; }
     } catch (e) { }
   }
   // A separate world (slot "P", invisible to the 1-5 save lists) where the
@@ -9440,9 +10869,11 @@ window.UI = (() => {
       let bonus = null;
       try { bonus = window.Entities.raceBonus(p.race || "human"); } catch (e) { bonus = null; }
       if (!p.stats || typeof p.stats !== "object") p.stats = window.Entities.defaultStats();
-      for (const k of ["str", "end", "agi", "int", "cha", "luk", "for"]) {
-        const cur = (typeof p.stats[k] === "number" ? p.stats[k] : 5) | 0;
-        const target = 5 + ((bonus && bonus[k]) | 0);
+     for (const k of ["str", "end", "agi", "int", "cha", "luk", "for"]) {
+        const _curRaw = Math.floor(Number(p.stats[k]));
+        const cur = Number.isFinite(_curRaw) ? _curRaw : 5;
+        const _bRaw = Math.floor(Number(bonus && bonus[k]));
+        const target = 5 + (Number.isFinite(_bRaw) ? _bRaw : 0);
         if (cur > target) {
           back += cur - target;
           p.stats[k] = target;
@@ -9451,7 +10882,7 @@ window.UI = (() => {
           p.stats[k] = target;
         }
       }
-      if (back > 0 && payBack) p.statPoints = ((p.statPoints | 0) || 0) + back;
+      if (back > 0 && payBack) p.statPoints = (Number.isFinite(Math.floor(Number(p.statPoints))) ? Math.floor(Number(p.statPoints)) : 0) + back;
       window.Entities.ensureProgression(p);
       window.Entities.recalcDerived(p, true);
       window.Game.saveGame(true);
@@ -9470,7 +10901,7 @@ window.UI = (() => {
       p.lv = n; p.xp = 0;
       // stat points follow the practice level; skill points never come from
       // levels anymore — trees earn their own by use, even in practice.
-      p.statPoints = Math.max(0, (p.statPoints | 0) + d * window.CFG.STAT_POINTS_PER_LEVEL);
+      p.statPoints = Math.max(0, (Number.isFinite(Math.floor(Number(p.statPoints))) ? Math.floor(Number(p.statPoints)) : 0) + d * window.CFG.STAT_POINTS_PER_LEVEL);
       // resetting all the way back to 1 wipes the slate: attributes to base
       // + racial with NO refund and the pool to zero, so a fresh build starts
       // clean instead of inheriting a pumped hero or leftover points.
@@ -9517,7 +10948,7 @@ window.UI = (() => {
           for (const k of bosses) g1.appendChild(mk(k, `T${tierOf(k)} · ${T[k].name}`));
           // goddess has no template until the pantheon is visited — the
           // summoner plants it on demand, so list her anyway (T12 sorts last)
-          try { if (!T.goddess) g1.appendChild(mk("goddess", "T12 · Goddess of Dawn")); } catch (eG) { }
+          try { if (!T.goddess) g1.appendChild(mk("goddess", "T12 · Vaingloria")); } catch (eG) { }
           const g2 = document.createElement("optgroup"); g2.label = "🐾 Mobs";
           for (const k of mobs) g2.appendChild(mk(k, T[k].name));
           sel.appendChild(g1); sel.appendChild(g2);
@@ -9526,6 +10957,7 @@ window.UI = (() => {
       const mlv = $("practiceMobLvInput");
       if (mlv && document.activeElement !== mlv) mlv.value = p.lv || 1;
       try { if ($("practiceGodBtn")) $("practiceGodBtn").textContent = "🛡️ Invincible: " + (p.invincible ? "ON" : "OFF"); } catch (eGod) { }
+      try { if ($("practiceOneShotBtn")) $("practiceOneShotBtn").textContent = "💥 One-shot: " + (p.oneShot ? "ON" : "OFF"); } catch (eOne) { }
       const ax = $("practiceXInput"), ay = $("practiceYInput");
       if (ax && document.activeElement !== ax) ax.value = Math.round(p.x);
       if (ay && document.activeElement !== ay) ay.value = Math.round(p.y);
@@ -9613,7 +11045,7 @@ window.UI = (() => {
       const ws = $("practiceWeaponSel"), as = $("practiceArmorSel");
       if (ws && !ws.options.length) {
         const items = window.Items.ITEMS || {};
-        Object.keys(items).filter(id => items[id] && items[id].type === "equipment" && items[id].slot === "weapon")
+        Object.keys(items).filter(id => items[id] && items[id].type === "equipment" && (items[id].slot === "weapon" || items[id].slot === "focus"))
           .sort((a, b) => String(items[a].name).localeCompare(String(items[b].name)))
           .forEach(id => { const o = document.createElement("option"); o.value = id; o.textContent = items[id].name; ws.appendChild(o); });
       }
@@ -9663,7 +11095,7 @@ window.UI = (() => {
       showLoading("Opening the practice grounds...");
       try {
         setLoading(45, "Shaping forests and ruins...");
-        const started = await window.Game.newGame(picked.name, "P", picked.appearance, picked.tint, picked.gender);
+        const started = await window.Game.newGame(picked.name, "P", picked.appearance, picked.tint, picked.gender, picked.seedText);
         if (!started) {
           hideLoading();
           toast("The dream faltered — try again.", 4000);
@@ -9871,22 +11303,25 @@ window.UI = (() => {
       let hid = null;
       try { hid = window.MP.hostSessionId ? window.MP.hostSessionId() : (window.MP.M && window.MP.M.hostPeerId) || null; } catch (e) {}
       if (!hid) { toast('Host a world first — the invite link appears while you host.', 4000); return; }
-      const link = window.MP.inviteLink(hid);
+      let link = '';
+      try { link = window.MP.inviteLink(hid); } catch (e) {}
       try { await navigator.clipboard.writeText(link); toast('Invite link copied — share it to invite friends.', 4000); }
       catch (e) { try { prompt('Copy this invite link:', link); } catch (e2) {} }
     } catch (e) {}
   }
+  // Host share box: one world can have TWO live doors (P2P + relay) onto the
+  // SAME session — both links join the same Hub, same seed, same ground. The
+  // second button attaches the missing door without disturbing the live one.
   function refreshMpHostShare(link) {
     try {
       const box = $('mpHostShare'), inp = $('mpHostLink');
       if (!box) return;
-      if (!link && window.MP && window.MP.hostSessionId) {
-        try { const hid = window.MP.hostSessionId(); if (hid && window.MP.inviteLink) link = window.MP.inviteLink(hid); } catch (e) {}
-      }
-      if (link && inp) { inp.value = link; box.hidden = false; }
-      else box.hidden = true;
+      let hid = null;
+      try { hid = window.MP.hostSessionId ? window.MP.hostSessionId() : null; } catch (e) {}
+      if (hid && window.MP.inviteLink) { try { link = window.MP.inviteLink(hid); } catch (e) {} }
+      if (link && inp) { inp.value = link; box.hidden = false; } else box.hidden = !link;
     } catch (e) {}
-  }
+  } // P2P-only
   // Host this machine's world: fresh PeerJS id every time, invite link is
   // single-session (#host=<peerId>) and dies with the host tab (peer.destroy).
   async function hostGameFlow(worldId, preName, preApp, preTint, prePm) {
@@ -9921,7 +11356,8 @@ window.UI = (() => {
     showLoading('Opening ' + (w.name || 'your world') + '...');
     try {
       setLoading(25, 'Waking your world...');
-      await window.MP.createChannel(name, pm, w.id);
+      let relay = false; // P2P-only
+      await window.MP.createChannel(name, pm, w.id, { relay });
       setLoading(55, 'Entering...');
       // Host enter: Hub loopback is already open, no invite arg needed.
       await window.MP.joinChannel('', name, app, tint);
@@ -9931,7 +11367,11 @@ window.UI = (() => {
       let hid = null;
       try { hid = window.MP.hostSessionId ? window.MP.hostSessionId() : null; } catch (e) {}
       let link = '';
-      try { if (hid && window.MP.inviteLink) link = window.MP.inviteLink(hid); } catch (e) {}
+      try {
+        if (hid) {
+          if (window.MP.inviteLink) link = window.MP.inviteLink(hid);
+        }
+      } catch (e) {}
       try { if (hid) history.replaceState(null, '', '#host=' + hid); } catch (e) {}
       hideLoading();
       renderMpChat(); renderMpPresence();
@@ -9942,22 +11382,22 @@ window.UI = (() => {
     } catch (e) {
       console.error(e);
       hideLoading();
-      toast('Could not reach the rendezvous server — check your connection.', 5000);
+      toast(String((e && e.message) || 'Could not reach the host server — check your connection.'), 5000);
     }
     try { await renderTitleSlots(); } catch (e2) {}
     try { await renderMpWorlds(); } catch (e2) {}
     try { refreshTitleStatus(); } catch (e2) {}
   }
-  // Join with a host invite (bare code or full link — either works).
+  // Join with a host P2P invite (bare code or full #host= link).
   async function joinGameFlow(raw) {
     if ($('loadingScreen') && !$('loadingScreen').hidden) return;
     raw = (raw == null && $('mpCodeInput')) ? $('mpCodeInput').value : raw;
     let hid = '';
-    try { hid = window.MP.parseHostInvite ? window.MP.parseHostInvite(raw) : ''; } catch (e) {}
+    try { hid = (window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(raw) : ''); } catch (e) {}
     if (!hid) { toast('That invite looks wrong — paste the host\'s code or full invite link.', 4000); return; }
     // No name prompt here: returning characters are restored by name
     // automatically; only true newcomers get the creator (post-handshake).
-    await joinChannelFlow(hid, null, null, null);
+    await joinChannelFlow(room || hid, null, null, null);
   }
   // Legacy title flows (static channel codes, Created/Visited, settings):
   // gone with static ids. Stubs so old callers fail with the way out.
@@ -9983,6 +11423,110 @@ window.UI = (() => {
         syncFastLinkBoxes();
         toast(el.checked ? '\u26A1 Fast link on — movement/snapshots ride the UDP-like lane (next host/join).' : 'Fast link off — everything rides the reliable lane.', 4000);
       };
+    } catch (e) {}
+  }
+  // Server-relay preference (opt-in, P2P stays the default): one checkbox on
+  // the Host card. Guests need no setting — the invite link decides.
+  function syncRelayBox() {} // P2P-only: server relay removed
+  function wireRelayBox() {} // P2P-only: server relay removed
+  // TURN relay (symmetric NATs): built-in demo relays + optional custom TURN.
+  // Stored per-browser (localStorage via MP_ICE), applies to the next host/join.
+  function refreshTurnUI() {
+    try {
+      const ICE = window.MP_ICE;
+      if (!ICE) return;
+      let d = null;
+      try { d = ICE.describe(); } catch (e) {}
+      const bi = $('mpIceBuiltIn');
+      if (bi) {
+        if (d) bi.textContent = `Built-in: ${d.stunUrls} STUN + ${d.turnUrls} TURN endpoints${d.custom ? " + your custom TURN" : " (no custom TURN yet)"} — applies to the next host/join.`;
+        else bi.textContent = '';
+      }
+      const cur = (() => { try { return ICE.getCustom(); } catch (e) { return null; } })();
+      const urlsEl = $('mpTurnUrls'), userEl = $('mpTurnUser'), passEl = $('mpTurnPass');
+      // Don't clobber typing on re-render: only fill empty fields.
+      if (urlsEl && !urlsEl._turnFilled) {
+        if (cur && cur.urls) urlsEl.value = cur.urls.join("\n");
+        urlsEl._turnFilled = true;
+      }
+      if (userEl && !userEl._turnFilled) {
+        if (cur && cur.username) userEl.value = cur.username;
+        userEl._turnFilled = true;
+      }
+      if (passEl && !passEl._turnFilled) {
+        if (cur && cur.credential) passEl.value = cur.credential;
+        passEl._turnFilled = true;
+      }
+    } catch (e) {}
+  }
+  function wireTurnBox() {
+    try {
+      const ICE = window.MP_ICE;
+      if (!ICE) return;
+      const save = $('mpTurnSaveBtn'), clear = $('mpTurnClearBtn'), test = $('mpTurnTestBtn'), st = $('mpTurnStatus');
+      if (save && !save._turnWired) {
+        save._turnWired = true;
+        save.onclick = () => {
+          try {
+            const urls = $('mpTurnUrls') ? $('mpTurnUrls').value : '';
+            const user = $('mpTurnUser') ? $('mpTurnUser').value : '';
+            const pass = $('mpTurnPass') ? $('mpTurnPass').value : '';
+            const r = ICE.parseForm(urls, user, pass);
+            if (r.error) { if (st) st.textContent = "⚠️ " + r.error; toast(r.error, 4000); return; }
+            ICE.setCustom(r.cfg);
+            if (st) st.textContent = `✅ Custom TURN saved (${r.cfg.urls.length} URL${r.cfg.urls.length === 1 ? "" : "s"}${r.cfg.username ? ", user " + r.cfg.username : ", no auth (STUN-only)"}) — applies to the next host/join. Both ends should save one for symmetric pairs.`;
+            refreshTurnUI();
+            toast("Custom TURN saved — applies to the next host/join.", 3500);
+          } catch (e) { toast("Could not save TURN.", 4000); }
+        };
+      }
+      if (clear && !clear._turnWired) {
+        clear._turnWired = true;
+        clear.onclick = () => {
+          try {
+            ICE.clearCustom();
+            const urlsEl = $('mpTurnUrls'), userEl = $('mpTurnUser'), passEl = $('mpTurnPass');
+            if (urlsEl) { urlsEl.value = ''; urlsEl._turnFilled = true; }
+            if (userEl) { userEl.value = ''; userEl._turnFilled = true; }
+            if (passEl) { passEl.value = ''; passEl._turnFilled = true; }
+            if (st) st.textContent = "🧹 Custom TURN cleared — built-in demo relays only.";
+            refreshTurnUI();
+          } catch (e) {}
+        };
+      }
+      if (test && !test._turnWired) {
+        test._turnWired = true;
+        test.onclick = async () => {
+          try {
+            if (st) st.textContent = "🧪 Gathering ICE candidates (~10s)…";
+            test.disabled = true;
+            const r = await ICE.testRelay(10000);
+            if (!r || !r.ok) { if (st) st.textContent = "⚠️ Relay test failed: " + ((r && r.error) || "no ICE."); }
+            else {
+              const got = (r.types || []).join(", ") || "none";
+              let errNote = "";
+              try {
+                const errs = (r.iceErrors || []).filter((e) => e && e.url);
+                if (errs.length && !r.hasRelay) {
+                  const e401 = errs.some((e) => e.code === 401);
+                  errNote = e401
+                    ? " TURN rejected the credentials (401) — check username/password."
+                    : " TURN unreachable here (" + errs.slice(0, 2).map((e) => (e.url + " [" + (e.code || "?") + "]")).join(", ") + ") — the demo relay may be down/limited, or this network blocks it; a custom TURN usually fixes it.";
+                }
+              } catch (e) {}
+              if (r.hasRelay) {
+                if (st) st.textContent = `✅ TURN works here — relay candidate found (types: ${got}). Symmetric-NAT pairs have a fallback path. Both ends should test green.`;
+              } else if (r.hasSrflx) {
+                if (st) st.textContent = `⚠️ No relay candidate (types: ${got}). Direct/STUN works here, but symmetric NATs will likely fail — add a custom TURN above (or ask the other end to test: one working relay is often enough).${errNote}`;
+              } else {
+                if (st) st.textContent = `⚠️ Only host candidates (types: ${got}) — this network blocks STUN/TURN (UDP or firewall). A turns:443 (TCP) relay + allowing UDP usually fixes it.${errNote}`;
+              }
+            }
+          } catch (e) {
+            try { if ($('mpTurnStatus')) $('mpTurnStatus').textContent = "⚠️ Relay test failed."; } catch (e2) {}
+          } finally { try { test.disabled = false; } catch (e) {} }
+        };
+      }
     } catch (e) {}
   }
   // Host worlds: pick one to host — saves live on this machine and persist
@@ -10048,6 +11592,11 @@ window.UI = (() => {
           host.title = 'Host this world (fresh invite link each session)';
           host.onclick = () => { hostGameFlow(w.id); };
           d.appendChild(host);
+          const exp = document.createElement('button');
+          exp.textContent = '📤'; exp.className = 'ghost';
+          exp.title = 'Export this world to a file — send it to whoever hosts next';
+          exp.onclick = () => { exportChannelToFile(w.id); };
+          d.appendChild(exp);
           const ren = document.createElement('button');
           ren.textContent = '\u270F\uFE0F'; ren.className = 'ghost'; ren.title = 'Rename world';
           ren.onclick = () => {
@@ -10083,6 +11632,8 @@ window.UI = (() => {
         refreshMpHostShare(link || '');
       } catch (e) {}
       try { syncFastLinkBoxes(); } catch (e) {}
+      try { refreshTurnUI(); } catch (e) {}
+      try { syncRelayBox(); } catch (e) {}
     } catch (e) {}
   }
   async function renderMpSaves() { return renderMpWorlds(); }
@@ -10285,6 +11836,20 @@ window.UI = (() => {
     const blurb = AUTOSAVE_BLURBS[nv] || ("every " + nv + "s");
     toast(nv === 0 ? "💾 Autosave off — save with ☰ → 💾 Save now (or Save & title). Slot switches and death still save." : `💾 Autosaving ${blurb}. (Manual + event saves still fire anytime.)`, 3500);
   }
+  // ---------- single-threaded worldgen (global, all worlds; default OFF = workers) ----------
+  function syncSingleToggles() {
+    let on = false;
+    try { on = !!(window.Threads && window.Threads.isSingleThreaded && window.Threads.isSingleThreaded()); } catch (e) { }
+    for (const id of ["titleSingleToggle", "menuSingleToggle"]) {
+      try { const el = $(id); if (el) el.checked = on; } catch (e) { }
+    }
+  }
+  function setSingleThreadedMode(on) {
+    on = !!on;
+    try { if (window.Threads && window.Threads.setSingleThreaded) window.Threads.setSingleThreaded(on); } catch (e) { }
+    try { syncSingleToggles(); } catch (e2) { }
+    toast(on ? "🧵 Single-threaded mode on — no worker threads; loading, streaming and saving run one step at a time. Untick to go multithreaded again." : "🧵 Multithreaded mode on — worldgen on background worker threads, loading / streaming / saving in parallel.", 3500);
+  }
   // ---------- themes (title sidebar + pause menu Appearance dropdowns) ----------
   const THEME_DOTS = {
     ember: "linear-gradient(135deg,#e08a2e 50%,#0d141b 50%)",
@@ -10352,6 +11917,7 @@ window.UI = (() => {
       try { applyTouchControls(); } catch (e) { }
       try { syncTutorialToggles(); } catch (e2) { }
       try { syncAutosaveSels(); } catch (e3) { }
+      try { syncSingleToggles(); } catch (e4) { }
     } else {
       m.hidden = true;
     }
@@ -10507,19 +12073,38 @@ window.UI = (() => {
   }
   function tradeItemName(id, variant) {
     try {
+      if (String(id) === "gold") return "🪙 gold";
       const it = window.Items.ITEMS[id];
       if (it) {
+        // explicit {up,nick,sin} legs name the copy directly; whole-trade
+        // objects (myId/mySin/…) resolve by which leg this id belongs to.
+        let uv = 0, nv = "", sv = 0;
+        try {
+          if (variant) {
+            if (variant.myId === id) { uv = variant.myUp || 0; nv = variant.myNick || ""; sv = variant.mySin || 0; }
+            else if (variant.theirId === id) { uv = variant.theirUp || 0; nv = variant.theirNick || ""; sv = variant.theirSin || 0; }
+            else { uv = variant.up || 0; nv = variant.nick || ""; sv = variant.sin || 0; }
+          }
+        } catch (e) { }
         let nm = it.name;
         try {
-          if (variant && (variant.up > 0 || variant.nick) && window.Items.variantName) {
-            nm = window.Items.variantName({ id, up: variant.up, nick: variant.nick });
-            if ((variant.up | 0) > 0) nm += ` +${(variant.up | 0) * 10}%`;
+          if ((uv > 0 || nv) && window.Items.variantName) {
+            nm = window.Items.variantName({ id, up: uv, nick: nv });
+            if ((uv | 0) > 0) nm += ` +${(uv | 0) * 10}%`;
           }
+          if ((sv | 0) > 0) nm += ` 😈×${(sv | 0) + 1}`;
         } catch (e) { }
         return nm;
       }
     } catch (e) { }
     return String(id || "?").replace(/_/g, " ");
+  }
+  // one full trade leg as text: gold reads as an amount, items as a count
+  function tradeLeg(id, n, variant) {
+    try {
+      if (String(id) === "gold") return "🪙 " + (Math.max(1, Math.round(Number(n) || 1))) + " gold";
+      return (Math.max(1, Math.round(Number(n) || 1))) + "× " + tradeItemName(id, variant);
+    } catch (e) { return String(n) + "× " + tradeItemName(id, variant); }
   }
   function sysBubbleSafe(text) {
     try {
@@ -10600,20 +12185,20 @@ window.UI = (() => {
       const mineOut = tr.dir === "out";
       const peerName = mineOut ? (tr.peerName || rname) : tradePeerShort(tr.peer);
       if (mineOut && tr.stage === "offered") {
-        sTxt.textContent = `You offer ${tradeItemName(tr.myId, tr)} ×${tr.myN} — waiting for ${peerName} to answer (they pick something back, or take it as a gift).`;
+        sTxt.textContent = `You offer ${tradeLeg(tr.myId, tr.myN, tr)} — waiting for ${peerName} to answer (they pick something back, or take it as a gift).`;
         sBtn("Cancel offer", () => { try { window.MP.tradeDeclineMsg(tr.offerId); } catch (e) { toast("⚠️ " + (e.message || "Cancel failed."), 4000); } try { renderPlayerTrade(); } catch (e2) { } }, true);
       } else if (mineOut && tr.stage === "countered") {
         sTxt.textContent = tr.theirId
-          ? `${peerName} offers back ${tradeItemName(tr.theirId, { up: tr.theirUp, nick: tr.theirNick })} ×${tr.theirN} for your ${tradeItemName(tr.myId, tr)} ×${tr.myN}. Approve to swap both items.`
-          : `${peerName} takes your ${tradeItemName(tr.myId, tr)} ×${tr.myN} as a gift (nothing back). Approve to give it.`;
+          ? `${peerName} offers back ${tradeLeg(tr.theirId, tr.theirN, { up: tr.theirUp, nick: tr.theirNick, sin: tr.theirSin || 0 })} for your ${tradeLeg(tr.myId, tr.myN, tr)}. Approve to swap both.`
+          : `${peerName} takes your ${tradeLeg(tr.myId, tr.myN, tr)} as a gift (nothing back). Approve to give it.`;
         sBtn("✅ Approve swap", async () => {
-          try { await window.MP.approveTrade(); sysBubbleSafe(`*You trade ${peerName}: ${tr.myN}× ${tradeItemName(tr.myId, tr)}${tr.theirId ? (" for " + tr.theirN + "× " + tradeItemName(tr.theirId, { up: tr.theirUp, nick: tr.theirNick })) : ""}.*`); }
+          try { await window.MP.approveTrade(); sysBubbleSafe(`*You trade ${peerName}: ${tradeLeg(tr.myId, tr.myN, tr)}${tr.theirId ? (" for " + tradeLeg(tr.theirId, tr.theirN, { up: tr.theirUp, nick: tr.theirNick, sin: tr.theirSin || 0 })) : ""}.*`); }
           catch (e) { toast("⚠️ " + (e.message || "Approve failed."), 4000); }
           try { renderPlayerTrade(); } catch (e2) { }
         });
         sBtn("Cancel", () => { try { window.MP.tradeDeclineMsg(tr.offerId); } catch (e) { } try { renderPlayerTrade(); } catch (e2) { } }, true);
       } else if (!mineOut && tr.stage === "offered") {
-        sTxt.textContent = `${peerName} offers you ${tradeItemName(tr.theirId, { up: tr.theirUp, nick: tr.theirNick })} ×${tr.theirN}. Pick something back below — or take it as a gift, or decline.`;
+        sTxt.textContent = `${peerName} offers you ${tradeLeg(tr.theirId, tr.theirN, { up: tr.theirUp, nick: tr.theirNick, sin: tr.theirSin || 0 })}. Pick something back below — or take it as a gift, or decline.`;
         showCounter = true;
         sBtn("🎁 Take as gift (nothing back)", () => {
           try { window.MP.tradeCounter(tr.offerId, "", 0); toast("You take it as a gift — they approve to send it.", 4000); }
@@ -10622,31 +12207,89 @@ window.UI = (() => {
         });
         sBtn("Decline", () => { try { window.MP.tradeDeclineMsg(tr.offerId); } catch (e) { } try { renderPlayerTrade(); } catch (e2) { } }, true);
       } else if (!mineOut && tr.stage === "countered") {
-        sTxt.textContent = `You offered back ${tradeItemName(tr.myId)} ×${tr.myN} — waiting for ${peerName} to approve the swap.`;
+        sTxt.textContent = `You offered back ${tradeLeg(tr.myId, tr.myN, { up: tr.myUp, nick: tr.myNick, sin: tr.mySin || 0 })} — waiting for ${peerName} to approve the swap.`;
         sBtn("Cancel", () => { try { window.MP.tradeDeclineMsg(tr.offerId); } catch (e) { } try { renderPlayerTrade(); } catch (e2) { } }, true);
       }
     } else if (tr && tr.stage === "done") {
       sTxt.textContent = "✅ Trade complete — pick more below, or close the menu.";
       sBtn("Clear", () => { try { window.MP.M.trade = null; } catch (e) { } try { renderPlayerTrade(); } catch (e2) { } }, true);
     } else {
-      sTxt.textContent = "Pick anything from your pockets: 🎁 Give sends it instantly, ⚖️ Offer lets them give something back first — then YOU approve.";
+      sTxt.textContent = "Pick a gold amount above, or anything from your pockets: 🎁 Give sends it instantly, ⚖️ Offer lets them give something back first — then YOU approve.";
     }
     const stlab = document.createElement("div");
     stlab.className = "menu-eyebrow tabs";
     stlab.textContent = "① Status — what is on the table";
     status.insertBefore(stlab, status.firstChild);
     box.appendChild(status);
+    // purse: give gold instantly, or offer/counter gold like an item leg
+    try {
+      const purse = document.createElement("div");
+      purse.style.cssText = "font-size:13px;background:#0d141b;border:1px solid #3a4a5a;border-radius:8px;padding:8px 10px;margin-bottom:8px;line-height:1.5";
+      const plab = document.createElement("div");
+      plab.className = "menu-eyebrow items";
+      plab.textContent = showCounter ? "② Your purse — counter gold for their offer" : "② Your purse — give or offer gold";
+      purse.appendChild(plab);
+      const prow = document.createElement("div");
+      prow.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
+      const ptxt = document.createElement("span");
+      ptxt.style.cssText = "font-weight:900";
+      ptxt.textContent = "🪙 Your purse: " + (((p.gold | 0) || 0)) + " gold";
+      prow.appendChild(ptxt);
+      const gval = document.createElement("input");
+      gval.type = "number"; gval.min = "1"; gval.max = String(Math.max(1, ((p.gold | 0) || 0))); gval.value = "100";
+      gval.style.cssText = "width:90px;background:#0d141b;color:#fff;border:1px solid #3a4a5a;border-radius:6px;padding:6px;font-size:13px";
+      gval.title = "How much gold";
+      prow.appendChild(gval);
+      const gamt = () => Math.max(1, Math.min(Math.max(1, ((p.gold | 0) || 0)), Math.round(Number(gval.value) || 1) || 1));
+      const gBtn = (label, ghost, title, fn) => {
+        const b = document.createElement("button");
+        b.textContent = label;
+        if (ghost) b.className = "ghost";
+        if (title) b.title = title;
+        b.onclick = fn;
+        prow.appendChild(b);
+      };
+      gBtn("🎁 Give gold", false, "Send gold instantly (no strings)", async () => {
+        const k = gamt();
+        try {
+          await window.MP.give(peer, "gold", k);
+          sysBubbleSafe(`*You give ${tradePeerShort(peer)} 🪙 ${k} gold.*`);
+          updateHUD(); updateHotbar(); renderPlayerTrade();
+        } catch (e) { toast("⚠️ " + (e.message || "Give failed."), 4000); }
+      });
+      if (showCounter && tr) {
+        gBtn("↩️ Counter gold", false, "Offer gold back for their item", () => {
+          const k = gamt();
+          try {
+            window.MP.tradeCounter(tr.offerId, "gold", k);
+            toast(`↩️ You offer back 🪙 ${k} gold — they approve to seal it.`, 5000);
+            renderPlayerTrade();
+          } catch (e) { toast("⚠️ " + (e.message || "Counter failed."), 4000); }
+        });
+      } else {
+        gBtn("⚖️ Offer gold", false, "Offer gold — they give something back, then you approve", () => {
+          const k = gamt();
+          try {
+            window.MP.tradeOffer(peer, "gold", k);
+            toast(`⚖️ Offered 🪙 ${k} gold — they can give something back, then you approve.`, 5000);
+            renderPlayerTrade();
+          } catch (e) { toast("⚠️ " + (e.message || "Offer failed."), 4000); }
+        });
+      }
+      purse.appendChild(prow);
+      box.appendChild(purse);
+    } catch (e) { }
     // your pockets: tabbed browser with Give / Offer buttons
     const pk = document.createElement("div");
     pk.className = "menu-eyebrow items";
-    pk.textContent = showCounter ? "② Your pockets — pick what to offer back (items below)" : "② Your pockets — give or offer (items below)";
+    pk.textContent = showCounter ? "③ Your pockets — pick what to offer back (items below)" : "③ Your pockets — give or offer (items below)";
     box.appendChild(pk);
     const tst = browserStateFor(tradeStates, peer || "none");
+    const tabs = document.createElement("div"); tabs.className = "itabs"; box.appendChild(tabs);
     const search = document.createElement("input");
-    search.type = "text"; search.placeholder = "Search by name…"; search.autocomplete = "off";
+    search.type = "text"; search.placeholder = "🔍 Search your pockets…"; search.autocomplete = "off";
     search.className = "invsearch"; search.value = tst.q || "";
     box.appendChild(search);
-    const tabs = document.createElement("div"); tabs.className = "itabs"; box.appendChild(tabs);
     const wrap = document.createElement("div"); wrap.className = "invwrap";
     const list = document.createElement("div"); list.className = "packlist";
     const side = document.createElement("div"); side.className = "invside";
@@ -10740,6 +12383,7 @@ window.UI = (() => {
       // froze browsers. The 8s poll timer keeps relayMs fresh instead.
       let linkMode = remotes.length ? ('\uD83C\uDF10 live \u00B7 ' + remotes.length + ' fellow traveler' + (remotes.length === 1 ? '' : 's')) : '\uD83C\uDF10 live (alone)';
       if (relayMs != null) linkMode += ' \u00B7 ' + relayMs + 'ms';
+      /* P2P-only */
       let wname = '';
       try { wname = (window.MP.getWorldName && M.channelId) ? (window.MP.getWorldName(M.channelId) || '') : ''; } catch (e) {}
       info.textContent = '\uD83C\uDF10 ' + (wname || M.channelId || 'world') + ' \u00B7 ' + (isHost ? '\uD83D\uDC51 you host' : '\uD83D\uDC51 ' + hostName + ' hosts') + ' \u00B7 ' + linkMode + ' \u00B7 \u23F3 Day ' + (1 + Math.floor((window.Game.G.dayTime || 0) / 1440));
@@ -10841,7 +12485,7 @@ window.UI = (() => {
             const pr = document.createElement("div");
             pr.style.cssText = "margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px";
             const lab = document.createElement("span");
-            lab.textContent = "🤝 " + (q.name || "A traveler") + " wants to ally (no damage either way, shared map):";
+            lab.textContent = "🤝 " + (q.name || "A traveler") + " wants to ally (no damage either way):";
             pr.appendChild(lab);
             const ok = document.createElement("button");
             ok.textContent = "Accept";
@@ -10903,7 +12547,7 @@ window.UI = (() => {
                 if (live) openChat(live);
               } catch (e) { }
             });
-            mkq(allied ? "🤝✓" : "🤝", allied ? "Allied — tap to end the alliance" : "Ask to ally (no damage either way, shared map)", async () => {
+            mkq(allied ? "🤝✓" : "🤝", allied ? "Allied — tap to end the alliance" : "Ask to ally (no damage either way)", async () => {
               try {
                 if (window.MP.isAlliedHash(h)) {
                   if (!confirm("End your alliance?")) return;
@@ -10918,44 +12562,52 @@ window.UI = (() => {
             qr.appendChild(chip);
           }
           el.appendChild(qr);
-          // per-traveler party rosters: who walks with whom (name lv + hp),
-          // plus their beasts (tamed, bought, lent — name lv + hp)
+          // per-traveler party rosters: one card per traveler — the player
+          // on top, their party + beasts listed underneath (no HP here;
+          // health bars already show on the world canvas + minimap)
           try {
             const pr = document.createElement("div");
-            pr.style.cssText = "margin-top:4px;display:flex;flex-direction:column;gap:2px;font-size:12px;opacity:0.9";
+            pr.style.cssText = "margin-top:4px;display:flex;flex-direction:column;gap:4px;font-size:12px";
+            const hh = String(M.hostHash || "").toLowerCase();
             for (const r of remotes) {
-              const party = Array.isArray(r.party) ? r.party : null;
-              if (party && party.length) {
-                const line = document.createElement("div");
-                let bits = "";
+              const party = Array.isArray(r.party) ? r.party : [];
+              const tames = Array.isArray(r.tames) ? r.tames : [];
+              if (!party.length && !tames.length) continue;
+              const card = document.createElement("div");
+              card.style.cssText = "border:1px solid #3a4a5a;border-radius:8px;padding:4px 8px;background:rgba(20,30,40,0.35)";
+              const head = document.createElement("div");
+              head.style.cssText = "font-weight:bold";
+              try {
+                const crown = (hh && String(r.remoteHash || "").toLowerCase() === hh) ? "👑 " : "";
+                const sl = r.sleeping ? "😴 " : "";
+                let where = "";
+                try { if (r.dun) { const _lv = (r.dLv | 0) || 0; where = _lv ? " · 🕳️L" + _lv : " · 🕳️"; } } catch (eW) {}
+                head.textContent = crown + sl + (r.name || "Traveler") + " · lv" + (r.lv || 1) + where;
+              } catch (eH) { head.textContent = (r && r.name) || "Traveler"; }
+              card.appendChild(head);
+              const list = document.createElement("div");
+              list.style.cssText = "margin-top:2px;display:flex;flex-direction:column;gap:1px;opacity:0.9";
+              for (const q of party) {
+                const rowM = document.createElement("div");
                 try {
-                  bits = party.map((q) => {
-                    const nm = String((q && (q.name || q.n)) || "Ally").slice(0, 16);
-                    const lv = Math.max(1, (q && q.lv) | 0 || 1);
-                    const hp = Math.max(0, Math.round(Number((q && q.hp) || 0)));
-                    const mh = Math.max(1, Math.round(Number((q && q.maxHp) || 0) || 40));
-                    return nm + " lv" + lv + " ❤" + hp + "/" + mh;
-                  }).join(" · ");
-                } catch (e2) { bits = ""; }
-                line.textContent = "👥 " + (r.name || "Traveler") + "'s party (" + party.length + "): " + bits;
-                pr.appendChild(line);
+                  const nm = String((q && (q.name || q.n)) || "Ally").slice(0, 16);
+                  const lv = Math.max(1, (q && q.lv) | 0 || 1);
+                  const role = (q && typeof q.role === "string" && q.role && q.role !== "villager") ? " · " + q.role.slice(0, 16) : "";
+                  rowM.textContent = "• " + nm + " · lv" + lv + role;
+                } catch (eM) { rowM.textContent = "• Ally"; }
+                list.appendChild(rowM);
               }
-              const tames = Array.isArray(r.tames) ? r.tames : null;
-              if (tames && tames.length) {
-                const tline = document.createElement("div");
-                let tb = "";
+              for (const v of tames) {
+                const rowB = document.createElement("div");
                 try {
-                  tb = tames.map((v) => {
-                    const nm = String((v && (v.name || v.n)) || "Beast").slice(0, 16);
-                    const lv = Math.max(1, (v && v.lv) | 0 || 1);
-                    const hp = Math.max(0, Math.round(Number((v && v.hp) || 0)));
-                    const mh = Math.max(1, Math.round(Number((v && v.maxHp) || 0) || 40));
-                    return nm + " lv" + lv + " ❤" + hp + "/" + mh;
-                  }).join(" · ");
-                } catch (e2) { tb = ""; }
-                tline.textContent = "🐴 " + (r.name || "Traveler") + "'s beasts (" + tames.length + "): " + tb;
-                pr.appendChild(tline);
+                  const nm = String((v && (v.name || v.n)) || "Beast").slice(0, 16);
+                  const lv = Math.max(1, (v && v.lv) | 0 || 1);
+                  rowB.textContent = "• 🐴 " + nm + " · lv" + lv;
+                } catch (eB) { rowB.textContent = "• 🐴 Beast"; }
+                list.appendChild(rowB);
               }
+              card.appendChild(list);
+              pr.appendChild(card);
             }
             if (pr.childNodes.length) el.appendChild(pr);
           } catch (e2) {}
@@ -10966,18 +12618,22 @@ window.UI = (() => {
   }
   async function joinChannelFlow(hostIdOrLink, name, appearance = null, tint = null, opts = null) {
     let hid = '';
-    try { hid = window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(hostIdOrLink) : ''; } catch (e) {}
+    try { hid = (window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(hostIdOrLink) : ''); } catch (e) {}
+    const invite = hid;
+    const viaRelay = false; // P2P-only
     // Host enter (loopback): no invite needed — Hub is already open locally.
     let hostEnter = false;
-    try { hostEnter = !!(window.MPNet && window.MPNet.hubOpenFor && window.MPNet.hubOpenFor() && !hid); } catch (e) {}
-    if (!hid && !hostEnter) { toast('That invite looks wrong — paste the host\'s code or full invite link.', 4000); throw new Error('bad invite'); }
+    try { hostEnter = !!(window.MPNet && window.MPNet.hubOpenFor && window.MPNet.hubOpenFor() && !invite); } catch (e) {}
+    if (!invite && !hostEnter) { toast('That invite looks wrong — paste the host\'s code or full invite link.', 4000); throw new Error('bad invite'); }
     opts = opts || {};
     // Fresh heroes only when nobody remembers you: the loader hides first so
     // the creator modal isn't buried under it, then reshows for the join.
     if (!opts.getName) opts.getName = async () => {
       try { hideLoading(); } catch (e) {}
       let picked = null;
-      try { picked = await promptHeroName('Name your hero for this session:'); }
+      // Guests join the HOST's world: no seed row — they bake the host's
+      // canonical seed (j.worldSeed), never their own.
+      try { picked = await promptHeroName('Name your hero for this session:', { hideSeed: true }); }
       catch (e) { picked = null; }
       try { showLoading(hostEnter ? 'Entering your world...' : 'Joining host...'); } catch (e2) {}
       try { setLoading(40, 'Finding fellow travelers...'); } catch (e2) {}
@@ -10987,7 +12643,7 @@ window.UI = (() => {
     showLoading(hostEnter ? 'Entering your world...' : 'Joining host...');
     try {
       setLoading(30, hostEnter ? 'Waking your world...' : 'Finding the host...');
-      const j = await window.MP.joinChannel(hostEnter ? '' : hid, name, appearance, tint, opts);
+      const j = await window.MP.joinChannel(hostEnter ? '' : invite, name, appearance, tint, opts);
       setLoading(70, 'Waking the shared vale...');
       try {
         if (window.MP.isHost && !window.MP.isHost()) {
@@ -11007,15 +12663,22 @@ window.UI = (() => {
         if (hostEnter) {
           let _h = null;
           try { _h = window.MP.hostSessionId ? window.MP.hostSessionId() : null; } catch (e) {}
-          if (_h) history.replaceState(null, '', '#host=' + _h);
-        } else history.replaceState(null, '', '#host=' + hid);
+          try {
+                        if (_h) history.replaceState(null, '', '#host=' + _h);
+          } catch (e2) {}
+        } else history.replaceState(null, '', '#host=' + invite);
       } catch (e) { }
       hideLoading();
       renderMpChat(); renderMpPresence();
       try {
         const hosting = window.MP.isHost && window.MP.isHost();
         let link = '';
-        try { const _h2 = window.MP.hostSessionId ? window.MP.hostSessionId() : (!hosting ? hid : null); if (_h2 && window.MP.inviteLink) link = window.MP.inviteLink(_h2); } catch (e) {}
+        try {
+          const _h2 = window.MP.hostSessionId ? window.MP.hostSessionId() : (!hosting ? invite : null);
+          if (_h2) {
+                        link = window.MP.inviteLink(_h2);
+          }
+        } catch (e) {}
         try { refreshMpHostShare(link); } catch (e) {}
         if (hosting) {
           try { if (link) await navigator.clipboard.writeText(link); } catch (e) {}
@@ -11066,16 +12729,42 @@ window.UI = (() => {
       if (race === "human") base = "🧑 Human — +1 all stats. Versatile and ambitious.";
       else {
         const b = (A.RACE_BONUS && A.RACE_BONUS[race]) || {};
-        const parts = Object.keys(b).filter(k => b[k] > 0).map(k => `+${b[k]} ${labelFor(k)}`);
+        const parts = Object.keys(b).filter(k => (b[k] | 0) !== 0).map(k => `${(b[k] | 0) > 0 ? "+" : ""}${b[k] | 0} ${labelFor(k)}`);
         base = `${A.RACE_ICON[race] || "✨"} ${A.RACE_LABEL[race] || race} — ${parts.join(", ")}.`;
       }
       try {
-        const ab = (A.RACE_ABILITY && A.RACE_ABILITY[race]) || ((window.Races && window.Races) ? null : null);
+        const ab = (A.raceAbilityText && A.raceAbilityText(race)) || (A.RACE_ABILITY && A.RACE_ABILITY[race]) || ((window.Races && window.Races) ? null : null);
         if (ab) base += " " + ab;
         else if (A.RACE_DESC && A.RACE_DESC[race] && A.RACE_DESC[race].length > base.length) base = A.RACE_DESC[race].indexOf("—") >= 0 ? `${A.RACE_ICON[race] || "✨"} ${A.RACE_LABEL[race] || race} — ${A.RACE_DESC[race]}` : base + " " + A.RACE_DESC[race];
       } catch (e2) { }
       return base;
     } catch (e) { return ""; }
+  }
+  // Default face for a race card: the race's signature colors, painted by
+  // the live sprite painter and cropped to head + shoulders (no emojis).
+  function hcRaceFace(rc) {
+    try {
+      const A = window.Appearance;
+      if (!A || !window.Sprites || !window.Sprites.drawPortrait) return null;
+      const app = {
+        skin: ((A.RACE_SKINS[rc] || [])[0]) || "#f2c89b",
+        hairStyle: "short",
+        hairColor: ((A.RACE_MANES[rc] || [])[0]) || "#2e2e2e",
+        eyeColor: ((A.RACE_EYES[rc] || [])[0]) || "#111111",
+        outfit: "adventurer",
+        accessory: "none",
+        race: rc,
+      };
+      const full = window.Sprites.drawPortrait({ kind: "player", id: "hc-race-" + rc, tint: "#4da3ff", appearance: app }, 48, true);
+      if (!full) return null;
+      // head crop: the rig puts every race's head in the top-center,
+      // so the top 28x28 of the 48px portrait is face + shoulders.
+      const c = document.createElement("canvas"); c.width = c.height = 40;
+      const g = c.getContext("2d");
+      g.imageSmoothingEnabled = false;
+      g.drawImage(full, 10, 2, 28, 28, 0, 0, 40, 40);
+      return c;
+    } catch (e) { return null; }
   }
   function hcPaintRaces() {
     try {
@@ -11083,13 +12772,29 @@ window.UI = (() => {
       const A = window.Appearance;
       if (!box || !A) return;
       box.innerHTML = "";
-      for (const rc of A.RACES) {
+      // 3x3 with the center cell left empty (8 races around the hole),
+      // in RACES order row-major skipping the middle.
+      const order = A.RACES.slice(0, 8);
+      let k = 0;
+      for (let cell = 0; cell < 9; cell++) {
+        if (cell === 4) {
+          const hole = document.createElement("span");
+          hole.className = "hc-race-hole";
+          hole.setAttribute("aria-hidden", "true");
+          box.appendChild(hole);
+          continue;
+        }
+        const rc = order[k++];
+        if (!rc) continue;
         const b = document.createElement("button");
         b.type = "button";
         b.className = "hc-race" + (hcRaceSel === rc ? " sel" : "");
         b.dataset.race = rc;
         b.title = hcRaceBonusText(rc);
-        const ic = document.createElement("span"); ic.className = "ri"; ic.textContent = A.RACE_ICON[rc] || "✨";
+        const ic = document.createElement("span"); ic.className = "ri";
+        const face = hcRaceFace(rc);
+        if (face) { face.className = "hc-face"; ic.appendChild(face); }
+        else ic.textContent = A.RACE_ICON[rc] || "✨";
         const nm = document.createElement("span"); nm.textContent = A.RACE_LABEL[rc] || rc;
         b.appendChild(ic); b.appendChild(nm);
         b.onclick = () => { hcSetRace(rc, true); };
@@ -11104,10 +12809,10 @@ window.UI = (() => {
           const names = { str: "Strength", end: "Endurance", agi: "Agility", int: "Intellect", cha: "Charm", luk: "Luck", for: "Fortitude" };
           let stats = "";
           if (rc === "human") stats = "+1 all stats";
-          else stats = Object.keys(b).filter(k => b[k] > 0).map(k => `+${b[k]} ${names[k] || k}`).join(", ");
-          const ab = (A2.RACE_ABILITY && A2.RACE_ABILITY[rc]) || "";
+          else stats = Object.keys(b).filter(k => (b[k] | 0) !== 0).map(k => `${(b[k] | 0) > 0 ? "+" : ""}${b[k] | 0} ${names[k] || k}`).join(", ");
+          const ab = (A2.raceAbilityHTML ? A2.raceAbilityHTML(rc) : null) || (A2.RACE_ABILITY && ("✨ " + A2.RACE_ABILITY[rc])) || "";
           const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          d.innerHTML = `<b>${esc((A2.RACE_ICON[rc] || "") + " " + (A2.RACE_LABEL[rc] || rc))}</b> — ${esc(stats)}.<br>✨ ${esc(ab)}`;
+          d.innerHTML = `<b>${esc((A2.RACE_LABEL[rc] || rc))}</b> — ${esc(stats)}.<br>${ab}`;
           d.title = hcRaceBonusText(rc);
         } catch (eD) { d.textContent = hcRaceBonusText(hcRaceSel); }
       }
@@ -11185,11 +12890,12 @@ window.UI = (() => {
         if (pvg && !pvg.w && (pvg.weapon || pvg.armor)) pvg = { w: pvg.weapon || null, a: pvg.armor || null };
       } catch (e) { }
       const spr = window.Sprites.actor("player", tint, "p", pvg, app, hcGenderSel || "male");
-      const s = Math.min(cv.width / 32, cv.height / 40);
-      const dw = Math.max(1, Math.round(32 * s)), dh = Math.max(1, Math.round(40 * s));
-      // actor art may be supersampled (2x + vector ink): smooth the fit blit
-      // so fractional scales stay clean instead of shimmering.
-      try { g.imageSmoothingEnabled = true; } catch (e) {}
+      const SW = (spr && spr.width) || 32, SH = (spr && spr.height) || 48;
+      // pixel-perfect preview: integer scale + no smoothing — 1 source px
+      // is always a clean NxN block on screen (canvas buffer matches CSS 1:1).
+      const s = Math.max(1, Math.floor(Math.min(cv.width / SW, cv.height / SH)));
+      const dw = SW * s, dh = SH * s;
+      try { g.imageSmoothingEnabled = false; } catch (e) {}
       g.drawImage(spr, Math.round((cv.width - dw) / 2), Math.round(cv.height - dh), dw, dh);
     } catch (e) { }
   }
@@ -11234,7 +12940,22 @@ window.UI = (() => {
         const tint = ($("hcTint") && $("hcTint").value) || "#4da3ff";
         const app = hcReadAppearance();
         if (app && $("hcHairStyle")) app.hairStyle = $("hcHairStyle").value || app.hairStyle;
-        closeHeroCreator({ name: clean, appearance: app, tint, gender: hcGenderSel || "male" });
+        // v36: world seed rides along (blank = random). Dice fills a fresh one.
+        let seedText = "";
+        try { seedText = String(($("hcSeed") && $("hcSeed").value) || "").trim().slice(0, 32); } catch (e) { seedText = ""; }
+        closeHeroCreator({ name: clean, appearance: app, tint, gender: hcGenderSel || "male", seedText });
+      };
+      const dice = $("hcSeedDice");
+      if (dice) dice.onclick = () => {
+        try {
+          let uint = 0;
+          try {
+            if (window.crypto && window.crypto.getRandomValues) { const a = new Uint32Array(1); window.crypto.getRandomValues(a); uint = a[0] >>> 0; }
+            else uint = (Math.random() * 0xFFFFFFFF) >>> 0;
+          } catch (e) { uint = (Math.random() * 0xFFFFFFFF) >>> 0; }
+          if (!uint) uint = 1;
+          if ($("hcSeed")) $("hcSeed").value = uint.toString(36);
+        } catch (e) { }
       };
       const no = $("hcCancelBtn");
       if (no) no.onclick = () => closeHeroCreator(null);
@@ -11242,7 +12963,7 @@ window.UI = (() => {
       if (m) m.addEventListener("keydown", (ev) => {
         if (!$("heroCreatorModal") || $("heroCreatorModal").hidden) return;
         if (ev.key === "Escape") { ev.stopPropagation(); ev.preventDefault(); closeHeroCreator(null); }
-        else if (ev.key === "Enter" && ev.target && ev.target.id === "hcName") { ev.stopPropagation(); ev.preventDefault(); if ($("hcConfirmBtn")) $("hcConfirmBtn").click(); }
+        else if (ev.key === "Enter" && ev.target && (ev.target.id === "hcName" || ev.target.id === "hcSeed")) { ev.stopPropagation(); ev.preventDefault(); if ($("hcConfirmBtn")) $("hcConfirmBtn").click(); }
       }, true);
     } catch (e) { }
   }
@@ -11259,7 +12980,7 @@ window.UI = (() => {
     if (r) r(result);
   }
   // opts: {title, sub, confirmLabel, initialName, appearance, tint, gender,
-  //        previewGear, allowCancel}
+  //        previewGear, allowCancel, seedText, hideSeed}
   function openHeroCreator(opts) {
     opts = opts || {};
     hcWireOnce();
@@ -11276,6 +12997,12 @@ window.UI = (() => {
         const cb = $("hcCancelBtn");
         if (cb) cb.hidden = opts.allowCancel === false;
         if ($("hcName")) $("hcName").value = (opts.initialName != null ? String(opts.initialName).slice(0, 16) : "");
+        // v36 seeds: new worlds ask, reincarnation hides (same world, same seed).
+        try {
+          const row = $("hcSeedRow"), inp = $("hcSeed");
+          if (row) row.hidden = !!opts.hideSeed;
+          if (inp) inp.value = (opts.seedText != null ? String(opts.seedText).slice(0, 32) : "");
+        } catch (e) {}
         if (A && initApp) {
           hcFillSelect($("hcOutfit"), A.OUTFITS, initApp.outfit, A.OUTFIT_LABEL);
           hcFillSelect($("hcHairStyle"), A.HAIR_STYLES, initApp.hairStyle, A.HAIR_LABEL);
@@ -11299,7 +13026,7 @@ window.UI = (() => {
     });
   }
   // Every fresh world/channel opens the creator once; returning heroes skip
-  // it (their saved look rides along). Resolves {name, appearance, tint, gender}.
+  // it (their saved look rides along). Resolves {name, appearance, tint, gender, seedText}.
   async function promptHeroName(title, opts) {
     opts = opts || {};
     const picked = await openHeroCreator({
@@ -11311,6 +13038,8 @@ window.UI = (() => {
       previewGear: opts.previewGear || { w: "rusted_sword", a: null },
       confirmLabel: opts.confirmLabel || "✨ Begin",
       allowCancel: opts.allowCancel !== false,
+      seedText: opts.seedText != null ? opts.seedText : "",
+      hideSeed: !!opts.hideSeed,
     });
     return picked;
   }
@@ -11348,7 +13077,7 @@ window.UI = (() => {
       showLoading("Dreaming Emberhold...");
       try {
         setLoading(15, "Kindling a new frontier...");
-        const started = await window.Game.newGame(name, slot, picked.appearance, picked.tint, picked.gender);
+        const started = await window.Game.newGame(name, slot, picked.appearance, picked.tint, picked.gender, picked.seedText);
         if (!started) {
           hideLoading();
           toast("The dream faltered — try again.", 4000);
@@ -11367,7 +13096,11 @@ window.UI = (() => {
         $("titleScreen").hidden = true;
         await window.Game.startPlaying();
         hideLoading();
-        toast("Welcome to " + ((window.Game.G.player && window.Game.G.player.spawnName) || "Emberhold") + ", " + name + ". (Slot " + slot + ") WASD to walk, E to talk, click to fight.", 5000);
+        try {
+          const pl = window.Game.G.player;
+          const seedTxt = (pl && pl.worldSeedText) || "";
+          toast("Welcome to " + ((pl && pl.spawnName) || "Emberhold") + ", " + name + ". (Slot " + slot + (seedTxt ? " · 🌱 " + seedTxt : "") + ") WASD to walk, E to talk, click to fight.", 6000);
+        } catch (e2) { toast("Welcome, " + name + ". (Slot " + slot + ") WASD to walk, E to talk, click to fight.", 5000); }
       } catch (e) {
         console.error(e);
         hideLoading();
@@ -11389,10 +13122,11 @@ window.UI = (() => {
       try { history.replaceState(null, "", String(location.href.split("#")[0])); } catch (e2) { }
       location.reload();
     };
-    // multiplayer: Host picks one of its worlds (fresh invite link per
-    // session); Join takes a host invite. Worlds + heroes persist here.
+    // multiplayer: Host picks one of its worlds (fresh P2P invite link per session).
     try {
-      const hid0 = window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(location.hash || '') : '';
+      const rawHash = location.hash || '';
+      let hid0 = '';
+      try { hid0 = window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(rawHash) : ''; } catch (e) {}
       if (hid0 && $('mpCodeInput')) $('mpCodeInput').value = hid0;
     } catch (e) { }
     if ($('mpNewWorldBtn')) $('mpNewWorldBtn').onclick = async () => {
@@ -11405,6 +13139,7 @@ window.UI = (() => {
       await renderMpWorlds();
       toast('World "' + w.name + '" created — press Host to open it.', 4000);
     };
+    if ($('mpImportWorldBtn')) $('mpImportWorldBtn').onclick = () => { importChannelFromFile(); };
     if ($('mpJoinBtn')) $('mpJoinBtn').onclick = async () => {
       if ($('loadingScreen') && !$('loadingScreen').hidden) return;
       const raw = (($('mpCodeInput') && $('mpCodeInput').value) || '');
@@ -11413,11 +13148,14 @@ window.UI = (() => {
     if ($('mpCopyLinkBtn')) $('mpCopyLinkBtn').onclick = async () => { await copyWorldLink(); };
     wireFastLinkBox('mpFastHost'); wireFastLinkBox('mpFastJoin');
     try { syncFastLinkBoxes(); } catch (e) {}
+    try { wireTurnBox(); refreshTurnUI(); } catch (e) {}
+    try { wireRelayBox(); syncRelayBox(); } catch (e) {}
 
     // title tabs: singleplayer saves vs multiplayer worlds + practice
     if ($("tabSP")) $("tabSP").onclick = () => selectTitleTab("sp");
     if ($("tabMP")) $("tabMP").onclick = () => selectTitleTab("mp");
     if ($("tabPR")) $("tabPR").onclick = () => selectTitleTab("pr");
+    if ($("tabCO")) $("tabCO").onclick = () => selectTitleTab("co");
     // 📖 Codex opens as an in-tab panel (movable pseudo-window, deep-linkable)
     if ($("codexBtn")) $("codexBtn").onclick = () => {
       let ok = false;
@@ -11540,6 +13278,15 @@ window.UI = (() => {
     if ($("practiceGiveWep")) $("practiceGiveWep").onclick = () => practiceGiveGear("practiceWeaponSel", null);
     if ($("practiceWieldWep")) $("practiceWieldWep").onclick = () => practiceGiveGear("practiceWeaponSel", (p, id) => {
       try {
+        // foci work from the FOCUS slot, never the default weapon slot
+        try {
+          const fit = window.Items && window.Items.ITEMS && window.Items.ITEMS[id];
+          if (fit && (fit.slot === "focus" || fit.wand || fit.staff)) {
+            window.Items.equip(p, id);
+            toast(`Focusing ${window.Items.ITEMS[id].name} (FOCUS slot).`, 3000);
+            return;
+          }
+        } catch (e) { }
         if (Array.isArray(p.hotbar)) {
           let dd = 0;
           try { if (window.Items && window.Items.getDefaultWeaponSlot) dd = window.Items.getDefaultWeaponSlot(p); } catch (e) { }
@@ -11688,6 +13435,16 @@ window.UI = (() => {
       try { window.UI.updateHUD(); renderPractice(); } catch (e) { }
       toast(p.invincible ? "🛡️ Invincible — nothing can hurt you. Toggle off to feel pain again." : "🛡️ Mortality restored — you bleed like everyone else.", 3000);
     };
+    if ($("practiceOneShotBtn")) $("practiceOneShotBtn").onclick = () => {
+      const p = window.Game.G.player;
+      if (!p || !isPractice()) return;
+      try {
+        p.oneShot = !p.oneShot;
+        try { window.Game.saveGame(true); } catch (e2) { }
+      } catch (e) { }
+      try { window.UI.updateHUD(); renderPractice(); } catch (e) { }
+      toast(p.oneShot ? "💥 One-shot ON — your hits instantly kill mobs/bosses and smash walls/trees/furniture." : "💥 One-shot OFF — back to honest damage.", 3000);
+    };
     if ($("practiceClose")) $("practiceClose").onclick = () => togglePractice(false);
     if ($("altarBlessBtn")) $("altarBlessBtn").onclick = () => { try { window.Game.takeAltarBlessing(); } catch (e) { } };
     if ($("altarClose")) $("altarClose").onclick = () => { try { $("altarModal").hidden = true; } catch (e) { } };
@@ -11727,7 +13484,11 @@ window.UI = (() => {
       let startTab = "sp";
       try {
         let hasChan = false;
-        try { hasChan = !!(window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(location.hash || "") : (/[#&]host=([A-Za-z0-9_-]{4,80})/.exec(location.hash || "") || [])[1]); } catch (e) {}
+        try {
+          const h = location.hash || "";
+          const host = (window.MP && window.MP.parseHostInvite ? window.MP.parseHostInvite(h) : (/[#&]host=([A-Za-z0-9_-]{4,80})/.exec(h) || [])[1]);
+          hasChan = !!host;
+        } catch (e) {}
         if (hasChan) startTab = "mp";
       } catch (e) {}
       selectTitleTab(startTab);
@@ -11851,6 +13612,12 @@ window.UI = (() => {
       try {
         const p = window.Game && window.Game.G.player;
         if (!p) { toast("Start or load a game first, then open ☰ → 🎓 Training.", 3500); return; }
+        try {
+          if (!p.tutorialDone && Array.isArray(p.quests) && p.quests.some(q => q && q.type === "tutorial" && q.status === "done")) {
+            p.tutorialDone = true; p.tutorialOffered = true;
+            try { window.Game.saveGame(true); } catch (e2) { }
+          }
+        } catch (e) { }
         if (p.tutorialDone) { toggleMenu(false); toast("🎓 Training already complete — well done, wayfarer."); return; }
         const existing = window.Quests && window.Quests.tutorialQuest ? window.Quests.tutorialQuest(p) : null;
         if (existing) {
@@ -11928,6 +13695,10 @@ window.UI = (() => {
     try { syncAutosaveSels(); } catch (e) { }
     if ($("titleAutosaveSel")) $("titleAutosaveSel").onchange = (e) => { try { setAutosaveSecs(e.target.value); } catch (err) { } };
     if ($("menuAutosaveSel")) $("menuAutosaveSel").onchange = (e) => { try { setAutosaveSecs(e.target.value); } catch (err) { } };
+    // single-threaded worldgen (title Options sidebar + pause menu stay in sync)
+    try { syncSingleToggles(); } catch (e) { }
+    if ($("titleSingleToggle")) $("titleSingleToggle").onchange = (e) => { try { setSingleThreadedMode(!!e.target.checked); } catch (err) { } };
+    if ($("menuSingleToggle")) $("menuSingleToggle").onchange = (e) => { try { setSingleThreadedMode(!!e.target.checked); } catch (err) { } };
     // default new-game slot = first empty
     try { setLoading(55, "Reading save files..."); } catch (e) { }
     try {
@@ -12093,7 +13864,7 @@ window.UI = (() => {
     // anywhere anyway.
     window.addEventListener("contextmenu", (e) => {
       let allowMenu = false;
-      try { allowMenu = !!(e.target && e.target.closest && e.target.closest("input,textarea,[contenteditable]")); } catch (err) { }
+      try { allowMenu = !!(e.target && e.target.closest && e.target.closest("input,textarea,[contenteditable],.cdxpanel")); } catch (err) { }
       // Capture-phase + stopPropagation: Shift+right-click is a browser
       // escape hatch that re-opens the native menu past bubble-phase
       // handlers, so kill it as early as possible. (Some browsers reserve
@@ -12111,14 +13882,14 @@ window.UI = (() => {
     // dragging across menus must never start a text selection or native drag
     window.addEventListener("dragstart", (e) => {
       try {
-        if (e.target && e.target.closest && e.target.closest("input,textarea,[contenteditable]")) return;
+        if (e.target && e.target.closest && e.target.closest("input,textarea,[contenteditable],.cdxpanel")) return;
       } catch (err) { }
       e.preventDefault();
     });
     window.addEventListener("blur", clearHeld);
     try { document.addEventListener("visibilitychange", () => { if (document.hidden) clearHeld(); }); } catch (e) { }
     window.addEventListener("mousedown", (e) => {
-      if (e.target.closest("button,input,textarea,.modal,.hudbtn,#profileHud,#levelUpBanner,#notifLog,#minimapWrap,#placebox,#clockbox")) return;
+      if (e.target.closest("button,input,textarea,.cdxpanel,.modal,.hudbtn,#profileHud,#levelUpBanner,#notifLog,#minimapWrap,#placebox,#clockbox")) return;
       if (e.button === 1) { e.preventDefault(); return; } // no middle-click autoscroll over the game
       if (e.button === 2) {
         // Right-click uses the off-hand slot too — the Q action: spells/
@@ -12627,7 +14398,14 @@ window.UI = (() => {
         });
       }
     } catch (e) { }
-    if ($("minimap")) $("minimap").onclick = () => toggleMap();
+    if ($("minimap")) $("minimap").onclick = (e) => {
+      // circular map: dead corners outside the disc don't open anything
+      try {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2) > Math.min(r.width, r.height) / 2) return;
+      } catch (_) { }
+      toggleMap();
+    };
     const stop = (e) => { try { e.stopPropagation(); } catch (_) { } };
     if ($("phPartyBtn")) $("phPartyBtn").onclick = (e) => { stop(e); toggleParty(); };
     if ($("phAchBtn")) $("phAchBtn").onclick = (e) => { stop(e); toggleProfile(); };
@@ -12637,6 +14415,10 @@ window.UI = (() => {
     if ($("phCollapseBtn")) $("phCollapseBtn").onclick = (e) => { stop(e); toggleProfileCollapsed(); };
     if ($("phTop")) $("phTop").onclick = (e) => { stop(e); toggleProfileCollapsed(); };
     if ($("phBody")) $("phBody").onclick = () => toggleProfile();
+    // collapsed desktop mini (mirrors the touch mini profile)
+    if ($("phCPartyBtn")) $("phCPartyBtn").onclick = (e) => { stop(e); toggleParty(); };
+    if ($("phCInvBtn")) $("phCInvBtn").onclick = (e) => { stop(e); toggleInv(); };
+    if ($("phMini")) $("phMini").onclick = (e) => { try { if (e.target.closest("#phCPartyBtn,#phCInvBtn")) return; } catch (_) { } toggleProfile(); };
     // location box (top-left) acts as the Location button: opens the world map
     if ($("placebox") && !$("placebox")._wired) { $("placebox")._wired = true; $("placebox").onclick = () => toggleMap(true); }
     // day/night clock: click toggles 12/24-hour format
@@ -12688,6 +14470,12 @@ window.UI = (() => {
     if ($("tutHelpBtn")) $("tutHelpBtn").onclick = () => {
       try {
         const p = window.Game && window.Game.G.player;
+        try {
+          if (p && !p.tutorialDone && Array.isArray(p.quests) && p.quests.some(q => q && q.type === "tutorial" && q.status === "done")) {
+            p.tutorialDone = true; p.tutorialOffered = true;
+            try { window.Game.saveGame(true); } catch (e2) { }
+          }
+        } catch (e) { }
         if (p && p.tutorialDone) { toast("🎓 Training already complete — well done, wayfarer."); return; }
         if (window.Quests && window.Quests.tutorialQuest(p)) { $("helpModal").hidden = true; toggleQuests(true); return; }
         const q = window.Quests.startTutorial();
@@ -12998,6 +14786,17 @@ window.UI = (() => {
       try { if ($("titleScreen") && !$("titleScreen").hidden) return; } catch (e) { }
       try { if ($("loadingScreen") && !$("loadingScreen").hidden) return; } catch (e) { }
       if (p.tutorialOffered || p.tutorialDone) return;
+      // Veterans rejoining multiplayer lost tutorialDone (flags weren't in
+      // the host-memory snapshot), so training re-popped every visit. A done
+      // Wayfarer Training in the log means the same as the flag — latch it.
+      try {
+        const qs = Array.isArray(p.quests) ? p.quests : [];
+        if (qs.some(q => q && q.type === "tutorial" && q.status === "done")) {
+          p.tutorialDone = true; p.tutorialOffered = true;
+          try { window.Game.saveGame(true); } catch (e2) { }
+          return;
+        }
+      } catch (e) { }
       if (window.Quests && window.Quests.tutorialQuest(p)) { p.tutorialOffered = true; try { refreshTutGuide(); } catch (e) { } return; }
       // the Hearthkeeper goes first: no training invite until the first main
       // quest (Spark of the Hearth) is done and the oath-charm decision is
@@ -13078,12 +14877,30 @@ window.UI = (() => {
     } catch (e) { }
   }
   // ---------- guided tutorial spotlight (dim + arrow + key) ----------
-  function tutVisible(el) {
+ function tutVisible(el) {
+   try {
+     if (!el) return false;
+     const r = el.getBoundingClientRect();
+     return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+   } catch (e) { return false; }
+ }
+  // true only when the row is actually readable inside its scroll pane
+  // (tutVisible alone passes for rows scrolled below the fold — their rect
+  // is still inside the window, just clipped by #invList's overflow).
+  function tutInScrollView(el, container) {
     try {
-      if (!el) return false;
+      if (!el || !container) return true;
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
-    } catch (e) { return false; }
+      const c = container.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return false;
+      const visTop = Math.max(r.top, c.top);
+      const visBottom = Math.min(r.bottom, c.bottom);
+      const visLeft = Math.max(r.left, c.left);
+      const visRight = Math.min(r.right, c.right);
+      const visH = visBottom - visTop, visW = visRight - visLeft;
+      if (visH <= 0 || visW <= 0) return false;
+      return visH >= Math.min(r.height, 28) * 0.6 && visW >= Math.min(r.width, 40) * 0.5;
+    } catch (e) { return true; }
   }
   function clearTutGuide() {
     try { if ($("tutDim")) $("tutDim").hidden = true; } catch (e) { }
@@ -13186,20 +15003,33 @@ window.UI = (() => {
         return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "I", tip: "Press I — or tap 🎒 Inventory (top-right panel) — to open your pack." };
       }
       if (stepId === "unequip") {
-        if (!invIsOpen) {
-          const b = $("phInvBtn");
-          return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "I", tip: "Press I to open 🎒 Inventory — then Unequip your weapon under Equipped." };
-        }
-        // inventory is open — the weapon row is first under Equipped; only
-        // its Unequip button finishes this lesson (never a neighbor slot's)
+       if (!invIsOpen) {
+         const b = $("phInvBtn");
+         return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "I", tip: "Press I to open 🎒 Inventory — then Unequip your weapon under Equipped." };
+       }
+        // inventory is open — Equipped is a paper doll now (.dollslot cards),
+        // not .invrow list rows (those are the ATTACK / OFF-HAND pickers
+        // below it — pointing at rows[0] used to land on ATTACK). Target the
+        // WEAPON slot's own Unequip button so the arrow parks on the weapon.
         try {
           const eq = $("invEquip");
           if (eq) {
-            const rows = eq.querySelectorAll(".invrow");
-            const wrow = rows && rows[0];
-            const btn = wrow && wrow.querySelector("button");
-            if (btn && tutVisible(btn)) return { el: btn, key: "Unequip", tip: "Tap Unequip on ⚔️ WEAPON under Equipped. Bare hands teach martial arts!" };
-            if (wrow && tutVisible(wrow)) return { el: wrow, key: "Unequip", tip: "Tap Unequip on ⚔️ WEAPON under Equipped." };
+            const slots = [...eq.querySelectorAll(".dollslot")];
+            const wslot = slots.find(s => {
+              try {
+                const lab = s.querySelector(".dslot");
+                return /WEAPON/i.test((lab && lab.textContent) || "");
+              } catch (e2) { return false; }
+            }) || null;
+            const btn = wslot && wslot.querySelector("button");
+            if (btn && tutVisible(btn)) {
+              try { btn.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e2) { }
+              return { el: btn, key: "Unequip", tip: "Tap Unequip on ⚔️ WEAPON (right side, under Worn). Bare hands teach martial arts!" };
+            }
+            if (wslot && tutVisible(wslot)) {
+              try { wslot.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e2) { }
+              return { el: wslot, key: "Unequip", tip: "Tap Unequip on ⚔️ WEAPON (right side, under Worn)." };
+            }
           }
         } catch (e) { }
         try {
@@ -13213,41 +15043,77 @@ window.UI = (() => {
           const b = $("phInvBtn");
           return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "I", tip: "Press I to open 🎒 Inventory — then tap your weapon and hit ⚔️ Default weapon." };
         }
-        // weapon already selected? spotlight its ⚔️ Default weapon button —
-        // player weapons wield through the default slot, there is no plain Equip
-        try {
-          const side = $("invSide");
-          if (side) {
-            const dw = [...side.querySelectorAll(".sidebtns button")].find(b => /default weapon/i.test(b.textContent || ""));
-            if (dw && tutVisible(dw)) return { el: dw, key: "⚔️ Default weapon", tip: "Tap ⚔️ Default weapon — binding it to the default slot wields it at once." };
-          }
-        } catch (e) { }
+       // weapon already selected? spotlight its ⚔️ Default weapon button —
+       // player weapons wield through the default slot, there is no plain Equip
+       try {
+         const side = $("invSide");
+         if (side) {
+           const dw = [...side.querySelectorAll(".sidebtns button")].find(b => /default weapon/i.test(b.textContent || ""));
+           if (dw && tutVisible(dw)) return { el: dw, key: "⚔️ Default weapon", tip: "Tap ⚔️ Default weapon — binding it to the default slot wields it at once." };
+         }
+       } catch (e) { }
         // otherwise spotlight the weapon's own row in pockets (it just left
-        // Equipped, so the Equipped section would be the wrong target)
+        // Equipped, so the Equipped section would be the wrong target).
+        // Walk the rendered rows in display order and take the first weapon
+        // row actually readable inside #invList — the old code walked the
+        // raw inventory in carry order and used viewport-only visibility,
+        // so it kept landing on a scrolled-out copy (e.g. Rusted Sword below
+        // the fold) while Oak/Old Bow sat visible above it.
         try {
-          const p = window.Game && window.Game.G ? window.Game.G.player : null;
           const list = $("invList");
-          if (p && list) {
-            let wnames = [];
-            try {
-              for (const s of (p.inventory || [])) {
-                const it = window.Items && window.Items.ITEMS[s.id];
-                if (it && it.type === "equipment" && it.slot === "weapon" && wnames.indexOf(it.name) < 0) wnames.push(it.name);
-              }
-            } catch (e2) { }
+          if (list) {
             const rows = [...list.querySelectorAll(".invrow")];
-            for (const nm of wnames) {
-              const row = nm && rows.find(r => (r.textContent || "").indexOf(nm) >= 0);
-              if (row && tutVisible(row)) return { el: row, key: "Tap → ⚔️ Default", tip: `Tap ${nm} to select it, then ⚔️ Default weapon in the detail panel.` };
+            const weaponRows = rows.filter(r => {
+              try {
+                const btn = r.querySelector(".invact button");
+                const t = ((btn && btn.textContent) || "") + " " + (r.textContent || "");
+                // weapon pocket rows carry the inline ⚔️ Wield shortcut;
+                // armor/trinket rows say Equip, consumables say Use/Read
+                return /wield/i.test((btn && btn.textContent) || "");
+              } catch (e2) { return false; }
+            });
+           // prefer a row already on screen; scroll it to center so the
+           // dim punch-through and the tip park on something visible
+           let pick = weaponRows.find(r => tutVisible(r) && tutInScrollView(r, list)) || null;
+           if (pick) {
+              // already readable in place — do NOT scroll (the guide
+              // re-aims ~every second, and recentering a visible row would
+              // fight the trainee's own scrolling)
+              let nm = "your weapon";
+              try {
+                nm = (pick.querySelector(".invname") && pick.querySelector(".invname").textContent) || nm;
+                nm = String(nm).split("×")[0].split("+")[0].trim() || "your weapon";
+              } catch (e2) { }
+              return { el: pick, key: "Tap → ⚔️ Default", tip: `Tap ${nm} to select it, then ⚔️ Default weapon in the detail panel.` };
             }
-            // pockets open on another filter tab? point at the Weapons filter
+            // no weapon row readable (filtered tab, crafting/spells view, or
+            // everything scrolled out)? point at the Weapons filter so the
+            // trainee can list blades; when even that is hidden (another
+            // view), point at the Pockets view tab instead.
             try {
               const tabs = $("invTabs");
               if (tabs) {
                 const w = [...tabs.querySelectorAll("button")].find(b => /weapons/i.test(b.textContent || ""));
                 if (w && tutVisible(w)) return { el: w, key: "🗡️ Weapons", tip: "Tap 🗡️ Weapons to list your blades, select one, then ⚔️ Default weapon." };
+                const pockets = [...tabs.querySelectorAll("button")].find(b => /pockets/i.test(b.textContent || ""));
+                if (pockets && tutVisible(pockets)) return { el: pockets, key: "🎒 Pockets", tip: "Tap 🎒 Pockets → 🗡️ Weapons to list your blades, select one, then ⚔️ Default weapon." };
               }
             } catch (e2) { }
+            // last resort: a hidden weapon row exists but is scrolled out —
+            // bring the first one into view and point at it rather than
+            // parking the tip on an invisible rect (old wrong-place arrow)
+            if (weaponRows.length) {
+              const first = weaponRows[0];
+              try { first.scrollIntoView({ block: "center", inline: "nearest" }); } catch (e2) { }
+              if (tutVisible(first)) {
+                let nm = "your weapon";
+                try {
+                  nm = (first.querySelector(".invname") && first.querySelector(".invname").textContent) || nm;
+                  nm = String(nm).split("×")[0].split("+")[0].trim() || "your weapon";
+                } catch (e3) { }
+                return { el: first, key: "Tap → ⚔️ Default", tip: `Tap ${nm} to select it, then ⚔️ Default weapon in the detail panel.` };
+              }
+            }
           }
         } catch (e) { }
         try {
@@ -13294,6 +15160,18 @@ window.UI = (() => {
         return { el: null, center: true, key: "📖 Read", tip: "In 🎒 Inventory → 📕 Books, 📖 Read the ❄️ Tome: Frostbite." };
       }
       if (stepId === "spell") {
+        // Tome lesson ends inside the pack, so this step usually starts with
+        // 🎒 Inventory still open — while the hotbar key it names lives
+        // OUTSIDE, behind the modal. Point at Close so the arrow never parks
+        // on a hidden hotbar behind the inventory.
+        try {
+          if (invIsOpen) {
+            let k = "3";
+            try { if (window.Quests && window.Quests.tutorialSpellKey) k = window.Quests.tutorialSpellKey(); } catch (e2) { }
+            const c = $("invClose");
+            if (c && tutVisible(c)) return { el: c, key: "I → " + k, tip: `Close 🎒 Inventory first (I) — ❄️ Frostbite is cast OUTSIDE your pack, out in the world: press ${k} after closing, aim with the mouse, watch blue MP drain.` };
+          }
+        } catch (e) { }
         const hb = tutHotbarElForSpell();
         let k = "3";
         try { if (window.Quests && window.Quests.tutorialSpellKey) k = window.Quests.tutorialSpellKey(); } catch (e) { }
@@ -13353,8 +15231,18 @@ window.UI = (() => {
         return { el: null, center: true, key: "🔨 Crafting", tip: "In 🎒 Inventory → 🔨 Crafting, craft anything." };
       }
       if (stepId === "dungeon") {
+        // Craft lesson ends inside the pack, so this step usually starts with
+        // 🎒 Inventory still open — while the map/minimap it names lives
+        // OUTSIDE, behind the modal. Point at Close so the arrow never parks
+        // on a hidden minimap behind the inventory.
+        try {
+          if (invIsOpen) {
+            const c = $("invClose");
+            if (c && tutVisible(c)) return { el: c, key: "I → M → E", tip: "Close 🎒 Inventory first (I) — dungeons are OUTSIDE your pack, out in the world: press M for the map, walk to a dungeon entrance (drawn as it looks in the world), step onto it, press E to descend." };
+          }
+        } catch (e) { }
         const mm = $("minimapWrap") || $("minimap");
-        return { el: (mm && tutVisible(mm)) ? mm : null, center: !(mm && tutVisible(mm)), key: "M → E", tip: "Press M for the map — walk to a purple 🕳️, step onto it, press E to descend." };
+        return { el: (mm && tutVisible(mm)) ? mm : null, center: !(mm && tutVisible(mm)), key: "M → E", tip: "Press M for the map — walk to a dungeon entrance (drawn as it looks in the world), step onto it, press E to descend." };
       }
       if (stepId === "party") {
         // point at the Party menu so they learn where it lives, E does the talking
@@ -13366,7 +15254,7 @@ window.UI = (() => {
       if (stepId === "tame") {
         // E tames, Party rides — point at the E button since taming comes first
         const b = $("intBtn");
-        return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "E then P", tip: "Weaken a wolf, horse or crab until it submits 💛 (below 25% HP — each beast gives up only by chance at its own point, so keep weakening it a little without killing it!) — press E fast, then ride it from the Party menu (P) → beasts → Ride." };
+        return { el: (b && tutVisible(b)) ? b : null, center: !(b && tutVisible(b)), key: "E", tip: "Weaken a wolf, horse or crab until it submits 💛 (below 25% HP — each beast gives up only by chance at its own point, so keep weakening it a little without killing it!) — press E fast." };
       }
     } catch (e) { }
     return { el: null, center: true, key: "J", tip: "Check 📜 Quests (J) to see what is next." };
@@ -13477,24 +15365,37 @@ window.UI = (() => {
     }
     else { try { refreshTutGuide(); } catch (e) { } }
   }
-  function questDir(q) {
-    try {
-      const p = window.Game.G.player, tp = window.Quests.targetPos(q);
-      if (!p || !tp) return "";
-      const dirs = ["→ east", "↘ south-east", "↓ south", "↙ south-west", "← west", "↖ north-west", "↑ north", "↗ north-east"];
-      const ang = Math.atan2(tp.y - p.y, tp.x - p.x);
-      const idx = Math.round(ang / (Math.PI / 4)) & 7;
-      const dist = Math.round(window.Quests.distToTarget(q) || 0);
-      return `${dirs[idx]} · ${dist} tiles`;
-    } catch (e) { return ""; }
-  }
+ function questDir(q) {
+   try {
+     const p = window.Game.G.player, tp = window.Quests.targetPos(q);
+     if (!p || !tp) return "";
+      // cross-dim targets share numbers with this world — never quote a
+      // bogus direction across worlds.
+      try {
+        const td = (tp.dim === "hell" || tp.dim === "heaven") ? tp.dim : "surf";
+        const pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+        if (td !== pd) return td === "heaven" ? "in heaven 🌅 — travel there first" : td === "hell" ? "in hell 🔥 — travel there first" : "on the surface — travel there first";
+      } catch (e) {}
+     const dirs = ["→ east", "↘ south-east", "↓ south", "↙ south-west", "← west", "↖ north-west", "↑ north", "↗ north-east"];
+     const ang = Math.atan2(tp.y - p.y, tp.x - p.x);
+     const idx = Math.round(ang / (Math.PI / 4)) & 7;
+     const dist = Math.round(window.Quests.distToTarget(q) || 0);
+     return `${dirs[idx]} · ${dist} tiles`;
+   } catch (e) { return ""; }
+ }
   function heavenQuestsFor(p) {
     try {
       if (window.Heaven && window.Heaven.listQuests) return window.Heaven.listQuests(p) || [];
     } catch (e) {}
-    // fallback: read p.heavQ directly (Heaven not booted yet)
+    // fallback: read p.heavQ directly (Heaven not booted yet) — still gated
+    // on the mock duel, so pre-duel heroes never leak errands here.
     try {
       if (!p || !p.heavQ) return [];
+      try {
+        const unlocked = window.Heaven && window.Heaven.questsUnlocked ? window.Heaven.questsUnlocked(p)
+          : !!((p.heavMockDone || (p.heavMockWins | 0) > 0 || (p.heavMockLosses | 0) > 0));
+        if (!unlocked) return [];
+      } catch (e) { return []; }
       const names = { dragon: "A dragon naps on a roof", water: "Holy water for the surface", return: "Heavendwellers, reborn downward" };
       const texts = {
         dragon: "A divine dragon has curled around some poor soul's rooftop and refuses to discuss it. Move it along — firmly, once it answers your knocking.",
@@ -13510,9 +15411,9 @@ window.UI = (() => {
           heavenId: id, id: "heaven:" + id, title: names[id] || id, type: "heaven",
           status: st.status, have: st.have | 0, need: (st.need | 0) || 3,
           desc: texts[id] || "", story: texts[id] || "",
-          objective: `${st.have | 0}/${(st.need | 0) || 3} — return to the Goddess of Dawn at the Radiant Pantheon (0,0, heaven).`,
+          objective: `${st.have | 0}/${(st.need | 0) || 3} — return to Vaingloria at the Radiant Pantheon (0,0, heaven).`,
           reward: rewards[id] || { gold: 1000, xp: 800, items: [] },
-          giver: { name: "Goddess of Dawn" },
+          giver: { name: "Vaingloria" },
         });
       }
       return out;
@@ -13675,33 +15576,42 @@ window.UI = (() => {
     const head = $("questHead");
     if (head) {
       if (questTab === "main") head.textContent = mainAct ? `🌟 ${mainAct.title}` : (mainDone.length ? `🌟 ${mainDone.length} chapters closed` : "🌟 The hearth fire leans toward you…");
-      else if (questTab === "guild") head.textContent = guildAct.length ? `${guildAct.length} contracts (max ${window.Guild ? window.Guild.MAX_ACTIVE : 3}) — pin more at any 🏛️ guildhall` : "No contracts — pin work at any 🏛️ guildhall Noticeboard.";
+      else if (questTab === "guild") head.textContent = guildAct.length ? `${guildAct.length} contracts (max ${window.Guild ? window.Guild.MAX_ACTIVE : 20}) — pin more at any 🏛️ guildhall` : "No contracts — pin work at any 🏛️ guildhall Noticeboard.";
       else if (questTab === "heaven") head.textContent = heavAct.length ? `${heavAct.length} goddess errands — ask her at the Radiant Pantheon (0,0, heaven)` : "No goddess errands — cross blades with her first (mock battle), then ask for work.";
       else if (questTab === "done") head.textContent = doneAll.length ? `${doneAll.length} tales closed` : "No completed quests yet.";
       else if (questTab === "abandoned") head.textContent = ab.length ? `${ab.length} trails left` : "No abandoned quests.";
       else head.textContent = (act.length + heavAct.length) ? `${act.length + heavAct.length} active (villager ${act.length} + goddess ${heavAct.length})` : "No active quests — talk to villagers (E), delve deep, loot legends, or ask the goddess in heaven.";
     }
     // tabs: Active | Main | Guild | Heaven | Completed | Abandoned
+    // The 🌅 Heaven tab stays locked until the mock duel is finished (win,
+    // loss, or yield) — same gate as the errands themselves.
+    let heavUnlocked = false;
+    try {
+      heavUnlocked = window.Heaven && window.Heaven.questsUnlocked ? !!window.Heaven.questsUnlocked(p)
+        : !!((p.heavMockDone || (p.heavMockWins | 0) > 0 || (p.heavMockLosses | 0) > 0));
+    } catch (e) { heavUnlocked = false; }
     try {
       const tabs = document.createElement("div");
       tabs.className = "ctabs";
       tabs.id = "questTabs";
       tabs.setAttribute("role", "tablist");
       tabs.setAttribute("aria-label", "Quest log tabs");
-      const mk = (key, label) => {
+      const mk = (key, label, locked) => {
         const b = document.createElement("button");
         b.textContent = label;
-        b.title = label + " — tab (only one list shows)";
+        b.title = locked ? "Finish the mock duel with Vaingloria first (⚔️ at the pantheon) — then this tab unlocks"
+          : label + " — tab (only one list shows)";
         b.setAttribute("role", "tab");
         b.setAttribute("aria-selected", questTab === key ? "true" : "false");
         if (questTab === key) b.className = "active";
-        b.onclick = () => { questTab = key; renderQuests(); };
+        if (locked) { b.disabled = true; b.style.opacity = "0.55"; }
+        else b.onclick = () => { questTab = key; renderQuests(); };
         tabs.appendChild(b);
       };
       mk("active", `📜 Active (${act.length + heavAct.length})`);
       mk("main", `🌟 Main (${mainAct ? 1 : 0})`);
       mk("guild", `🏛️ Guild (${guildAct.length})`);
-      mk("heaven", `🌅 Heaven (${heavAct.length})`);
+      mk("heaven", heavUnlocked ? `🌅 Heaven (${heavAct.length})` : `🔒 Heaven`, !heavUnlocked);
       mk("done", `✅ Completed (${doneAll.length})`);
       mk("abandoned", `🚫 Abandoned (${ab.length})`);
       body.appendChild(tabs);
@@ -13828,19 +15738,29 @@ window.UI = (() => {
         cb.onclick = () => { showTutorialReward(); };
         row.appendChild(cb);
       }
-      if (q.status === "turnin") {
-        const tb = document.createElement("button");
-        tb.textContent = `✅ Report to ${q.giver ? q.giver.name.split(" ")[0] : "giver"}`;
-        tb.onclick = () => { window.Quests.turnIn(q); renderQuests(); updateHUD(); };
-        row.appendChild(tb);
-      } else if (tgt) {
-        const tb = document.createElement("button");
-        tb.textContent = "📍 Track";
-        tb.className = "ghost";
+     if (q.status === "turnin") {
+       const tb = document.createElement("button");
+       tb.textContent = `✅ Report to ${q.giver ? q.giver.name.split(" ")[0] : "giver"}`;
+       tb.onclick = () => { window.Quests.turnIn(q); renderQuests(); updateHUD(); };
+       row.appendChild(tb);
+     } else if (tgt) {
+       const tb = document.createElement("button");
+       tb.textContent = "📍 Track";
+       tb.className = "ghost";
         tb.title = "Center the world map on this quest";
-        tb.onclick = () => { centerMapOn(tgt.x, tgt.y); };
-        row.appendChild(tb);
-      }
+        // dim-local tracking — centering foreign numbers would land on the
+        // wrong world's same coords, so refuse with guidance instead.
+        try {
+          const _td = (tgt.dim === "hell" || tgt.dim === "heaven") ? tgt.dim : "surf";
+          const _pd = (window.Game.G.player.dim === "hell" || window.Game.G.player.dim === "heaven") ? window.Game.G.player.dim : "surf";
+          if (_td !== _pd) {
+            tb.disabled = true; tb.style.opacity = "0.55";
+            tb.title = _td === "heaven" ? "In heaven 🌅 — travel there first" : _td === "hell" ? "In hell 🔥 — travel there first" : "On the surface — travel there first";
+            tb.onclick = () => { toast(_td === "heaven" ? "🌅 That trail lies in heaven — hearth-travel there first." : _td === "hell" ? "🔥 That trail lies in hell — descend first." : "That trail lies on the surface — travel there first.", 3500); };
+          } else tb.onclick = () => { centerMapOn(tgt.x, tgt.y); };
+        } catch (e) { tb.onclick = () => { centerMapOn(tgt.x, tgt.y); }; }
+       row.appendChild(tb);
+     }
       const ab = document.createElement("button");
       ab.textContent = "Abandon";
       ab.className = "ghost";
@@ -13866,10 +15786,22 @@ window.UI = (() => {
   function renderHeavenRows(body, list) {
     const p = window.Game.G.player;
     for (const q of list) {
-      const sec = pSec(body, `${q.status === "turnin" ? "📨" : "🌅"} ${q.title}`, `from Goddess of Dawn${q.status === "active" ? " · report at the Radiant Pantheon (0,0, heaven) when done" : ""}`);
+      const sec = pSec(body, `${q.status === "turnin" ? "📨" : "🌅"} ${q.title}`, `from Vaingloria${q.status === "active" ? " · report at the Radiant Pantheon (0,0, heaven) when done" : ""}`);
       try {
         const obj = q.objective || (window.Heaven && window.Heaven.objectiveFor ? window.Heaven.objectiveFor(p, q.heavenId) : `${q.have | 0}/${q.need | 0}`);
         sec.appendChild(pRow(`👉 ${obj}`));
+      } catch (e) {}
+      // live target direction + distance (same language as villager quests)
+      try {
+        let tp = null;
+        try { tp = window.Heaven && window.Heaven.questTargetPos ? window.Heaven.questTargetPos(p, q.heavenId) : null; } catch (e) { tp = null; }
+        if (tp && p && !p.inDungeon) {
+          const dirs = ["→ east", "↘ south-east", "↓ south", "↙ south-west", "← west", "↖ north-west", "↑ north", "↗ north-east"];
+          const ang = Math.atan2(tp.y - p.y, tp.x - p.x);
+          const idx = Math.round(ang / (Math.PI / 4)) & 7;
+          const dist = Math.round(Math.hypot(tp.x - p.x, tp.y - p.y));
+          sec.appendChild(pRow(`📍 ${dirs[idx]} · ${dist} tiles`));
+        }
       } catch (e) {}
       if ((q.need | 0) > 1) {
         const pct = Math.min(100, Math.round(100 * (q.have | 0) / (q.need || 1)));
@@ -13914,22 +15846,27 @@ window.UI = (() => {
         tb.title = "Hand it over (same as telling her at the pantheon)";
         tb.onclick = () => { try { window.Heaven.turnInQuest(q.heavenId); } catch (e) {} renderQuests(); updateHUD(); };
         row.appendChild(tb);
-        const tp = heavenTrackPos(p, q);
+        let tp = null;
+        try { tp = window.Heaven && window.Heaven.questTargetPos ? window.Heaven.questTargetPos(p, q.heavenId) : heavenTrackPos(p, q); } catch (e) { tp = null; }
         if (tp) {
           const tr = document.createElement("button");
           tr.textContent = "📍 Track";
           tr.className = "ghost";
-          tr.title = "Center the Known World map on the pantheon";
+          tr.title = "Center the Known World map on the target";
           tr.onclick = () => { centerMapOn(tp.x, tp.y); };
           row.appendChild(tr);
         }
       } else {
-        const tp = (q.status === "active" && q.heavenId === "water" && q.sawSurf) ? heavenTrackPos(p, q) : null;
+        // Active errands track their live target: dragon / angel / altar.
+        // (Water pre-surf leg has no single target — any hearth gate goes.)
+        let tp = null;
+        try { tp = window.Heaven && window.Heaven.questTargetPos ? window.Heaven.questTargetPos(p, q.heavenId) : null; } catch (e) { tp = null; }
+        if (!tp && q.heavenId === "water" && q.sawSurf) tp = heavenTrackPos(p, q);
         if (tp) {
           const tr = document.createElement("button");
           tr.textContent = "📍 Track";
           tr.className = "ghost";
-          tr.title = "Center the Known World map on the pantheon";
+          tr.title = "Center the Known World map on the target";
           tr.onclick = () => { centerMapOn(tp.x, tp.y); };
           row.appendChild(tr);
         }
@@ -14034,14 +15971,23 @@ window.UI = (() => {
           renderQuests();
         };
         row.appendChild(tb);
-      } else if (q.target && isFinite(q.target.gx) && isFinite(q.target.gy)) {
-        const tb = document.createElement("button");
-        tb.textContent = "📍 Track";
-        tb.className = "ghost";
+     } else if (q.target && isFinite(q.target.gx) && isFinite(q.target.gy)) {
+       const tb = document.createElement("button");
+       tb.textContent = "📍 Track";
+       tb.className = "ghost";
         tb.title = "Center the world map on this contract";
-        tb.onclick = () => { centerMapOn(q.target.gx, q.target.gy); };
-        row.appendChild(tb);
-      }
+        // dim-local tracking — same numbers exist in every world.
+        try {
+          const _td = (q.target.dim === "hell" || q.target.dim === "heaven") ? q.target.dim : "surf";
+          const _pd = (p.dim === "hell" || p.dim === "heaven") ? p.dim : "surf";
+          if (_td !== _pd) {
+            tb.disabled = true; tb.style.opacity = "0.55";
+            tb.title = _td === "heaven" ? "In heaven 🌅 — travel there first" : _td === "hell" ? "In hell 🔥 — travel there first" : "On the surface — travel there first";
+            tb.onclick = () => { toast(_td === "heaven" ? "🌅 That contract lies in heaven — hearth-travel there first." : _td === "hell" ? "🔥 That contract lies in hell — descend first." : "That contract lies on the surface — travel there first.", 3500); };
+          } else tb.onclick = () => { centerMapOn(q.target.gx, q.target.gy); };
+        } catch (e) { tb.onclick = () => { centerMapOn(q.target.gx, q.target.gy); }; }
+       row.appendChild(tb);
+     }
       const ab2 = document.createElement("button");
       ab2.textContent = "Abandon";
       ab2.className = "ghost";
@@ -14086,7 +16032,7 @@ window.UI = (() => {
     if (!unlocked) {
       const empty = document.createElement("div");
       empty.className = "sbox-none";
-      empty.textContent = "🌅 Cross blades with the Goddess of Dawn first — gently, to first fall (⚔️ mock battle at the pantheon). Win or lose, she will trust you with errands after.";
+      empty.textContent = "🌅 Cross blades with Vaingloria first — gently, to first fall (⚔️ mock battle at the pantheon). Win or lose, she will trust you with errands after.";
       body.appendChild(empty);
       return;
     }
@@ -14116,7 +16062,7 @@ window.UI = (() => {
       hh.textContent = `✅ Finished errands (${doneH.length})`;
       body.appendChild(hh);
       for (const q of doneH) {
-        const sec = pSec(body, `✅ ${q.title}`, "from Goddess of Dawn · done");
+        const sec = pSec(body, `✅ ${q.title}`, "from Vaingloria · done");
         if (q.reward) sec.appendChild(pRow(`🎁 Reward: +${q.reward.gold | 0}g · +${q.reward.xp | 0} XP`));
         if (q.story || q.desc) sec.appendChild(questStoryEl(`📖 ${q.story || q.desc}`));
       }
@@ -14201,17 +16147,27 @@ window.UI = (() => {
       };
       row.appendChild(okb);
       // context buttons per stage
-      try {
-        const tp = window.MainStory ? window.MainStory.targetPos(mainAct) : null;
-        if (tp && tp.x != null) {
-          const tb = document.createElement("button");
-          tb.textContent = "📍 Track";
-          tb.className = "ghost";
+     try {
+       const tp = window.MainStory ? window.MainStory.targetPos(mainAct) : null;
+       if (tp && tp.x != null) {
+         const tb = document.createElement("button");
+         tb.textContent = "📍 Track";
+         tb.className = "ghost";
           tb.title = tp.hell ? "Center the Known World map (Hell side is dim-local)" : "Center the world map on this quest";
-          tb.onclick = () => { centerMapOn(tp.x, tp.y); };
-          row.appendChild(tb);
-        }
-      } catch (e) {}
+          // dim-local tracking — hell legs never center the surface map.
+          try {
+            const _td = (tp.dim === "hell" || tp.dim === "heaven") ? tp.dim : (tp.hell ? "hell" : "surf");
+            const _pp = window.Game.G.player;
+            const _pd = (_pp.dim === "hell" || _pp.dim === "heaven") ? _pp.dim : "surf";
+            if (_td !== _pd) {
+              tb.disabled = true; tb.style.opacity = "0.55";
+              tb.title = _td === "hell" ? "In hell 🔥 — descend first" : _td === "heaven" ? "In heaven 🌅 — travel there first" : "On the surface — travel there first";
+              tb.onclick = () => { toast(_td === "hell" ? "🔥 That chapter lies in hell — descend first." : "That chapter lies in another world — travel there first.", 3500); };
+            } else tb.onclick = () => { centerMapOn(tp.x, tp.y); };
+          } catch (e) { tb.onclick = () => { centerMapOn(tp.x, tp.y); }; }
+         row.appendChild(tb);
+       }
+     } catch (e) {}
       try {
         if (mainAct.id === "mq_hearth_spark") {
           const hb = document.createElement("button");
@@ -14355,7 +16311,7 @@ window.UI = (() => {
       const offer = await window.Quests.offerFor(npc);
       if (!$("chatModal") || $("chatModal").hidden || chatNpc !== npc) return;
       if (!offer || offer.error) {
-        if (!auto) sysBubble(offer && offer.error === "full" ? "📜 Your log is full (6) — finish one first." : "📜 No work right now, traveler.");
+        if (!auto) sysBubble(offer && offer.error === "full" ? `📜 Your log is full (${window.Quests ? window.Quests.MAX_ACTIVE : 20}) — finish one first.` : "📜 No work right now, traveler.");
         return;
       }
       presentQuestOffer(npc, offer);
@@ -14426,7 +16382,7 @@ window.UI = (() => {
   }
 
   return {
-    boot, toast, toggleNotifLog, showLoot, setDreaming, updateHUD, updateHotbar, updateInteractHint, drawMinimap,
+    boot, toast, dawnstoneAlarm, toggleNotifLog, showLoot, setDreaming, updateHUD, updateHotbar, updateInteractHint, drawMinimap,
     openChat, closeChat, isModalOpen, toggleMap, toggleParty, selectPartyTab, toggleInv, toggleChar, toggleProfile,
     openPortal, closePortal, openDungeonEntry, openStairs, openDungeonTravel, closeDungeonTravel, openHearthTravel, closeHearthTravel, teleportToHearth, visitedHearths, refreshHearthList,
     onEscape, toggleMenu, quitToTitle, loadSlotFlow, renderTitleSlots, renderMenuSlots, togglePractice,
@@ -14439,7 +16395,7 @@ window.UI = (() => {
     openStable, closeStable, renderStable,
     openInn, closeInn, renderInn,
     openGuild, closeGuild, renderGuild,
-    openBeastLodge, openBestiary: openBeastLodge,
+    openBeastLodge, openBestiary: openBeastLodge, openHatchery: openBeastLodge,
     openLore, closeLore,
     maybeOfferTutorial, showTutorialReward,
     clearTutGuide, refreshTutGuide,
@@ -14448,5 +16404,6 @@ window.UI = (() => {
     renderMpWorlds, renderMpSaves, hostCreatedFlow, rejoinVisitedFlow, serverSettingsFlow,
     openPlayerTrade, closePlayerTrade, renderPlayerTrade, onTradeGive, renderAllyState,
     masteryDesc,
+    beastCard, npcCard,
   };
 })();

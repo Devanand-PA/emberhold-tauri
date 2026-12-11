@@ -94,9 +94,9 @@ window.AIDirector = (() => {
     steppe_ger: ["steppe_rider", "hunter", "innkeeper", "healer", "bard", "guard", "merchant", "thief", "unemployed", "adventurer"],
     mesa_pueblo: ["mesa_shaman", "farmer", "merchant", "healer", "herbalist", "guard", "bard", "innkeeper", "unemployed", "adventurer"],
     frost_hold: ["frost_skald", "hunter", "healer", "guard", "merchant", "innkeeper", "bard", "fisher", "scholar", "unemployed", "adventurer"],
-   trade_city: ["guildmaster", "merchant", "magistrate", "guard", "knight", "scholar", "innkeeper", "healer", "bard", "thief", "noble", "unemployed", "adventurer"],
+   trade_city: ["guildmaster", "merchant", "magistrate", "guard", "knight", "scholar", "innkeeper", "maid", "healer", "bard", "thief", "noble", "unemployed", "adventurer"],
    port_city: ["harbormaster", "dockworker", "fisher", "tidewarden", "merchant", "innkeeper", "guard", "scholar", "bard", "thief", "unemployed", "adventurer"],
-   capital: ["monarch", "noble", "knight", "chancellor", "highpriest", "marshal", "magistrate", "guard", "scholar", "merchant", "priest", "bard", "unemployed", "adventurer"],
+   capital: ["monarch", "noble", "knight", "chancellor", "highpriest", "marshal", "magistrate", "guard", "maid", "scholar", "merchant", "priest", "bard", "unemployed", "adventurer"],
     // v16 hell holds: civilized demons act like NPCs (trade/chat/recruit).
     demon_village: ["civilized_succubus", "civilized_hellbeast", "civilized_infernal", "civilized_doom", "hell_merchant", "hell_guard", "healer", "unemployed", "adventurer"],
     demon_town: ["civilized_succubus", "civilized_hellbeast", "civilized_infernal", "civilized_doom", "hell_priest", "hell_merchant", "hell_guard", "healer", "scholar", "unemployed", "adventurer"],
@@ -433,6 +433,9 @@ window.AIDirector = (() => {
   }
   async function ensureFallbackNpcs(ch, slot, epoch) {
     const W = window.World;
+    // Rebalance throttle: full-roster visits still re-deal stale claims, but
+    // at most once a minute per settlement (not on every chunk step).
+    const rebalanceAt = ensureFallbackNpcs._rebalanceAt || (ensureFallbackNpcs._rebalanceAt = {});
     // multiplayer thin client: joiners don't populate villagers locally —
     // every NPC they see comes from the host's snapshots.
     try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.isHost && !window.MP.isHost()) return; } catch (e) { }
@@ -445,7 +448,26 @@ window.AIDirector = (() => {
     // (and skip spawning this world's), doubling one side's NPCs.
     const chKey = W.chunkKey(ch.cx, ch.cy, ch.dim);
     const existing = [...W._mem.npcs.values()].filter(n => n.chunkKey === chKey);
-    if (existing.length >= ch.npcSlots) return;
+    if (existing.length >= ch.npcSlots) {
+      // Full roster — no spawns needed, but the settlement still needs its
+      // rebalance: after a terrain regen, townsfolk carry stale work/home
+      // claims (old building ids/tiles) that only assignSettlement re-deals
+      // against the current bake. Without this they pile up where their old
+      // workplaces used to be.
+      try {
+        if (window.Schedule) {
+          const key = window.Schedule.settleKeyForChunk(ch) || window.Schedule.settleKeyForPos(ch.cx * 16 + 8, ch.cy * 16 + 8);
+          if (key) {
+            const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+            if (nowMs - (rebalanceAt[key] || 0) > 60000) {
+              rebalanceAt[key] = nowMs;
+              await window.Schedule.assignSettlement(key);
+            }
+          }
+        }
+      } catch (e) { }
+      return;
+    }
     const st = ch.settlementType || null;
     const roles = (st && THEME_ROLES[st]) || FALLBACK_ROLES;
     const firstPool = (st && THEME_NAMES[st]) || FALLBACK_FIRST;
@@ -463,6 +485,17 @@ window.AIDirector = (() => {
         takenFirst.add(String(n.name || "").split(" ")[0].toLowerCase());
       }
     } catch (e) { }
+    // Batched persistence: sequential per-NPC awaits serialized every IDB
+    // write behind the last, so one slow disk stretched each new chunk's
+    // enrichment into seconds — and those writes queue ahead of the NEXT
+    // streaming batch's reads on the same stores. Batches of 6 run
+    // concurrently (independent keys, no ordering needs).
+    const pendingSaves = [];
+    const flushSaves = async () => {
+      if (!pendingSaves.length) return;
+      const batch = pendingSaves.splice(0, pendingSaves.length);
+      try { await Promise.all(batch); } catch (e) { }
+    };
     for (let i = existing.length; i < ch.npcSlots; i++) {
       // Procedural culture-aware names (seeded by chunk+slot, so stable):
       // re-roll with a salted seed until the first name + full name are both
@@ -538,15 +571,27 @@ window.AIDirector = (() => {
       try { npc._slot = mySlot; } catch (e) { }
       try { maybeMarkDoppelganger(npc); } catch (e) { }
       W._mem.npcs.set(npc.id, npc);
-      try { await W.saveNpc(npc, mySlot); } catch (e) { }
-      if (dreamStale(mySlot, myEpoch)) return;
+      try { pendingSaves.push(W.saveNpc(npc, mySlot).catch(() => { })); } catch (e) { }
+      if (pendingSaves.length >= 6) { try { await flushSaves(); } catch (e) { } }
+      if (dreamStale(mySlot, myEpoch)) { try { await flushSaves(); } catch (e) { } return; }
     }
+    try { await flushSaves(); } catch (e) { }
     // Balance beds + workplaces for the whole settlement (priority to gated
     // roles; overflow without a bed gets nightDuty). Persists via saveNpc.
+    // Throttled per settlement (10s): a metro spans 100+ chunks and every
+    // chunk spawns villagers, so an unthrottled rebalance re-scans the whole
+    // roster and re-saves it on every step — the first chunk assigns, the
+    // rest ride along until the next window.
     try {
       if (window.Schedule) {
         const key = window.Schedule.settleKeyForChunk(ch) || window.Schedule.settleKeyForPos(ch.cx * 16 + 8, ch.cy * 16 + 8);
-        if (key) await window.Schedule.assignSettlement(key);
+        if (key) {
+          const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+          if (nowMs - (rebalanceAt[key] || 0) > 10000) {
+            rebalanceAt[key] = nowMs;
+            await window.Schedule.assignSettlement(key);
+          }
+        }
       }
     } catch (e) { }
   }
@@ -863,7 +908,7 @@ window.AIDirector = (() => {
   }
 
   // ---- NPC object ----
-  const ROLE_TINT = { blacksmith: "#8a5a33", innkeeper: "#c96b4a", healer: "#5dd68a", cleric: "#7fd4ff", herbalist: "#5dd68a", merchant: "#ffd93d", hunter: "#3fa34d", scholar: "#9a7bff", guard: "#8a9aaa", farmer: "#d9a06b", bard: "#ff6b9d", fisher: "#59d6d6", warrior: "#ff6b6b", mage: "#9a7bff", rogue: "#666688", villager: "#4da3ff", samurai: "#c23b4e", priest: "#f2e7c9", runesmith: "#ff9d2e", tidewarden: "#59d6d6", miner: "#9a8a6a", unemployed: "#9a9a9a", adventurer: "#5dd68a", ninja: "#3a3a5e", thief: "#9a7a3a", monarch: "#ffd93d", noble: "#c9a0ff", knight: "#b9c2cc", chancellor: "#8a9aaa", highpriest: "#fff2b0", marshal: "#c23b4e", guildmaster: "#ffcf4d", magistrate: "#9adcff", harbormaster: "#4db8ff", dockworker: "#8a6a4a", desert_nomad: "#e0a050", steppe_rider: "#9ac06a", mesa_shaman: "#c96b4a", frost_skald: "#bfe9ff", civilized_succubus: "#ff6ab0", civilized_infernal: "#ff5a1a", civilized_hellbeast: "#8a1a1a", civilized_doom: "#3a0a0a", hell_priest: "#c9a0ff", hell_merchant: "#ffd93d", hell_guard: "#ff3a00", dawn_angel: "#ffe9a0", choir_angel: "#fffdf6", seraph_guard: "#f6d34e", scroll_angel: "#7ac8ff", angel_guard: "#fff2c0", angel_merchant: "#ffd93d", angel_priest: "#fff8dc", heavendweller: "#cfe8ff" };
+  const ROLE_TINT = { blacksmith: "#8a5a33", innkeeper: "#c96b4a", healer: "#5dd68a", cleric: "#7fd4ff", herbalist: "#5dd68a", merchant: "#ffd93d", hunter: "#3fa34d", scholar: "#9a7bff", guard: "#8a9aaa", farmer: "#d9a06b", bard: "#ff6b9d", fisher: "#59d6d6", warrior: "#ff6b6b", mage: "#9a7bff", rogue: "#666688", villager: "#4da3ff", samurai: "#c23b4e", priest: "#f2e7c9", runesmith: "#ff9d2e", tidewarden: "#59d6d6", miner: "#9a8a6a", unemployed: "#9a9a9a", adventurer: "#5dd68a", ninja: "#3a3a5e", thief: "#9a7a3a", monarch: "#ffd93d", noble: "#c9a0ff", knight: "#b9c2cc", chancellor: "#8a9aaa", highpriest: "#fff2b0", marshal: "#c23b4e", guildmaster: "#ffcf4d", magistrate: "#9adcff", harbormaster: "#4db8ff", dockworker: "#8a6a4a", maid: "#f2f0ea", desert_nomad: "#e0a050", steppe_rider: "#9ac06a", mesa_shaman: "#c96b4a", frost_skald: "#bfe9ff", civilized_succubus: "#ff6ab0", civilized_infernal: "#ff5a1a", civilized_hellbeast: "#8a1a1a", civilized_doom: "#3a0a0a", hell_priest: "#c9a0ff", hell_merchant: "#ffd93d", hell_guard: "#ff3a00", "mistress of pride": "#ffd76a", "mistress of envy": "#3ddc5f", "mistress of greed": "#e8b400", "mistress of gluttony": "#b45fd0", "mistress of lust": "#ff3d7f", "mistress of sloth": "#7a8a99", "mistress of wrath": "#ff2200", dawn_angel: "#ffe9a0", choir_angel: "#fffdf6", seraph_guard: "#f6d34e", scroll_angel: "#7ac8ff", angel_guard: "#fff2c0", angel_merchant: "#ffd93d", angel_priest: "#fff8dc", heavendweller: "#cfe8ff", grove_elder: "#7ddf6b" };
   // ---- NPC gender from names ----
   // Title words decide outright (kings male, queens/matriarchs female, ...);
   // recognizable first names map via curated sets; anything else rolls
@@ -977,7 +1022,7 @@ window.AIDirector = (() => {
         const hb2 = (v, m) => Math.max(1, Math.round(v * m));
         st.maxHp = hb2(st.maxHp, 1.8); st.maxMp = hb2(st.maxMp, 1.7);
         st.atk = hb2(st.atk, 1.5); st.matk = hb2(st.matk, 1.5);
-        st.def = hb2(st.def, 1.4);
+        st.def = hb2(st.def, 1.4); st.sdef = hb2(st.sdef, 1.4);
         st.spd = +(((+st.spd) || 0) + 0.4).toFixed(2);
       } catch (e) { }
     }
@@ -986,7 +1031,7 @@ window.AIDirector = (() => {
         const hb = (v, m) => Math.max(1, Math.round(v * m));
         st.maxHp = hb(st.maxHp, 1.6); st.maxMp = hb(st.maxMp, 1.5);
         st.atk = hb(st.atk, 1.35); st.matk = hb(st.matk, 1.35);
-        st.def = hb(st.def, 1.3);
+        st.def = hb(st.def, 1.3); st.sdef = hb(st.sdef, 1.3);
         st.spd = +(((+st.spd) || 0) + 0.3).toFixed(2);
       } catch (e) { }
     }
@@ -1015,6 +1060,16 @@ window.AIDirector = (() => {
       hellTough: hellBorn,
       heavTough: heavBorn,
       ...st, hp: st.maxHp, mp: st.maxMp,
+      // base body snapshot BEFORE the loadout dresses them: ensureNpcLoadout
+      // below derives base as (maxHp − gearBonus) when it is missing, but a
+      // newborn's maxHp does not include gear yet — so the snapshot went
+      // hugely negative, the race layer clamped it to 0, and maxHp became
+      // gear-only while hp stayed at the naked value (~30% HP at birth).
+      // Presetting base keeps maxHp = naked + gear + race (same as npcLevelUp).
+      baseMaxHp: st.maxHp, baseMaxMp: st.maxMp,
+      baseAtk: st.atk, baseMatk: st.matk,
+      baseDef: st.def, baseSdef: st.sdef,
+      baseSpd: st.spd, baseMaxStamina: st.maxStamina,
       // full role kit so townsfolk can actually fight back with spells + guards get whirlwind
       abilities: [...kit], cooldowns: {}, buffs: {}, slowUntil: 0, burnUntil: 0, burnTick: 0, status: {}, aidCd: 0,
       faceAng: Math.random() * Math.PI * 2, atkCd: 0, targetId: null, targetRef: null, hostileUntil: 0, deadUntil: null,
@@ -1040,23 +1095,27 @@ window.AIDirector = (() => {
     // varied faces — and varied folk: the outfit stays the role (identity),
     // everything else rolls. Replicas adopt the host's look when it rides
     // along (see syncSharedToGame). o.race pins a race; otherwise the
-    // weighted village mix rolls (mostly human, beastfolk among them).
+    // weighted village mix rolls (mostly human, beastfolk among them),
+    // bent by the role's race affinity (see Appearance.ROLE_RACE_AFFINITY).
     try {
       if (window.Appearance) {
         const A = window.Appearance;
         let rc = null;
-        if (typeof o.race === "string" && A.RACES.includes(o.race)) rc = o.race;
+        if (typeof o.race === "string" && (A.ALL_RACES || A.RACES).includes(o.race)) rc = o.race;
         else if (o.appearance && typeof o.appearance === "object") {
           const s = A.sanitize(o.appearance, o.role);
           if (s.race && s.race !== "human") rc = s.race;
         }
         if (o.appearance && typeof o.appearance === "object") npc.appearance = A.sanitize(o.appearance, o.role);
         else if (o.app && typeof o.app === "object") npc.appearance = A.sanitize(o.app, o.role);
-        else npc.appearance = A.randomForRole(o.role, rc || A.rollRace(), npc.gender);
+        else npc.appearance = A.randomForRole(o.role, rc, npc.gender, ndim);
         try { npc.race = npc.appearance.race || "human"; } catch (e2) { npc.race = "human"; }
       }
     } catch (e) { }
     try { if (window.Items && window.Items.ensureNpcLoadout) window.Items.ensureNpcLoadout(npc); } catch (e) { }
+    // racial layers (appearance race + demon/angel heritage) bake on top of
+    // the loadout body — party members, NPCs and slaves all carry them
+    try { if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(npc); } catch (e) { }
     try { ensurePersona(npc); } catch (e) { }
     // personal mount roll (guards patrol mounted, hunters ride out, ...).
     // Deterministic per id — the same villager keeps the same beast.
@@ -1068,6 +1127,14 @@ window.AIDirector = (() => {
     } catch (e) {
       npc.memories = { summary: `I live in ${o.placeName}.`, tail: [`${npc.name}: "${npc.greeting || "Hello."}"`] };
     }
+    // newborns walk out at full health: gear + race layers above grew maxHp
+    // after hp was stamped, so top everything off (births only — refresh and
+    // level-up paths preserve damage, never refill).
+    try {
+      npc.hp = npc.maxHp;
+      npc.mp = npc.maxMp;
+      if (npc.maxStamina != null) npc.stamina = npc.maxStamina;
+    } catch (e) { }
     return npc;
   }
 
@@ -1081,8 +1148,10 @@ window.AIDirector = (() => {
       try { d = await W.getDungeon(id, undefined, undefined, undefined, (dim === "hell" || dim === "heaven" || dim === "surf") ? dim : undefined); } catch (e) { return; }
       if (!d || d.enriched) return;
       try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.isHost && !window.MP.isHost()) { d.enriched = true; return; } } catch (e) {}
-      // the god-delve and drowned mouths keep their fixed bake names.
-      try { if (/(_god|_w)(_L\d+)?$/.test(String(d.baseId || id))) { d.enriched = true; try { await W.saveDungeon(d, mySlot); } catch (e2) {} return; } } catch (e) {}
+      // the god-delve, drowned mouths and mirage castles keep their fixed
+      // bake names (v325: the palace is always "Mirage Castle", never a
+      // programmatic lair name — part of telling delves apart).
+      try { if (/(_god|_w|_M|_G)(_L\d+)?$/.test(String(d.baseId || id))) { d.enriched = true; try { await W.saveDungeon(d, mySlot); } catch (e2) {} return; } } catch (e) {}
       const hellD = (d.dim || dim) === "hell";
       const seed = (parseInt(String(id).replace(/\D/g, "") || "7", 10) | 0) ^ ((d.cx | 0) * 918273) ^ ((d.cy | 0) * 127373);
       d.name = programmaticDungeonName(seed, hellD).slice(0, 40);

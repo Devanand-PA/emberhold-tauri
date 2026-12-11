@@ -33,13 +33,19 @@ window.MPNet = (() => {
 
   function iceServers() {
     try {
+      if (window.MP_ICE && typeof window.MP_ICE.getIceServers === "function") {
+        const s = window.MP_ICE.getIceServers();
+        if (Array.isArray(s) && s.length) return s;
+      }
+    } catch (e) {}
+    try {
       const f = window.MP && window.MP.getIceServers;
       if (typeof f === "function") { const s = f(); if (Array.isArray(s) && s.length) return s; }
     } catch (e) {}
     return [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }];
   }
   function peerOptions() {
-    const o = { debug: 0, config: { iceServers: iceServers() } };
+    const o = { debug: 0, config: { iceServers: iceServers(), sdpSemantics: "unified-plan" } };
     try {
       const c = JSON.parse(localStorage.getItem(PEER_SRV_KEY) || "null");
       if (c && c.host) {
@@ -93,12 +99,7 @@ window.MPNet = (() => {
   }
   function inviteLink(hostPeerId) {
     hostPeerId = String(hostPeerId || "").trim();
-    try {
-      const g = window.generatorName || "";
-      if (g) return "https://perchance.org/" + g + "#host=" + encodeURIComponent(hostPeerId);
-    } catch (e) {}
-    try { return String(location.href).split("#")[0] + "#host=" + encodeURIComponent(hostPeerId); }
-    catch (e) { return "#host=" + hostPeerId; }
+    try { return String(location.href).split("#")[0] + "#host=" + encodeURIComponent(hostPeerId); } catch (e) { return "#host=" + hostPeerId; }
   }
 
   // ---------- fast lane (true UDP-like: unordered + unreliable) ----------
@@ -276,6 +277,8 @@ window.MPNet = (() => {
     const rec = { conn: conn, hash: null };
     try { guestConns.set(String(conn && conn.peer), rec); } catch (e) {}
     const sendTo = (obj) => { try { conn.send(obj); } catch (e) {} };
+    const hubSend = (st) => { try { const o = JSON.parse(st); sendTo({ kind: "push", msg: o }); } catch (e) {} };
+    try { rec._sendFn = hubSend; } catch (e) {}
     conn.on("data", (d) => {
       try {
         if (!d || typeof d !== "object") return;
@@ -285,10 +288,12 @@ window.MPNet = (() => {
           rec.hash = h;
           rec.wantFast = !!d.fast;
           try { hashRec.set(h, rec); } catch (e) {}
-          try { window.MPHost.Hub.registerConn(h, (s) => { try { const o = JSON.parse(s); sendTo({ kind: "push", msg: o }); } catch (e) {} }); } catch (e) {}
+          try { window.MPHost.Hub.registerConn(h, hubSend); } catch (e) {}
           let host = null;
           try { host = ((window.MPHost.Hub.probe() || {}).host) || null; } catch (e) {}
-          sendTo({ kind: "welcome", channelId: (window.MPHost.Hub.channelId() || WORLD_ID), hostPeerId: (peer && peer.id) || null, host: host, fast: fastOn() });
+          let wSeed = 0, wSeedText = "", wGen = 0, sVer = 0, hEp = 0;
+          try { const pr = window.MPHost.Hub.probe() || {}; wSeed = pr.worldSeed >>> 0; wSeedText = String(pr.worldSeedText || ""); wGen = pr.worldGen | 0; sVer = pr.saveVer | 0; hEp = +pr.hostEpoch || 0; } catch (e) {}
+          sendTo({ kind: "welcome", channelId: (window.MPHost.Hub.channelId() || WORLD_ID), hostPeerId: (peer && peer.id) || null, host: host, fast: fastOn(), worldSeed: wSeed, worldSeedText: wSeedText, worldGen: wGen, saveVer: sVer, hostEpoch: hEp });
           // Fast lane: host dials the raw UDP-like channel; the guest's
           // fast-ok (over the reliable conn) arms per-guest fast fanout.
           try { if (rec.wantFast || fastOn()) dialFast(rec); } catch (e) {}
@@ -310,7 +315,7 @@ window.MPNet = (() => {
       } catch (e) {}
     });
     const cleanup = () => {
-      try { if (rec.hash) { try { window.MPHost.Hub.unregisterConn(rec.hash); } catch (e2) {} try { hashRec.delete(rec.hash); } catch (e2) {} } } catch (e) {}
+      try { if (rec.hash) { try { if (window.MPHost.Hub.unregisterConnFn) window.MPHost.Hub.unregisterConnFn(rec.hash, rec._sendFn); else window.MPHost.Hub.unregisterConn(rec.hash); } catch (e2) {} try { hashRec.delete(rec.hash); } catch (e2) {} } } catch (e) {}
       try { closeFastRec(rec); } catch (e) {}
       try { guestConns.delete(String(conn && conn.peer)); } catch (e) {}
     };
@@ -325,9 +330,16 @@ window.MPNet = (() => {
     if (!isValidHash(hash)) return Promise.reject(new Error("Bad identity — reload and retry."));
     // Hub already open for THIS world with a live peer: reuse (re-render path).
     if (hubOpenFor(worldId) && hostFacade && hostPeerLive()) return Promise.resolve(hostFacade);
-    destroyHost();
+    // Same world already live here (e.g. the relay transport is serving it):
+    // attach to the shared Hub instead of wiping members/visitors — one
+    // world, both doors. Otherwise this is a fresh host session.
+    let _reuseHub = false;
+    try { _reuseHub = !!(window.MPHost && window.MPHost.Hub.isOpen() && window.MPHost.Hub.channelId() === worldId); } catch (e) { _reuseHub = false; }
+    if (_reuseHub) destroyHostP2P();
+    else destroyHost();
     try {
-      window.MPHost.Hub.openChannel({ id: worldId, spawnType: params.spawnType, spawnName: params.spawnName, partyMax: params.partyMax, hostHash: hash, hostName: name });
+      if (_reuseHub) { try { if (window.MPHost.Hub.setWorldMeta) window.MPHost.Hub.setWorldMeta({ spawnType: params.spawnType, spawnName: params.spawnName, partyMax: params.partyMax, worldSeed: params.worldSeed, worldSeedText: params.worldSeedText, worldGen: params.worldGen, saveVer: params.saveVer, hostEpoch: params.hostEpoch }); } catch (e) {} }
+      else window.MPHost.Hub.openChannel({ id: worldId, spawnType: params.spawnType, spawnName: params.spawnName, partyMax: params.partyMax, hostHash: hash, hostName: name, worldSeed: params.worldSeed, worldSeedText: params.worldSeedText, worldGen: params.worldGen, saveVer: params.saveVer, hostEpoch: params.hostEpoch });
     } catch (e) { return Promise.reject(e); }
     const F = makeHostFacade(hash);
     hostFacade = F;
@@ -379,15 +391,24 @@ window.MPNet = (() => {
       (e) => { hostFacade = null; throw e; }
     );
   }
-  function destroyHost() {
-    try { if (window.MPHost && window.MPHost.Hub.isOpen()) window.MPHost.Hub.closeChannel("down"); } catch (e) {}
-    try { if (window.MPHost) window.MPHost.Hub.setLoopback(null); } catch (e) {}
-    try { if (window.MPHost) { window.MPHost.Hub.setFastSend(null); window.MPHost.Hub.setHotCheck(null); } } catch (e) {}
+  function relayStillLive() {
+    try { return false; } catch (e) { return false; } // P2P-only
+  }
+  function destroyHostP2P() {
     try { for (const [, rec] of guestConns) { try { closeFastRec(rec); } catch (e) {} } } catch (e) {}
     try { hashRec.clear(); } catch (e) {}
     try { guestConns.clear(); } catch (e) {}
     try { if (hostPeer) hostPeer.destroy(); } catch (e) {}
     hostPeer = null; hostFacade = null;
+  }
+  function destroyHost() {
+    destroyHostP2P();
+    // Shared Hub: only tear it down when no transport still serves it —
+    // otherwise a P2P<->relay switch (or dual links) forks the world.
+    try { if (relayStillLive() && window.MPHost && window.MPHost.Hub.isOpen()) return; } catch (e) {}
+    try { if (window.MPHost && window.MPHost.Hub.isOpen()) window.MPHost.Hub.closeChannel("down"); } catch (e) {}
+    try { if (window.MPHost) window.MPHost.Hub.setLoopback(null); } catch (e) {}
+    try { if (window.MPHost) { window.MPHost.Hub.setFastSend(null); window.MPHost.Hub.setHotCheck(null); } } catch (e) {}
   }
   function hostSessionId() {
     try { return (hostPeer && hostPeer.id) || (hostFacade && hostFacade.hostPeerId) || null; } catch (e) { return null; }
@@ -536,7 +557,7 @@ window.MPNet = (() => {
   return {
     WORLD_ID: WORLD_ID, GUEST_WORLD_ID: GUEST_WORLD_ID,
     ensureHost: ensureHost, ensureJoin: ensureJoin, destroy: destroy,
-    hostSessionId: hostSessionId, hubOpenFor: hubOpenFor,
+    hostSessionId: hostSessionId, hubOpenFor: hubOpenFor, hostPeerLive: hostPeerLive,
     parseHostInvite: parseHostInvite, inviteLink: inviteLink, isValidHostPeerId: isValidHostPeerId,
     getPeerServer: getPeerServer, setPeerServer: setPeerServer,
     fastOn: fastOn, setFastOn: setFastOn, fastStatus: fastStatus, HOT_T: HOT_T,

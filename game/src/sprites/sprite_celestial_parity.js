@@ -2,7 +2,7 @@
  * Outermost wrapper (loaded AFTER sprite_hell_parity2.js, BEFORE sprite_peter_final.js).
  * Reworks, one by one vs Goddess of Dawn (~100 rects, aura+shadow+sparkles,
  * layered garments/wings, gold+dawn palette, goddess face construction):
- *  reservoir_leviathan, divine_dragon, seraph_regent, kitsune_ninetails,
+ *  reservoir_leviathan, seraph_regent,
  *  celestial_messenger, cloud_lamb, cumulus_manta, dawn_pilgrim, dew_sprite,
  *  flayed_saint, gilded_stag, giant_tarantula, hulder, ivory_tyrantkin,
  *  jiangshi, kelpie, lamassu_cub, kobold_shaman, lumen_cub, shiver_owl, wraith
@@ -20,7 +20,7 @@ function shade(hex,amt){
   r=Math.max(0,Math.min(255,r)); gg=Math.max(0,Math.min(255,gg)); b=Math.max(0,Math.min(255,b));
   return "#"+((r<<16)|(gg<<8)|b).toString(16).padStart(6,"0");
 }
-function cv(){ const c=document.createElement("canvas"); c.width=32; c.height=40; return c; }
+function cv(){ const c=document.createElement("canvas"); c.width=32*(window.__ACTOR_SS||2); c.height=40*(window.__ACTOR_SS||2); return c; }
 function auraShadow(g,hb,c1,c2){
   g.fillStyle=c1; g.beginPath(); g.ellipse(16,22+hb,13,14,0,0,7); g.fill();
   g.fillStyle=c2; g.beginPath(); g.ellipse(16,24+hb,8,10,0,0,7); g.fill();
@@ -322,108 +322,6 @@ D.reservoir_leviathan = (g,tint,ph)=>{
   px(g,16+surge,16,1,2,lite); px(g,29+surge,16,1,1,"#fff");
 };
 
-/* ============ 6. DIVINE DRAGON v2 — dawn-cloud wyrm (pearl + mane + claws) ============ */
-D.divine_dragon = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const cream="#fffdf6", creamD="#e3d3ae", gold="#f6d34e", goldD="#c9962e", rose="#ffb0d0", roseD="#e08aa8";
-  auraShadow(g,hb,"rgba(255,230,160,0.24)","rgba(255,240,200,0.14)");
-  spark(g,[3,12,gold],[28,9,"#fff"],[27,33,gold]);
-  const rise=P.atk?-2:0;
-  px(g,11,0,10,2,gold); px(g,13,0,6,1,"#fff"); px(g,11,2,10,1,"#fff");
-  px(g,9,1,1,2,goldD); px(g,22,1,1,2,goldD);
-  const flap=P.atk?2:(P.moving?[0,2,0,-1][P.f&3]:(P.idle?2:-1));
-  px(g,1-flap,14,8,6,cream); px(g,1-flap,14,8,1,"#fff"); px(g,0-flap,18,6,4,creamD);
-  px(g,2-flap,15,2,4,goldD);
-  px(g,23+flap,14,8,6,cream); px(g,23+flap,14,8,1,"#fff"); px(g,26+flap,18,6,4,creamD);
-  px(g,27+flap,15,2,4,goldD);
-  px(g,3,26,6,5,cream); px(g,3,26,6,1,"#fff"); px(g,3,30,6,1,creamD);
-  px(g,1,24,4,5,rose); px(g,1,24,4,1,"#fff"); px(g,2,27,2,2,roseD);
-  px(g,7,28,18,7,cream); px(g,7,28,18,1,"#fff"); px(g,7,33,18,2,gold); px(g,7,33,18,1,"#fff");
-  px(g,7,28,1,7,creamD); px(g,24,28,1,7,creamD);
-  px(g,10,30,2,3,goldD); px(g,14,30,2,3,goldD); px(g,18,30,2,3,goldD); px(g,22,30,2,3,goldD);
-  px(g,9,29,3,1,creamD); px(g,15,29,3,1,creamD); px(g,21,29,3,1,creamD);
-  px(g,9+A.lx,32+A.ld,3,4,cream); px(g,20+A.rx,32+A.rd,3,4,cream);
-  px(g,9+A.lx,35+A.ld,3,1,goldD); px(g,20+A.rx,35+A.rd,3,1,goldD);
-  px(g,8+A.lx,35+A.ld,1,1,goldD); px(g,12+A.lx,35+A.ld,1,1,goldD); px(g,19+A.rx,35+A.rd,1,1,goldD); px(g,23+A.rx,35+A.rd,1,1,goldD);
-  px(g,10,22,12,7,cream); px(g,10,22,12,1,"#fff"); px(g,10,27,12,2,gold);
-  px(g,12,24,2,3,goldD); px(g,16,24,2,3,goldD); px(g,19,24,1,3,goldD);
-  px(g,19,13,6,10,cream); px(g,19,13,6,1,"#fff"); px(g,19,13,1,10,creamD);
-  px(g,17,14,2,4,rose); px(g,17,17,2,3,roseD); px(g,17,21,2,3,rose);
-  px(g,18,7,9,8,cream); px(g,18,7,9,2,"#fff"); px(g,18,13,9,1,creamD);
-  px(g,22,11,6,4,cream); px(g,22,11,6,1,"#fff"); px(g,22,14,6,1,creamD);
-  px(g,26,12,2,1,roseD);
-  px(g,17,3,3,5,gold); px(g,17,3,3,1,"#fff");
-  px(g,23,3,3,5,goldD); px(g,23,3,3,1,gold);
-  px(g,20,15,1,4,creamD); px(g,26,15,1,4,creamD);
-  px(g,20,18,1,1,"#fff"); px(g,26,18,1,1,"#fff");
-  px(g,19,9,3,1,"#3a2018"); px(g,24,9,3,1,"#3a2018");
-  px(g,19,10,3,2,"#2a4a9a"); px(g,24,10,3,2,"#2a4a9a");
-  px(g,20,10,1,2,"#0a0a18"); px(g,25,10,1,2,"#0a0a18");
-  px(g,19,10,1,1,"#fff"); px(g,24,10,1,1,"#fff");
-  px(g,20,15+rise,4,4,"#ffd9e8"); px(g,21,16+rise,2,2,"#fff");
-  px(g,20,15+rise,4,1,"#fff"); px(g,20,18+rise,4,1,roseD);
-  if(P.atk){ px(g,19,14+rise,6,6,"rgba(255,217,232,0.35)"); px(g,28,6,2,2,gold); px(g,4,10,1,1,"#fff"); }
-  if(P.atk){ px(g,22,13,6,2,"#7a2a3a"); px(g,23,13,1,1,"#fff"); px(g,26,13,1,1,"#fff"); }
-  else px(g,23,14,4,1,roseD);
-};
-
-/* ============ 7. NINE-TAILED KITSUNE v2 — fox first (muzzle + ears + 9 tails) ============ */
-D.kitsune_ninetails = (g,tint,ph)=>{
-  const P=P_of(ph), A=A_of(P), hb=Hb_of(P);
-  const fur="#f08a2a", furD="#a05a1a", furDD="#7a3f10", cream="#ffe8c8", creamD="#d8a878", tipW="#fff6ea";
-  const gold="#d8a018", goldL="#f6d34e";
-  auraShadow(g,hb,"rgba(240,150,60,0.22)","rgba(255,200,120,0.12)");
-  spark(g,[2,12,goldL],[29,10,"#fff"],[27,33,goldL]);
-  for(let i=-4;i<=4;i++){
-    const tipX=16+i*3.2, tipY=32-Math.abs(i)*1.3-8+(P.atk?-2:((P.f&1)?1:0));
-    const midX=16+i*1.8, midY=29;
-    px(g,midX-1,midY,2,4,furDD); px(g,midX-1,midY,2,4,fur);
-    px(g,tipX-2,tipY,4,6,furDD); px(g,tipX-2,tipY+1,4,4,fur);
-    px(g,tipX-2,tipY,1,6,furD); px(g,tipX+1,tipY,1,6,furD);
-    px(g,tipX-1,tipY,2,2,tipW); px(g,tipX-1,tipY,1,1,"#fff");
-  }
-  px(g,13,28,6,3,furD);
-  px(g,11+A.lx,27+A.ld,4,5,fur); px(g,17+A.rx,27+A.rd,4,5,fur);
-  px(g,11+A.lx,29+A.ld,1,3,furD); px(g,20+A.rx,29+A.rd,1,3,furD);
-  px(g,10+A.lx,32+A.ld,5,3,furD); px(g,17+A.rx,32+A.rd,5,3,furD);
-  px(g,10+A.lx,34+A.ld,1,1,tipW); px(g,13+A.lx,34+A.ld,1,1,tipW); px(g,17+A.rx,34+A.rd,1,1,tipW); px(g,20+A.rx,34+A.rd,1,1,tipW);
-  px(g,10+A.lx,32+A.ld,5,1,cream);
-  px(g,10,22,12,7,fur); px(g,10,22,12,1,furD); px(g,10,27,12,2,furD);
-  px(g,10,22,1,7,furDD); px(g,21,22,1,7,furDD);
-  px(g,9,26,14,3,tipW); px(g,9,26,14,1,"#fff"); px(g,9,28,14,1,creamD);
-  px(g,11,15,10,8,fur); px(g,11,15,10,1,furD);
-  px(g,10,15,12,3,tipW); px(g,10,15,12,1,"#fff");
-  px(g,11,20,10,3,goldD); px(g,11,20,10,1,goldL); px(g,15,20,2,3,gold); px(g,15,20,2,1,"#fff");
-  px(g,15,23,2,2,goldL); px(g,16,23,1,1,"#fff");
-  px(g,13,16,2,2,furD); px(g,17,16,2,2,furD);
-  px(g,6+A.lax,17+A.la,4,6,fur); px(g,22+A.rax,17+A.ra,4,6,fur);
-  px(g,6+A.lax,22+A.la,4,3,tipW); px(g,22+A.rax,22+A.ra,4,3,tipW);
-  px(g,5+A.lax,25+A.la,3,3,fur); px(g,24+A.rax,25+A.ra,3,3,fur);
-  px(g,5+A.lax,27+A.la,1,1,tipW); px(g,24+A.rax,27+A.ra,1,1,tipW);
-  px(g,9+A.hx,0+hb,4,6,fur); px(g,19+A.hx,0+hb,4,6,fur);
-  px(g,9+A.hx,0+hb,4,1,furDD); px(g,19+A.hx,0+hb,4,1,furDD);
-  px(g,10+A.hx,2+hb,2,3,cream); px(g,20+A.hx,2+hb,2,3,cream);
-  px(g,8+A.hx,4+hb,2,2,fur); px(g,22+A.hx,4+hb,2,2,fur);
-  px(g,10+A.hx,6+hb,12,9,fur); px(g,10+A.hx,6+hb,12,1,cream);
-  px(g,10+A.hx,6+hb,1,9,furD); px(g,21+A.hx,6+hb,1,9,furD);
-  px(g,13+A.hx,12+hb,6,4,cream); px(g,13+A.hx,12+hb,6,1,"#fff");
-  px(g,15+A.hx,13+hb,2,2,"#3a2018");
-  px(g,9+A.hx,11+hb,2,2,cream); px(g,21+A.hx,11+hb,2,2,cream);
-  px(g,8+A.hx,12+hb,3,1,furD); px(g,21+A.hx,12+hb,3,1,furD);
-  px(g,7+A.hx,13+hb,2,1,"#5a3010"); px(g,23+A.hx,13+hb,2,1,"#5a3010");
-  px(g,11+A.hx,8+hb,3,1,"#3a2018"); px(g,18+A.hx,8+hb,3,1,"#3a2018");
-  px(g,11+A.hx,9+hb,3,2,"#c08a1a"); px(g,18+A.hx,9+hb,3,2,"#c08a1a");
-  px(g,12+A.hx,9+hb,1,2,"#0a0a0a"); px(g,19+A.hx,9+hb,1,2,"#0a0a0a");
-  px(g,11+A.hx,9+hb,1,1,"#fff"); px(g,18+A.hx,9+hb,1,1,"#fff");
-  px(g,11+A.hx,8+hb,3,1,"#5a3010"); px(g,18+A.hx,8+hb,3,1,"#5a3010");
-  px(g,12+A.hx,11+hb,2,1,"#ff9a78"); px(g,18+A.hx,11+hb,2,1,"#ff9a78");
-  if(P.atk){ px(g,14+A.hx,14+hb,4,2,"#5a2010"); px(g,14+A.hx,14+hb,1,1,"#fff"); px(g,17+A.hx,14+hb,1,1,"#fff"); }
-  else px(g,14+A.hx,14+hb,4,1,"#7a3a1a");
-  px(g,14+A.hx,5+hb,4,2,gold); px(g,14+A.hx,5+hb,4,1,goldL); px(g,16+A.hx,6+hb,1,1,"#fff");
-  const fl=(P.f%2===0);
-  px(g,fl?3:27,fl?10:14,2,3,"#7ad9f0"); px(g,fl?3:27,fl?10:14,2,1,"#fff");
-  px(g,fl?27:4,fl?16:8,1,1,goldL);
-};
 
 /* ============ 8. CLOUD LAMB v2 — wool of condensed morning ============ */
 D.cloud_lamb = (g,tint,ph)=>{
@@ -1097,7 +995,7 @@ window.Sprites.actor = function(kind,tint,seed,gear,app,gen,ph){
     let hit=null; try{ hit=cache.get(ck); }catch(e){}
     if(hit) return hit;
     const c=cv(); const g=c.getContext("2d"); g.imageSmoothingEnabled=false;
-    g.clearRect(0,0,32,40);
+    try{g.setTransform((window.__ACTOR_SS||2),0,0,(window.__ACTOR_SS||2),0,0);}catch(__eSS){}g.clearRect(0,0,32,40);
     try{ D[kind](g,tint||"#fff",P); }catch(e){}
     let out=c;
     try{ out=window.Sprites.genderFX(c,gen); }catch(e){}

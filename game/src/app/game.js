@@ -33,12 +33,33 @@ window.Game = (() => {
  function invalidateGround() {
    try { G._groundVer = (G._groundVer || 0) + 1; } catch (e) { }
  }
+ // Dimension-transition veil: fullscreen overlay shown while the new
+ // dimension's chunks stream in, so the player never watches old-dimension
+ // ground (or fallback tiles) resolve into the new world. Shown by the
+ // hell/heaven/story teleports around their chunk streaming, hidden after.
+ let _dimVeilEl = null;
+ function setDimVeil(text) {
+   try {
+     if (!_dimVeilEl) {
+       const d = document.createElement("div");
+       d.id = "dimVeil";
+       d.style.cssText = "position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:#06090d;color:#ffd93d;font-size:20px;font-weight:900;text-align:center;padding:24px;";
+       const inner = document.createElement("div");
+       d.appendChild(inner);
+       document.body.appendChild(d);
+       _dimVeilEl = d;
+     }
+     if (!text) { _dimVeilEl.style.display = "none"; return; }
+     try { _dimVeilEl.firstChild.textContent = String(text); } catch (e) { }
+     _dimVeilEl.style.display = "flex";
+   } catch (e) { }
+ }
  function perfStats() {
    try {
      const p = G._perf || {};
      const th = (window.Threads && window.Threads.stats) ? window.Threads.stats() : null;
      const atl = G._atlas || null;
-      return { renderScale: 1, emaMs: p.emaMs || 0, fps: p.fps || 0, groundHits: p.groundHits || 0, groundMiss: p.groundMiss || 0, groundSumRun: p.groundSumRun || 0, groundSumSkip: p.groundSumSkip || 0, atlas: atl ? { cells: atl.cells || 0 } : null, darkScale: 0.5, frame: G._frameNo || 0, threads: th };
+      return { renderScale: 1, emaMs: p.emaMs || 0, fps: p.fps || 0, sprTier: (window.__sprTier || 2), sprSS: (window.__ACTOR_SS || 2), groundHits: p.groundHits || 0, groundMiss: p.groundMiss || 0, groundSumRun: p.groundSumRun || 0, groundSumSkip: p.groundSumSkip || 0, atlas: atl ? { cells: atl.cells || 0 } : null, darkScale: 0.5, frame: G._frameNo || 0, threads: th };
     } catch (e) { return {}; }
   }
   // Tile sprite atlas (GPU win): every 32px tile sprite packed into ONE
@@ -83,24 +104,165 @@ window.Game = (() => {
       return A;
     } catch (e) { return null; }
   }
-  // Ground underlay for transparent overlay tiles (trees/lanterns): nearest
-  // ground-like neighbor tile id, so the canopy/post composites over whatever
-  // terrain it actually stands on (grass, sand, townstone...). Grass fallback
-  // when surrounded by more overlays/walls (deep forest).
+  // Ground underlay for transparent overlay tiles (trees/lanterns): the
+  // dominant ground-like terrain in the nearest occupied neighbor ring, so
+  // the canopy/post composites over whatever terrain it actually stands on
+  // (grass, sand, townstone...). Orthogonal neighbors are considered first
+  // and win ties; the old first-match scan let a lone diagonal sand tile
+  // replace a grass-rooted tree when felled. Rendering and felling share
+  // this lookup, so the revealed ground matches the underlay already shown.
+  // Grass fallback when surrounded by more overlays/walls (deep forest).
+  // STABILITY (frozen bases): the resolved underlay is stored per tile the
+  // first time it is computed — ch.treeBase ("lx,ly", persisted with the
+  // chunk) overworld, G.dungeon.treeBase ("gx,gy", persisted with the delve)
+  // in dungeons — and every later lookup returns the frozen value. Neighbor
+  // sampling is inherently cut-dependent (a felled tree becomes ground, an
+  // unloaded chunk reads as grass), so without the freeze, cutting a tree
+  // visibly shifts the ground under every standing tree around it, and the
+  // next felling stamps a different tile than the one already shown. The
+  // freeze only writes under an actual overlay tile, and overworld only once
+  // the full 3-ring neighborhood is streamed (never on a placeholder edge).
   function overlayBaseTile(gx, gy) {
     try {
-      const GL = (window.Sprites && window.Sprites.GROUNDLIKE) || { 0: 1 };
-      for (let r = 1; r <= 3; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-        let t = -1;
-        try { t = tileAtGx(gx + dx, gy + dy); } catch (e) { t = -1; }
-        if (t != null && t >= 0 && GL[t]) return t;
+      if (G.player && G.player.inDungeon && G.dungeon) {
+        const tb0 = G.dungeon.treeBase;
+        if (tb0) {
+          const fz0 = tb0[gx + "," + gy];
+          if (Number.isFinite(fz0) && fz0 >= 0) return fz0;
+        }
+      } else {
+        const ch0 = chunkAt(gx, gy);
+        if (ch0 && ch0.treeBase) {
+          const fz0 = ch0.treeBase[(gx - ch0.cx * CHUNK) + "," + (gy - ch0.cy * CHUNK)];
+          if (Number.isFinite(fz0) && fz0 >= 0) return fz0;
+        }
       }
     } catch (e) { }
-    return 0;
+    let out = -1;
+    try {
+      const GL = (window.Sprites && window.Sprites.GROUNDLIKE) || { 0: 1 };
+      for (let r = 1; r <= 3; r++) {
+        const counts = new Map();
+        for (let pass = 0; pass < 2; pass++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const orthogonal = dx === 0 || dy === 0;
+          if ((pass === 0) !== orthogonal) continue;
+          let t = -1;
+          try { t = tileAtGx(gx + dx, gy + dy); } catch (e) { t = -1; }
+          if (t == null || t < 0 || !GL[t]) continue;
+          counts.set(t, (counts.get(t) || 0) + 1);
+        }
+        let best = -1, bestCount = 0;
+        for (const [t, n] of counts) {
+          if (n > bestCount) { best = t; bestCount = n; }
+        }
+        if (best >= 0) { out = best; break; }
+      }
+    } catch (e) { }
+    // Dim-aware fallback: never grass in hell/heaven (see tileAtGx).
+    if (out < 0) {
+      try {
+        const d = G.player && G.player.dim;
+        if (d === "hell") out = T.ASH;
+        else if (d === "heaven") out = T.CLOUD;
+        else out = 0;
+      } catch (e2) { out = 0; }
+    }
+    // Freeze the resolved underlay (see above). Overworld chunks persist it
+    // via the throttled saveChunk below (chopping/felling already saves, so
+    // this only covers ground the player walks past without touching);
+    // delves persist with the dungeon on its own saveDungeon paths.
+    try {
+      const Sp = window.Sprites;
+      if (!Sp || !Sp.OVERLAY_TILES) return out;
+      if (G.player && G.player.inDungeon && G.dungeon) {
+        const dd = G.dungeon;
+        let c = -1;
+        try { c = dd.tiles[gy * dd.w + gx]; } catch (eC) { c = -1; }
+        if (Sp.OVERLAY_TILES[c]) {
+          dd.treeBase = dd.treeBase || {};
+          const k = gx + "," + gy;
+          if (!(Number.isFinite(dd.treeBase[k]) && dd.treeBase[k] >= 0)) {
+            dd.treeBase[k] = out;
+            try { if (window.World && window.World.saveDungeon) { const p = window.World.saveDungeon(dd); if (p && p.catch) p.catch(() => { }); } } catch (eS) { }
+          }
+        }
+      } else {
+        const ch = chunkAt(gx, gy);
+        if (!ch) return out;
+        const lx = gx - ch.cx * CHUNK, ly = gy - ch.cy * CHUNK;
+        let c = -1;
+        try { c = (lx >= 0 && ly >= 0 && lx < CHUNK && ly < CHUNK) ? ch.tiles[ly * CHUNK + lx] : -1; } catch (eC) { c = -1; }
+        if (!Sp.OVERLAY_TILES[c]) return out;
+        // Never freeze on a placeholder edge: beyond the streamed area
+        // tileAtGx reports a grass/ash/cloud default, which would bake the
+        // streaming artifact in permanently.
+        let surrounded = true;
+        try {
+          const x0 = Math.floor((gx - 3) / CHUNK), x1 = Math.floor((gx + 3) / CHUNK);
+          const y0 = Math.floor((gy - 3) / CHUNK), y1 = Math.floor((gy + 3) / CHUNK);
+          for (let ccx = x0; ccx <= x1 && surrounded; ccx++)
+            for (let ccy = y0; ccy <= y1 && surrounded; ccy++)
+              if (!G.chunks.get(ccx + "," + ccy)) surrounded = false;
+        } catch (eG) { surrounded = false; }
+        if (!surrounded) return out;
+        ch.treeBase = ch.treeBase || {};
+        const k = lx + "," + ly;
+        if (!(Number.isFinite(ch.treeBase[k]) && ch.treeBase[k] >= 0)) {
+          ch.treeBase[k] = out;
+          const now = Date.now();
+          if (!ch._treeBaseSaved || now - ch._treeBaseSaved > 10000) {
+            ch._treeBaseSaved = now;
+            try { if (window.World && window.World.saveChunk) { const p = window.World.saveChunk(ch); if (p && p.catch) p.catch(() => { }); } } catch (eS) { }
+          }
+        }
+      }
+    } catch (e) { }
+    return out;
   }
+ // Regional breeze schedule: each 24x24-tile region rolls its own fixed
+ // times of day when its trees sway (hashed from region coords, so it's
+ // fixed when the terrain generates and stable across loads — no storage).
+ // Outside its windows the region sits dead still; inside, every tree in
+ // the region leans with the SAME phase, so neighbours move as one. Two
+ // sway bands keep the old flex (top band leads by ~1.1 rad), both scaled
+ // by the window envelope.
+ const SWAY_REGION = 24;
+ function swayHash(x, y) {
+   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
+   h = Math.imul(h ^ (h >>> 13), 1274126177);
+   h ^= h >>> 16;
+   return h >>> 0;
+ }
+ function swayForRegion(rx, ry, tSec, hour) {
+   const h = swayHash(rx, ry);
+   // two daily windows: starts + durations from the region hash
+   const s1 = (h % 240) / 10, d1 = 1.5 + (((h >>> 8) % 20) / 10);
+   const s2 = (s1 + 9 + ((h >>> 16) % 60) / 10) % 24, d2 = 1.5 + (((h >>> 24) % 20) / 10);
+   const edge = 0.4;
+   let env = 0;
+   const wss = [s1, s2], wdd = [d1, d2];
+   for (let w = 0; w < 2; w++) {
+     let p = (hour - wss[w]) % 24; if (p < 0) p += 24;
+     if (p < wdd[w]) {
+       let e = Math.min(1, p / edge, (wdd[w] - p) / edge);
+       e = e * e * (3 - 2 * e);
+       if (e > env) env = e;
+     }
+   }
+   if (env <= 0) return { csw: 0, cswTop: 0 };
+   const ph = (h % 628) / 100;
+   const gust = 0.7 + 0.3 * Math.sin(tSec * 0.45 + (rx + ry) * 0.9);
+   const csw = (Math.sin(tSec * 1.25 + ph) * 0.10 * gust
+     + Math.sin(tSec * 2.3 + ph * 1.7) * 0.02) * env;
+   const cswTop = (Math.sin(tSec * 1.25 + ph + 1.1) * 0.12 * gust
+     + Math.sin(tSec * 2.9 + ph * 0.6) * 0.028) * env;
+   return { csw, cswTop };
+ }
  // Draw one ground cell (variant-aware; overlays composite over an underlay).
- function drawGroundCell(g2, atl, t, gx, gy, dx, dy, ts) {
+ // skipCanopy: leave wild-tree crowns out (underlay only) — the live
+ // canopy pass draws them swaying in the breeze.
+ function drawGroundCell(g2, atl, t, gx, gy, dx, dy, ts, skipCanopy) {
     try {
       const Sp = window.Sprites;
       let vidx = 0;
@@ -112,6 +274,10 @@ window.Game = (() => {
         const bc = atl && atl.map ? (atl.map[bt + ":" + bvi] || atl.map[bt + ":0"]) : null;
         if (bc) g2.drawImage(atl.cv, bc.sx, bc.sy, 32, 32, dx, dy, ts, ts);
         else { const bs = Sp.tileFor(bt, gx, gy); if (bs) g2.drawImage(bs, dx, dy, ts, ts); }
+        // breeze pass: wild-tree crowns are NOT baked — their underlay
+        // stays in the static cache and the crown is drawn live (swaying)
+        // by the canopy pass below. Everything else composites here.
+        try { if (skipCanopy && window.CFG && window.CFG.TREE_TILES && window.CFG.TREE_TILES.has(t)) return true; } catch (e) { }
       }
       const cell = atl && atl.map ? (atl.map[t + ":" + vidx] || atl.map[t + ":0"]) : null;
       if (cell) { g2.drawImage(atl.cv, cell.sx, cell.sy, 32, 32, dx, dy, ts, ts); return true; }
@@ -249,12 +415,18 @@ window.Game = (() => {
     }
   }
   function drawBuildingEdges(g2, gx0, gy0, gx1, gy1, ts, gox, goy, pad) {
-    const w = Math.max(1, Math.round(ts * 0.07));
-    try { g2.fillStyle = "rgba(20,12,8,0.45)"; } catch (e) { return; }
+    // Wall masses get a dark inner edge; walkable ground gets a pale lip
+    // where it meets a wall, so solid vs walkable reads at a glance even
+    // when both tiles are grey (dungeon DWALL vs DFLOOR). Dungeon walls
+    // (14) use the strongest treatment.
+    const wDark = Math.max(2, Math.round(ts * 0.09));
+    const wLip = Math.max(1, Math.round(ts * 0.06));
+    let GL = null;
+    try { GL = window.Sprites && window.Sprites.GROUNDLIKE; } catch (e) { }
     for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
       let t = -1;
       try { t = tileAtGx(gx, gy); } catch (e) { continue; }
-      if (t == null || !BUILDING_EXTERIOR[t]) continue;
+      if (t == null) continue;
       const dx = gx * ts + gox + pad, dy = gy * ts + goy + pad;
       let n = -1, s = -1, ww = -1, e = -1;
       try { n = tileAtGx(gx, gy - 1); } catch (e) {}
@@ -262,12 +434,419 @@ window.Game = (() => {
       try { ww = tileAtGx(gx - 1, gy); } catch (e) {}
       try { e = tileAtGx(gx + 1, gy); } catch (e) {}
       try {
-        if (!BUILDING_EXTERIOR[n]) g2.fillRect(dx, dy, ts, w);
-        if (!BUILDING_EXTERIOR[s]) g2.fillRect(dx, dy + ts - w, ts, w);
-        if (!BUILDING_EXTERIOR[ww]) g2.fillRect(dx, dy, w, ts);
-        if (!BUILDING_EXTERIOR[e]) g2.fillRect(dx + ts - w, dy, w, ts);
+        if (BUILDING_EXTERIOR[t]) {
+          const isDun = (t === 14);
+          g2.fillStyle = isDun ? "rgba(0,0,0,0.52)" : "rgba(20,12,8,0.45)";
+          if (!BUILDING_EXTERIOR[n]) g2.fillRect(dx, dy, ts, wDark);
+          if (!BUILDING_EXTERIOR[s]) g2.fillRect(dx, dy + ts - wDark, ts, wDark);
+          if (!BUILDING_EXTERIOR[ww]) g2.fillRect(dx, dy, wDark, ts);
+          if (!BUILDING_EXTERIOR[e]) g2.fillRect(dx + ts - wDark, dy, wDark, ts);
+          // dungeon walls: extra black outer pixel so the mass separates
+          // from even the lightest floor mortar
+          if (isDun) {
+            g2.fillStyle = "rgba(0,0,0,0.55)";
+            if (!BUILDING_EXTERIOR[n]) g2.fillRect(dx, dy, ts, 1);
+            if (!BUILDING_EXTERIOR[s]) g2.fillRect(dx, dy + ts - 1, ts, 1);
+            if (!BUILDING_EXTERIOR[ww]) g2.fillRect(dx, dy, 1, ts);
+            if (!BUILDING_EXTERIOR[e]) g2.fillRect(dx + ts - 1, dy, 1, ts);
+          }
+        } else if (GL && GL[t]) {
+          // pale lip on the walkable side facing a wall mass
+          const dunN = (n === 14), dunS = (s === 14), dunW = (ww === 14), dunE = (e === 14);
+          const anyN = BUILDING_EXTERIOR[n], anyS = BUILDING_EXTERIOR[s], anyW = BUILDING_EXTERIOR[ww], anyE = BUILDING_EXTERIOR[e];
+          if (anyN || anyS || anyW || anyE) {
+            const strong = dunN || dunS || dunW || dunE;
+            g2.fillStyle = strong ? "rgba(0,0,0,0.50)" : "rgba(0,0,0,0.30)";
+            if (anyN) g2.fillRect(dx, dy, ts, wLip);
+            if (anyS) g2.fillRect(dx, dy + ts - wLip, ts, wLip);
+            if (anyW) g2.fillRect(dx, dy, wLip, ts);
+            if (anyE) g2.fillRect(dx + ts - wLip, dy, wLip, ts);
+          }
+        }
       } catch (e2) {}
     }
+  }
+  // ---------- elevation relief (terrace shading, baked, zero per-frame cost) ----------
+  // Unlimited levels by design: each tile's integer level comes from
+  // World.elevationLevelAt (floor of a continuous, unbounded noise field, no
+  // storage, seed-stable). A tile lower than its neighbour takes a dark
+  // GRADIENT on the shared border — darkest right at the riser, fading out
+  // across the low tile — so slope direction reads at a glance: the dark
+  // edge always hugs the uphill side, the light side is always downhill.
+  // Corners shade too (a radial hug when only the diagonal neighbour rises),
+  // so terrace elbows read instead of notching light.
+  // Dark-side-only (never whole-tile brightness, never light lips) is what
+  // keeps unlimited levels safe: level 30 reads as 30 stacked shadow-ramps.
+  // Skipped for dungeons/coliseum (flat authored ground), whole building
+  // plot rects (walls, floors, lawn — the X-ray mask; a house sits on a flat
+  // pad, so no shadow ramp ever crosses it; collapsed rubble shades again),
+  // and standing water at any level (seas to mountain tarns render flat —
+  // water finds its level; shade levels still pin it below its banks so it
+  // never casts onto land).
+  // Everything else shades, including tree/lantern/bridge tiles: canopies
+  // composite over the shaded underlay in the bake, and the live canopy pass
+  // replays the same gradient over the crown sprite itself (clipped to
+  // painted pixels), so trees read as standing IN the slope, not floating
+  // above it.
+  function elevLevelAt(gx, gy) {
+    try {
+      if (window.World && window.World.elevationLevelAt) return window.World.elevationLevelAt(gx, gy) | 0;
+    } catch (e) {}
+    return 0;
+  }
+  // Shading level: the raw terrace level, except standing water (and
+  // bridges, which render as water) always sits BELOW neighbouring land.
+  // Raw noise can perch a lake/stream tile a step ABOVE its bank, and the
+  // relief pass would then ramp the LAND up to the water — water on a
+  // pedestal, casting shadow downhill. Clamp: water shade = min(raw,
+  // lowest neighbouring non-water level − 1). Open water with no land in
+  // its 8-ring keeps its raw level (seas stay flat via the level-0 skip
+  // below). Land keeps raw levels, so a water tile can never cast an
+  // elevation shadow onto land: the dark ramp always hugs the water side.
+  function shadeLevelAt(gx, gy) {
+    let raw = 0;
+    try { raw = elevLevelAt(gx, gy); } catch (e) { return 0; }
+    let t = -1;
+    try { t = tileAtGx(gx, gy); } catch (e) { return raw; }
+    if (t !== T.WATER && t !== T.DEEPWATER && t !== T.BRIDGE) return raw;
+    let best = null;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      let nt = -1;
+      try { nt = tileAtGx(gx + dx, gy + dy); } catch (e) { continue; }
+      if (nt == null || nt < 0) continue;
+      if (nt === T.WATER || nt === T.DEEPWATER || nt === T.BRIDGE) continue;
+      let nl = 0;
+      try { nl = elevLevelAt(gx + dx, gy + dy); } catch (e) { continue; }
+      if (best == null || nl < best) best = nl;
+    }
+    if (best == null) return raw;
+    const want = best - 1;
+    return want < raw ? want : raw;
+  }
+  // Visual weight of one relief step (m = higher - lower, capped at 3+):
+  // peak alpha at the riser + how far the gradient reaches into the low tile.
+  function reliefStepStyle(m) {
+    if (m >= 3) return [0.80, 0.62];
+    if (m === 2) return [0.68, 0.50];
+    return [0.58, 0.38];
+  }
+  // One edge gradient on g2: side 0=N (riser along the top edge), 1=S, 2=W,
+  // 3=E. Darkest at the riser, fading to transparent frac*size into the tile.
+  // size = ts for ground tiles, 32 for canopy sprite-space. Falls back to a
+  // flat strip if gradients are unavailable.
+  function reliefEdgeGradient(g2, dx, dy, size, side, peak, frac) {
+    const w = Math.max(2, Math.round(size * frac));
+    let gr = null;
+    try {
+      if (side === 0) gr = g2.createLinearGradient(0, dy, 0, dy + w);
+      else if (side === 1) gr = g2.createLinearGradient(0, dy + size, 0, dy + size - w);
+      else if (side === 2) gr = g2.createLinearGradient(dx, 0, dx + w, 0);
+      else gr = g2.createLinearGradient(dx + size, 0, dx + size - w, 0);
+    } catch (e) { gr = null; }
+    const c0 = "rgba(6,8,24," + peak.toFixed(3) + ")";
+    try {
+      if (!gr) {
+        g2.fillStyle = c0;
+        if (side === 0) g2.fillRect(dx, dy, size, w);
+        else if (side === 1) g2.fillRect(dx, dy + size - w, size, w);
+        else if (side === 2) g2.fillRect(dx, dy, w, size);
+        else g2.fillRect(dx + size - w, dy, w, size);
+        return;
+      }
+      gr.addColorStop(0, c0);
+      gr.addColorStop(1, "rgba(6,8,24,0)");
+      g2.fillStyle = gr;
+      if (side === 0) g2.fillRect(dx, dy, size, w);
+      else if (side === 1) g2.fillRect(dx, dy + size - w, size, w);
+      else if (side === 2) g2.fillRect(dx, dy, w, size);
+      else g2.fillRect(dx + size - w, dy, w, size);
+    } catch (e) {}
+  }
+  // One corner gradient on g2: corner 0=NW, 1=NE, 2=SW, 3=SE. A radial
+  // shadow hugging the corner point, fading to transparent w=frac*size out.
+  // Only called when NEITHER adjacent straight edge shades (those strips
+  // already overlap-darken the corner) — this fills the notch facing a
+  // purely diagonal rise. Same size convention as reliefEdgeGradient.
+  function reliefCornerGradient(g2, dx, dy, size, corner, peak, frac) {
+    const w = Math.max(2, Math.round(size * frac));
+    const cx = (corner === 0 || corner === 2) ? dx : dx + size;
+    const cy = (corner === 0 || corner === 1) ? dy : dy + size;
+    const qx = (corner === 0 || corner === 2) ? dx : dx + size - w;
+    const qy = (corner === 0 || corner === 1) ? dy : dy + size - w;
+    let gr = null;
+    try { gr = g2.createRadialGradient(cx, cy, 0, cx, cy, w); } catch (e) { gr = null; }
+    const c0 = "rgba(6,8,24," + peak.toFixed(3) + ")";
+    try {
+      if (!gr) {
+        g2.fillStyle = c0;
+        g2.fillRect(qx, qy, w, w);
+        return;
+      }
+      gr.addColorStop(0, c0);
+      gr.addColorStop(1, "rgba(6,8,24,0)");
+      g2.fillStyle = gr;
+      g2.fillRect(qx, qy, w, w);
+    } catch (e) {}
+  }
+  // Per-side drops [N,S,W,E,NW,NE,SW,SE] at (gx,gy), each 0 or 1..3
+  // (3 means 3+). Shared by the ground bake and the live canopy pass so
+  // crowns shade exactly like the ground under them.
+  function reliefDropsAt(gx, gy) {
+    try {
+      let seed = 0;
+      try { seed = window.World.getWorldSeed() >>> 0; } catch (e) {}
+      let mc = G._reliefDropCache;
+      if (!mc || G._reliefDropSeed !== seed) {
+        mc = G._reliefDropCache = new Map();
+        G._reliefDropSeed = seed;
+      }
+      const mk = gx + "," + gy;
+      const hit = mc.get(mk);
+      if (hit) return hit;
+      // Flat towns: canopy takes no relief either (matches the skipped ground
+      // bake above, so crowns sit IN the flat instead of shading over it).
+      try {
+        if (!(G.player && G.player.inDungeon) && window.World && window.World.settlementAt && window.World.settlementAt(gx, gy)) {
+          const z = [0, 0, 0, 0, 0, 0, 0, 0];
+          try { mc.set(mk, z); } catch (eC) {}
+          return z;
+        }
+      } catch (eS2) {}
+      if (mc.size > 4000) { try { mc.clear(); } catch (e) {} }
+      let h0 = 0, hn = 0, hs = 0, hw = 0, he = 0;
+      try {
+        h0 = shadeLevelAt(gx, gy);
+        hn = shadeLevelAt(gx, gy - 1);
+        hs = shadeLevelAt(gx, gy + 1);
+        hw = shadeLevelAt(gx - 1, gy);
+        he = shadeLevelAt(gx + 1, gy);
+      } catch (e) {}
+      const q = (v) => (v <= 0 ? 0 : v >= 3 ? 3 : v);
+      let out = [q(hn - h0), q(hs - h0), q(hw - h0), q(he - h0), 0, 0, 0, 0];
+      try {
+        out[4] = q(shadeLevelAt(gx - 1, gy - 1) - h0);
+        out[5] = q(shadeLevelAt(gx + 1, gy - 1) - h0);
+        out[6] = q(shadeLevelAt(gx - 1, gy + 1) - h0);
+        out[7] = q(shadeLevelAt(gx + 1, gy + 1) - h0);
+      } catch (e) {}
+      try { mc.set(mk, out); } catch (e) {}
+      return out;
+    } catch (e) {}
+    return [0, 0, 0, 0, 0, 0, 0, 0];
+  }
+  // Shaded canopy sprite (32x32 canvas) for a tree tile/variant + drop set,
+  // cached per atlas. The same edge + corner gradients as the ground bake,
+  // drawn with source-atop so only painted crown/trunk pixels darken —
+  // transparent pixels stay transparent and the baked ground shade shows
+  // through alone.
+  function shadedCanopySprite(atl, cell, ct, cidx, drops) {
+    try {
+      let cache = G._canopyShade;
+      if (!cache || G._canopyShadeAtl !== atl) {
+        cache = G._canopyShade = new Map();
+        G._canopyShadeAtl = atl;
+      }
+      const sig = drops[0] + drops[1] * 4 + drops[2] * 16 + drops[3] * 64 +
+        drops[4] * 256 + drops[5] * 1024 + drops[6] * 4096 + drops[7] * 16384;
+      const key = ct + ":" + cidx + ":" + sig;
+      let hit = null;
+      try { hit = cache.get(key); } catch (e) {}
+      if (hit) return hit;
+      if (cache.size > 900) { try { cache.clear(); } catch (e) {} }
+      const cv = document.createElement("canvas");
+      cv.width = 32; cv.height = 32;
+      const g = cv.getContext("2d");
+      try { g.imageSmoothingEnabled = false; } catch (e) {}
+      try { g.drawImage(atl.cv, cell.sx, cell.sy, 32, 32, 0, 0, 32, 32); } catch (e) { return null; }
+      try {
+        g.globalCompositeOperation = "source-atop";
+        for (let side = 0; side < 4; side++) {
+          const m = drops[side];
+          if (!m) continue;
+          const st = reliefStepStyle(m);
+          reliefEdgeGradient(g, 0, 0, 32, side, st[0], st[1]);
+        }
+        // corners mirror the bake: only when neither adjacent edge shades.
+        // drops layout: [N,S,W,E,NW,NE,SW,SE]; corner c uses orthogonals
+        // (N|W)=0,2 (N|E)=0,3 (S|W)=1,2 (S|E)=1,3.
+        const adj = [[0, 2], [0, 3], [1, 2], [1, 3]];
+        for (let c = 0; c < 4; c++) {
+          const m = drops[4 + c];
+          if (!m) continue;
+          if (drops[adj[c][0]] || drops[adj[c][1]]) continue;
+          const st = reliefStepStyle(m);
+          reliefCornerGradient(g, 0, 0, 32, c, st[0], st[1]);
+        }
+        g.globalCompositeOperation = "source-over";
+      } catch (e) { try { g.globalCompositeOperation = "source-over"; } catch (e2) {} }
+      try { cache.set(key, cv); } catch (e) {}
+      return cv;
+    } catch (e) { return null; }
+  }
+  function drawReliefShading(g2, gx0, gy0, gx1, gy1, ts, gox, goy, pad) {
+    try {
+      if (G.player && G.player.inDungeon) return;
+      try { if (G.mode === "coliseum") return; } catch (e) {}
+      if (!window.World || !window.World.elevationLevelAt) return;
+      const w = gx1 - gx0 + 1, h = gy1 - gy0 + 1;
+      if (w <= 0 || h <= 0 || w * h > 20000) return;
+      const W2 = w + 2;
+      const L = new Int16Array(W2 * (h + 2));
+      for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+        let lv = 0;
+        try { lv = shadeLevelAt(gx0 + x, gy0 + y); } catch (e) { lv = 0; }
+        L[(y + 1) * W2 + (x + 1)] = lv;
+      }
+      for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+        let t = -1;
+        try { t = tileAtGx(gx, gy); } catch (e) { continue; }
+        if (t == null || t < 0) continue;
+        if (BUILDING_EXTERIOR[t]) continue;
+        // Buildings sit on a flat pad: the whole plot rect (walls, floors,
+        // lawn — the X-ray mask) takes no relief, so no shadow ramp ever
+        // crosses a house. Collapsed rubble is ground again, so it shades.
+        // (Kept beside the id check: ring walls and the like are building
+        // art that belongs to no plot rect.)
+        try {
+          if (window.Buildings && window.Buildings.buildingRectAt) {
+            const b = window.Buildings.buildingRectAt(gx, gy);
+            if (b && !(window.Buildings.buildingCollapsed && window.Buildings.buildingCollapsed(b))) continue;
+          }
+        } catch (eB) {}
+        // standing water renders flat at every level — seas, lakes, mountain
+        // tarns alike. Shade levels still pin it below its banks (so it can
+        // never ramp the land up to itself), but no terrace gradient is ever
+        // drawn ON water; the shore-shadow lip + foam carry the depth cue.
+        if (t === 5 || t === 6) continue;
+        // Flat towns: built ground takes no relief either (elevation already
+        // pins to 0 there — this also hides the rim step where the blend
+        // apron meets the walls, so streets and plazas read perfectly flat).
+        try {
+          if (!(G.player && G.player.inDungeon) && window.World && window.World.settlementAt && window.World.settlementAt(gx, gy)) continue;
+        } catch (eS) {}
+        const lx = gx - gx0, ly = gy - gy0;
+        const c = (lx + 1) + (ly + 1) * W2;
+        const h0 = L[c];
+        const hn = L[c - W2], hs = L[c + W2], hw = L[c - 1], he = L[c + 1];
+        const hnw = L[c - W2 - 1], hne = L[c - W2 + 1];
+        const hsw = L[c + W2 - 1], hse = L[c + W2 + 1];
+        if (h0 === hn && h0 === hs && h0 === hw && h0 === he &&
+            h0 === hnw && h0 === hne && h0 === hsw && h0 === hse) continue;
+        const dx = gx * ts + gox + pad, dy = gy * ts + goy + pad;
+        const edges = [[hn, 0], [hs, 1], [hw, 2], [he, 3]];
+        for (let ei = 0; ei < 4; ei++) {
+          const hN = edges[ei][0], side = edges[ei][1];
+          if (h0 >= hN) continue; // dark side only: low ground ramps up to the rise
+          let m = hN - h0;
+          if (m > 3) m = 3;
+          const st = reliefStepStyle(m);
+          reliefEdgeGradient(g2, dx, dy, ts, side, st[0], st[1]);
+        }
+        // corners: only when NEITHER adjacent straight edge shades (their
+        // strips already overlap-darken that corner) — fills the notch facing
+        // a purely diagonal rise so terrace elbows read instead of glowing.
+        const corners = [[hnw, hn, hw, 0], [hne, hn, he, 1], [hsw, hs, hw, 2], [hse, hs, he, 3]];
+        for (let ci = 0; ci < 4; ci++) {
+          const hC = corners[ci][0];
+          if (h0 >= hC) continue;
+          if (corners[ci][1] > h0 || corners[ci][2] > h0) continue;
+          let m = hC - h0;
+          if (m > 3) m = 3;
+          const st = reliefStepStyle(m);
+          reliefCornerGradient(g2, dx, dy, ts, corners[ci][3], st[0], st[1]);
+        }
+      }
+    } catch (e) {}
+  }
+  // ---------- shallow water over walkable dungeon ground ----------
+  // Waterlogged delves (flooded / wreck / leviathan / glacier — the same set
+  // that already drifts the current) keep their collision exactly as-is, but
+  // every walkable ground tile wears a thin animated water skin: a slightly
+  // bluish translucent mask plus the SAME drifting current motifs + glints
+  // real water uses, so floors read as shallow water without becoming water.
+  const SHALLOW_WATER_DUNGEON_THEMES = { flooded: 1, wreck: 1, leviathan: 1, glacier: 1 };
+  function isShallowWaterDungeon() {
+    try {
+      if (!G.player || !G.player.inDungeon || !G.dungeon) return false;
+      const th = G.dungeon.theme;
+      return !!(th && SHALLOW_WATER_DUNGEON_THEMES[th]);
+    } catch (e) { return false; }
+  }
+  function isShallowGroundTile(t) {
+    if (t == null || t < 0) return false;
+    if (t === 5 || t === 6 || t === 16 || t === 19 || t === 33) return false;
+    try {
+      if (window.World && window.World.isSolidTile && window.World.isSolidTile(t)) return false;
+    } catch (e) {
+      try { if (window.CFG && window.CFG.SOLID && window.CFG.SOLID.has(t)) return false; } catch (e2) {}
+    }
+    return true;
+  }
+  function drawShallowWaterFX(ctx, ts, ox, oy, gx0, gy0, gx1, gy1, Wpx, Hpx) {
+    try {
+      if (!isShallowWaterDungeon()) return;
+      const now = performance.now() / 1000;
+      let Sp = null;
+      try { Sp = window.Sprites; } catch (e) { Sp = null; }
+      let maskBase = "rgba(30,90,170,0.52)";
+      try {
+        const th = G.dungeon && G.dungeon.theme;
+        if (th === "leviathan") maskBase = "rgba(20,70,150,0.55)";
+        else if (th === "glacier") maskBase = "rgba(60,120,200,0.50)";
+        else if (th === "wreck") maskBase = "rgba(25,85,165,0.53)";
+      } catch (e) {}
+      const lineH = Math.max(1, Math.round(ts * 0.045));
+      const sp = ts * 0.09;
+      for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+        let t = -1;
+        try { t = tileAtGx(gx, gy); } catch (e) { continue; }
+        if (!isShallowGroundTile(t)) continue;
+        const dx = gx * ts + ox, dy = gy * ts + oy;
+        if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+        // bluish mask: thin water skin over the ground bake (translucent so
+        // planks / sand / ice / bone still read through).
+        try {
+          ctx.fillStyle = maskBase;
+          ctx.fillRect(dx, dy, ts, ts);
+        } catch (eF) {}
+        // thin white + blue current lines: 3 drifting horizontals per tile,
+        // deterministic per tile so neighbours never sync into stripes.
+        try {
+          let h = (Math.imul(gx | 0, 374761393) + Math.imul(gy | 0, 668265263)) | 0;
+          h = Math.imul(h ^ (h >>> 13), 1274126177);
+          h ^= h >>> 16;
+          const hu = (h >>> 0);
+          const phase = (hu % 100) / 100 * ts;
+          const drift = (now * sp + phase) % ts;
+          const cols = ["rgba(235,248,255,0.72)", "rgba(127,196,255,0.60)", "rgba(70,140,220,0.55)"];
+          for (let i = 0; i < 3; i++) {
+            const yJ = ((hu >> (i * 5 + 3)) % 100) / 100;
+            const yy = dy + ts * (0.22 + i * 0.28 + yJ * 0.10);
+            if (yy < dy + 1 || yy > dy + ts - lineH - 1) continue;
+            const x0 = ((hu >> (i * 7 + 1)) % 100) / 100 * ts;
+            const len = ts * (0.28 + (((hu >> (i * 3 + 5)) % 100) / 100) * 0.38);
+            let sx = dx + ((x0 + drift) % ts);
+            const drawSeg = (ax, w) => {
+              if (w <= 0) return;
+              ctx.fillStyle = cols[i % 3];
+              ctx.fillRect(ax, yy, w, lineH);
+              // darker blue foot just below, so the bright line reads as a crest
+              if (yy + lineH < dy + ts) {
+                ctx.fillStyle = "rgba(18,60,120,0.42)";
+                ctx.fillRect(ax, yy + lineH, w, Math.max(1, Math.round(lineH * 0.7)));
+              }
+            };
+            if (sx + len <= dx + ts) drawSeg(sx, len);
+            else { drawSeg(sx, dx + ts - sx); drawSeg(dx, len - (dx + ts - sx)); }
+          }
+        } catch (eL) {}
+        // extra current texture + twinkling glints, same art as real water.
+        try {
+          if (Sp && Sp.drawWaterMotifs) Sp.drawWaterMotifs(ctx, 5, gx, gy, dx, dy, ts, now);
+        } catch (eM) {}
+      }
+    } catch (e) { try { ctx.globalAlpha = 1; } catch (e2) {} }
   }
   // ---------- water liveliness ----------
   // Animated water overlay (drawn per-frame over the static ground bake, under
@@ -486,52 +1065,22 @@ window.Game = (() => {
     if (!ent || typeof ent !== "object") return ent;
     try {
       const c = { ...ent, targetRef: null };
-      // Volatile combat timers use performance.now() timestamps, which reset
-      // to ~0 on every page load. Persisting them would lock spells/buffs for
-      // minutes after loading (e.g. fireball unusable with no feedback).
-      // Cooldowns/buffs/short stuns never survive a save — fresh on load.
-      c.cooldowns = {};
-      c.buffs = {};
-      c.waveRide = null;
-      c.feint = null;
-      c.slowUntil = 0; c.burnUntil = 0; c.burnTick = 0;
-      c._statusFlashUntil = 0;
-      c.hostileUntil = 0; c.atkCd = 0; c.aidCd = 0;
-      // Hit-flash / attack-pose / death-fall are performance.now()
-      // timestamps too: a save written mid-flash would otherwise reload as
-      // a near-permanent white box — the stale hurtUntil stays ahead of the
-      // fresh page clock, so the hit flash never ends. Fresh on load.
-      c.hurtUntil = 0; c.hurtAng = 0;
-      c.atkUntil = 0; c.atkKind = null; c.atkDur = 0;
-      c._deadAt = 0; c._statusFlashColor = null;
-      // Combat statuses never survive a save — same as buffs/cooldowns
-      // (their untils are page-clocked, so a reload would lock them on).
-      c.status = {};
+      // Session-clocked combat timers reset to ~0 on every page load, so a
+      // persisted absolute would reload as "still active" for minutes with
+      // zero feedback (stuck root, phantom guard, permanent slow...).
+      // Cooldowns/buffs/statuses/short stuns never survive a save — the one
+      // canonical volatile list lives in window.Time (fresh on load).
+      try { if (window.Time) window.Time.zeroVolatile(c); } catch (eT0) {}
       // Tames ride inside the player record (shallow copy shares the array),
       // so the same volatile timers live on each beast — clean them too.
       try {
         if (Array.isArray(c.tames)) c.tames = c.tames.map(t => {
           if (!t || typeof t !== "object") return t;
           const b = { ...t, targetRef: null };
-          b.cooldowns = {}; b.buffs = {};
-          b.slowUntil = 0; b.burnUntil = 0; b.burnTick = 0;
-          b._statusFlashUntil = 0;
-          b.hostileUntil = 0; b.atkCd = 0; b.aidCd = 0;
-          b.parryUntil = 0; b.parryCdUntil = 0; b.reflectUntil = 0;
-          b.hurtUntil = 0; b.hurtAng = 0;
-          b.atkUntil = 0; b.atkKind = null; b.atkDur = 0;
-          b._deadAt = 0; b._statusFlashColor = null;
-          b.status = {};
+          try { if (window.Time) window.Time.zeroVolatile(b); } catch (eT1) {}
           return b;
         });
       } catch (eT) { }
-      // Parry/mirror timers are performance.now()/1000 timestamps (seconds
-      // since page load). A save written with a guard window open would
-      // otherwise reload it as a near-permanent phantom guard: the stale
-      // parryUntil stays ahead of the fresh page clock, so every frontal hit
-      // shows 🛡️ PARRY with no Q pressed (and the stale parryCdUntil blocks
-      // real Q guards, so it never self-clears). Never persist them.
-      c.parryUntil = 0; c.parryCdUntil = 0; c.reflectUntil = 0;
       return c;
     } catch (e) { return ent; }
   }
@@ -541,6 +1090,10 @@ window.Game = (() => {
   // store and wedge it (every later write waits behind the pile forever).
   // Concurrent callers now share the single in-flight save instead.
   let saveInFlight = null;
+  // Last full chunk-store key-scan (saveGame verification below): keys()
+  // walks the whole store, so its cost grows linearly with explored area.
+  // Throttled — the per-save single-get read-back still verifies every save.
+  let lastChunkVerifyAt = 0;
   // ---------- autosave interval (player setting, all worlds; default 60s) ----------
   const AUTOSAVE_KEY = "emberhold-autosave-v1";
   const AUTOSAVE_CHOICES = [0, 15, 30, 60, 120, 300]; // seconds; 0 = manual saves only
@@ -578,6 +1131,17 @@ window.Game = (() => {
     async function saveAllNpcs() {
       const list = G.npcs || [];
       let failed = 0;
+      // Single-threaded mode: one IndexedDB write at a time instead of
+      // 8-wide batches — slower saves, zero parallel store load.
+      let single = false;
+      try { single = !!(window.Threads && window.Threads.isSingleThreaded && window.Threads.isSingleThreaded()); } catch (eS) { }
+      if (single) {
+        for (const n of list) {
+          try { await window.World.saveNpc(n); }
+          catch (e) { failed++; }
+        }
+        return failed;
+      }
       for (let i = 0; i < list.length; i += 8) {
         const batch = list.slice(i, i + 8);
         const res = await Promise.allSettled(batch.map(n => window.World.saveNpc(n)));
@@ -634,12 +1198,19 @@ window.Game = (() => {
       const ok = await window.World.saveSlotData(slot, data);
       if (!ok) throw new Error("storage write failed");
       // verify the write actually landed before claiming success (hero +
-      // world-chunk stores, not just the hero record)
+      // world-chunk stores, not just the hero record). The single-get
+      // read-back runs every save; the full key-scan below walks the whole
+      // store (linear in explored area — 100ms+ on big worlds), so it runs
+      // at most once per 5 minutes and on manual saves.
       const back = await window.World.loadSlotData(slot);
       if (!back || !back.player) throw new Error("write verification failed");
       try {
-        const chunkCount = await window.World.countChunks(slot);
-        if (chunkCount < 0) throw new Error("chunk store unreadable");
+        const nowV = Date.now();
+        if (!silent || nowV - lastChunkVerifyAt > 5 * 60 * 1000) {
+          lastChunkVerifyAt = nowV;
+          const chunkCount = await window.World.countChunks(slot);
+          if (chunkCount < 0) throw new Error("chunk store unreadable");
+        }
       } catch (e2) { throw new Error("write verification failed"); }
       if (npcFailed) throw new Error(npcFailed + " npc writes failed");
       G.lastSave = Date.now();
@@ -681,6 +1252,7 @@ window.Game = (() => {
     if (!old || !old.player) return null;
     const keepDay = (typeof old.player.dayTime === "number" && isFinite(old.player.dayTime)) ? old.player.dayTime : 8 * 60;
     const keepSpawnType = old.player.spawnType, keepSpawnName = old.player.spawnName;
+    const keepSeed = (old.player.worldSeed >>> 0) || 0, keepSeedText = (typeof old.player.worldSeedText === "string" && old.player.worldSeedText) ? old.player.worldSeedText : String(keepSeed >>> 0);
     if (currentSlot() !== slot) setCurrentSlot(slot);
     else { try { window.World.setSlot(slot); } catch (e) { } }
     let ep0 = 0; try { ep0 = window.World.slotEpoch(); } catch (e) { }
@@ -693,6 +1265,10 @@ window.Game = (() => {
     try {
       if (keepSpawnType) G.player.spawnType = keepSpawnType;
       if (keepSpawnName) G.player.spawnName = keepSpawnName;
+      // v36: same world => same seed (reincarnation never re-rolls ground).
+      G.player.worldSeed = keepSeed >>> 0; G.player.worldSeedText = keepSeedText;
+      try { if (window.World.noteSlotSeed) window.World.noteSlotSeed(slot, G.player.worldSeed); } catch (e2) {}
+      try { if (window.World.setWorldSeed) window.World.setWorldSeed(G.player.worldSeed); } catch (e2) {}
     } catch (e) { }
     try { G.player.seenPlaces = G.player.spawnName ? [G.player.spawnName] : []; } catch (e) { }
     G.player.x = 2.5; G.player.y = 4.5; G.player.inDungeon = null;
@@ -713,30 +1289,70 @@ window.Game = (() => {
     const target = slot;
     const d = await window.World.loadSlotData(slot);
     if (!d || !d.player) return null;
+    // Note this slot's spawn identity BEFORE switching: chunk bakes read the
+    // origin through it, and any bake landing after the switch but before the
+    // hero swap would otherwise use the previous slot's hero (v33 race fix).
+    try { if (window.World.noteSlotSpawn) window.World.noteSlotSpawn(slot, d.player.spawnType, d.player.spawnName); } catch (e) {}
+    // v36: same for the world seed — the bake salt follows the slot, and
+    // legacy saves predate seeds (default 0 = legacy ground).
+    try {
+      if (d.player.worldSeed == null) { d.player.worldSeed = 0; d.player.worldSeedText = "0"; }
+      if (window.World.noteSlotSeed) window.World.noteSlotSeed(slot, d.player.worldSeed);
+    } catch (e) {}
     // Switch to the target world BEFORE pulling world data in — the old code
     // aborted here whenever the target wasn't already the active slot, so
     // only reloading the current slot ever worked ("Slot N is empty" for
     // every other slot). The stillHere() epoch guards below still abort a
     // load whose world stops being current mid-flight.
     setCurrentSlot(slot);
+    // The slot switch applies the noted seed (setSlot does it too — this
+    // covers the already-active-slot reload path, where setSlot early-outs).
+    try { if (window.World.setWorldSeed) window.World.setWorldSeed(d.player.worldSeed >>> 0); } catch (e) {}
     // v19 world rebuild: pre-v26 saves get fresh ground (v26: alien hell +
     // blooming heaven generation) —
    // the hero record itself is preserved, only world position resets. Runs
-   // before the mem merge below so no old-world chunk can leak into the new
-   // world. Terrain only: chunks + delves are dropped, every NPC and all
-   // player progression (party, torches, known places, explored fog) stay.
-   let worldRebuilt = false;
-   try {
-     const wv = (d.v | 0) || 0;
-     const st = d.player && d.player.spawnType;
-     const def = window.World && window.World.SETTLE_DEF;
-      if (wv < 26 || !st || st === "spawn" || !(def && def[st])) {
-        if (window.World && window.World.rebuildOldWorld) {
-          worldRebuilt = await window.World.rebuildOldWorld(slot, d.player);
-        }
-        try { d.v = window.CFG.SAVE_VERSION; } catch (e2) { }
-      }
-    } catch (e) { }
+    // before the mem merge below so no old-world chunk can leak into the new
+    // world. Terrain only: chunks + delves are dropped, every NPC and all
+    // player progression (party, torches, known places, explored fog) stay.
+    let worldRebuilt = false;
+    try {
+      const wv = (d.v | 0) || 0;
+      const st = d.player && d.player.spawnType;
+      const def = window.World && window.World.SETTLE_DEF;
+       // v28: hell-castle buildings bake walls again (castleTile
+       // pre-pass no longer paves over them) — old saves rebuild once.
+       // v29: biome blobs go vast in all three dims (surface frequencies
+       // cut ~3x, hell/heaven switch from per-tile hash confetti to smooth
+       // low-frequency fbm) + desert mirage castles — old saves rebuild once.
+       // v30: the worker biome mirror is synced to the vast mainland
+       // (worker wilds baked the old small-biome map) + mirage POIs roll in
+       // worker wilds too — early-v29 ground rebuilds once.
+       // v31: the desert mask goes ~2x wider (frequency halved, threshold
+       // 0.60 -> 0.58) so deserts bake as multi-screen dune seas — old
+       // saves rebuild once.
+       // v32: rares go common — metros up, dungeon mouths 7%, mirage 35%,
+       // leviathan doubled — old saves rebuild once.
+       // v33: pre-stamp worker wilderness baked the origin as default "town"
+       // ground (non-town spawns kept town dirt under their own buildings) —
+       // old saves rebuild once.
+       // v34: town ground rebuild — old saves rebuild once.
+       // v35: mirage castles go rare (35% -> ~12% of desert chunks) — old
+       // saves rebuild once.
+       // v36: world seeds (same seed => same world) — old saves rebuild once.
+       // v37: forced terrain rebuild (heals mixed-seed patchwork) — old saves rebuild once.
+       // v38: capitals hold ONE culture-matched center castle (was a scattered castle quarter) — old saves rebuild once.
+       // v39: 20x20 partitioned center castles in 24x24 walled gardens (+2 elevation) — old saves rebuild once.
+       // v40: 30x30 walled gardens (4-wide grass/flower pad, +2 elevation) — old saves rebuild once.
+// v41: capitals embody one hearth culture (large village/sakura town/... around their own castle; new steppe/mesa keeps) — old saves rebuild once.
+// v42: formal castle gardens (patterned flower parterre ring in the 30x30 garden; slimmer center-castle exterior + painted grounds) — old saves rebuild once.
+// v43: the Castles of Sin leave the overworld (each Mistress holds court on a hell delve's last floor) — old saves rebuild once.
+       if (wv < 43 || !st || st === "spawn" || !(def && def[st])) {
+         if (window.World && window.World.rebuildOldWorld) {
+           worldRebuilt = await window.World.rebuildOldWorld(slot, d.player);
+         }
+         try { d.v = window.CFG.SAVE_VERSION; } catch (e2) { }
+       }
+     } catch (e) { }
     // singleplayer map fix: pull stored-but-unloaded chunks/npcs into mem so
     // the Known world lists far explored hearths (not just nearby chunks)
     try { if (window.World.ensureMemLoaded) await window.World.ensureMemLoaded(); } catch (e) { }
@@ -746,47 +1362,20 @@ window.Game = (() => {
       catch (e) { return currentSlot() === target; }
     };
     G.player = d.player;
-    try { G.player.techFocus = null; } catch (e) { }
-    try { G.player.waveRide = null; } catch (e) { }
-    try { G.player.feint = null; } catch (e) { }
+    // Session-clocked timers reset to ~0 on every page load, so any absolute
+    // carried by the save (old or new) reads as still-active for minutes.
+    // The canonical volatile list in window.Time covers every family at once
+    // (root/guard/parry/slow/channel/spin/crack/push/cooldowns/buffs/status)
+    // plus a sweep for unknown *Until keys — fresh on load, always.
+    try { if (window.Time) { window.Time.zeroVolatile(G.player); window.Time.sanitizeTimers(G.player); } } catch (e) { }
     try { window.Entities.migratePlayer(G.player); } catch (e) { }
-    // Old saves persisted absolute performance.now() combat timers, which
-    // reset on reload and would otherwise lock spells (e.g. fireball) for
-    // minutes with no feedback. Drop them — spells come back fresh on load.
     try {
-      G.player.cooldowns = {};
-      G.player.buffs = {};
-      G.player.slowUntil = 0; G.player.burnUntil = 0; G.player.burnTick = 0;
-      G.player.hostileUntil = 0; G.player.atkCd = 0; G.player.aidCd = 0;
-      G.player.targetRef = null;
-      // Repairs saves written mid-flash / mid-swing / mid-status before
-      // those timers were stripped at save time: stale performance.now()
-      // values would otherwise come back as a near-permanent white box
-      // (hit flash), a stuck attack pose, or locked-on statuses.
-      try {
-        G.player.hurtUntil = 0; G.player.hurtAng = 0;
-        G.player.atkUntil = 0; G.player.atkKind = null; G.player.atkDur = 0;
-        G.player._deadAt = 0;
-        G.player._statusFlashUntil = 0; G.player._statusFlashColor = null;
-        G.player.status = {};
-        if (Array.isArray(G.player.tames)) for (const t of G.player.tames) {
+      if (window.Time && Array.isArray(G.player.tames)) {
+        for (const t of G.player.tames) {
           if (!t || typeof t !== "object") continue;
-          t.hurtUntil = 0; t.hurtAng = 0;
-          t.atkUntil = 0; t.atkKind = null; t.atkDur = 0;
-          t._deadAt = 0;
-          t._statusFlashUntil = 0; t._statusFlashColor = null;
-          t.cooldowns = {}; t.buffs = {};
-          t.slowUntil = 0; t.burnUntil = 0; t.burnTick = 0;
-          t.hostileUntil = 0; t.atkCd = 0; t.aidCd = 0;
-          t.parryUntil = 0; t.parryCdUntil = 0; t.reflectUntil = 0;
-          t.targetRef = null;
-          t.status = {};
+          try { window.Time.zeroVolatile(t); window.Time.sanitizeTimers(t); } catch (eT) {}
         }
-      } catch (eOld) { }
-      // Repairs saves written before parry/mirror timers were stripped at
-      // save time: stale performance.now()-based values would otherwise come
-      // back as a phantom guard (frontal hits parried with no Q pressed).
-      G.player.parryUntil = 0; G.player.parryCdUntil = 0; G.player.reflectUntil = 0;
+      }
     } catch (e) { }
     // restore the clock + planted torches (old saves start on a fresh morning)
     G.dayTime = (typeof G.player.dayTime === "number" && isFinite(G.player.dayTime)) ? G.player.dayTime : 8 * 60;
@@ -832,13 +1421,12 @@ window.Game = (() => {
       } catch (e) { }
     }
     G.explored = new Set(d.explored || []);
-    // v19: a rebuilt world drops its old hell fog (retired continent coords).
+    // Stay-put rebuilds keep every fog key: the new ground bakes under the
+    // old footsteps, so the explored shape + remembered pins carry over.
+    // (The retired-continent hell wipe is long over — modern dims mirror
+    // coordinates, so hell/heaven fog stays valid too.)
     try {
-      if (worldRebuilt) {
-        for (const k of [...G.explored]) {
-          if (typeof k === "string" && k.charAt(0) === "h") G.explored.delete(k);
-        }
-      }
+      if (window.World && window.World.seedHearthIdxFromMem) window.World.seedHearthIdxFromMem();
     } catch (e) {}
     G.mobs = []; G.projectiles = []; G.hazards = []; G.orbs = []; G.npcs = []; G.shadowClones = [];
     G.dungeon = null; G.bossSpawned = false; G.chunks = new Map();
@@ -856,6 +1444,17 @@ window.Game = (() => {
     if (!stillHere()) return null;
     await refreshNpcCache();
     if (!stillHere()) return null;
+    // Root Hollow: a save loaded inside the grove never walks the travel
+    // path, so settle the spirit villagers here too (idempotent — existing
+    // villagers are kept, displaced ones re-seated to the regrown Hollow).
+    try { if (window.Grove) window.Grove.onEnterFloor(); } catch (e) { }
+    // roster heal: re-link companions flagged inParty but missing from
+    // p.party (their panel icons + summon + Party menu read the roster, the
+    // follow AI reads the flags) and persist the repair quietly.
+    try {
+      const fixed = healPartyRoster();
+      if (fixed) { try { await saveGame(true); } catch (e) { } }
+    } catch (e) { }
     // one beast travels with you: lodge the old trailing pack (migration for
     // saves from the herd-follow days — beasts keep levels, nothing is lost)
     try {
@@ -916,19 +1515,30 @@ window.Game = (() => {
     G.cam.x = G.player.x * TILE * viewZoom(); G.cam.y = G.player.y * TILE * viewZoom();
     try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) { }
     if (worldRebuilt) {
+      // Stay-put landing: the regen kept the hero's coordinates, but the new
+      // bake may have walls/water there — settle onto walkable ground near
+      // the old footing (dead heroes already respawned above; skip them).
       // Preserved party members were re-anchored at the hero pre-chunks;
       // snap the living ones onto walkable ground beside the final spot.
+      try {
+        if (!wasDeadOnLoad && !(G.player.hp <= 0)) {
+          try {
+            const s = await safeTownLanding(G.player.x, G.player.y);
+            if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) { G.player.x = s.x; G.player.y = s.y; }
+            try { await ensureChunks(); } catch (e2) { }
+          } catch (eV) { }
+        }
+      } catch (e) { }
       try { gatherParty(); } catch (e) { }
       try { await saveGame(true); } catch (e) { }
       try {
-        const nm = (G.player && G.player.spawnName) || "the starting town";
         const nParty = (G.player && G.player.party && G.player.party.length) || 0;
-        window.UI.toast("🌍 World rebuilt with the new construction — " + nm + " rises anew. Your hero, gear, beasts" + (nParty ? " and " + nParty + " companion" + (nParty === 1 ? "" : "s") : "") + " made the journey intact.", 8000);
+        window.UI.toast("🌍 World rebuilt with the new construction — new ground under your feet, same place, same map. Your hero, gear, beasts" + (nParty ? " and " + nParty + " companion" + (nParty === 1 ? "" : "s") : "") + " made the journey intact.", 8000);
       } catch (e) { }
     }
     return d;
   }
-  async function newGame(name, slot, appearance = null, tint = null, gender = null) {
+  async function newGame(name, slot, appearance = null, tint = null, gender = null, seedText = null) {
     // Fresh frontier for ONE slot: wipe only that slot's world so other slots survive.
     slot = String(slot || currentSlot() || "1"); if (!/^[1-5P]$/.test(slot)) slot = "1";
     const target = slot;
@@ -956,21 +1566,43 @@ window.Game = (() => {
     try { if (window.World && window.World.setDim) window.World.setDim("surf"); } catch (e) { }
     // new heroes always start with 100g — no race/outfit/tint/gender bonus
     try { G.player.gold = 100; } catch (e) { }
-    // Found the starting town as a random kind of hearth with its own name
-    // (never Emberhold — that's the name of the game). Stored on the player
-    // so the choice persists with the save.
+    // v36 world seeds: the same seed string bakes the same world on any
+    // machine (same terrain + same spawn hearth). Blank/empty => fresh
+    // random seed (shown as base36). The uint salt lives on the player; the
+    // display text is what the user typed (or the generated shorthand).
     try {
-      const types = (window.CFG && window.CFG.SPAWN_TYPES) || ["town"];
-      const st = types[(Math.random() * types.length) | 0] || "town";
-      G.player.spawnType = st;
-      try {
-        G.player.spawnName = (window.Names && window.Names.settlement(st, (Math.random() * 0x7fffffff) | 0)) || st;
-      } catch (e) {
-        const pools = (window.CFG && window.CFG.SPAWN_NAMES) || {};
-        const pool = (pools[st] && pools[st].length) ? pools[st] : [st];
-        G.player.spawnName = pool[(Math.random() * pool.length) | 0] || st;
+      let disp = (seedText == null ? "" : String(seedText)).trim().slice(0, 32);
+      let uint = 0;
+      if (disp) {
+        try { uint = window.World.hashSeedStr(disp) >>> 0; } catch (e2) {
+          uint = 0;
+          for (let i = 0; i < disp.length; i++) uint = (Math.imul(uint ^ disp.charCodeAt(i), 16777619)) >>> 0;
+        }
+        if (!uint) uint = 1;
+      } else {
+        try {
+          if (window.crypto && window.crypto.getRandomValues) {
+            const a = new Uint32Array(1); window.crypto.getRandomValues(a); uint = a[0] >>> 0;
+          } else uint = (Math.random() * 0xFFFFFFFF) >>> 0;
+        } catch (e2) { uint = (Math.random() * 0xFFFFFFFF) >>> 0; }
+        if (!uint) uint = 1;
+        disp = uint.toString(36);
       }
-    } catch (e) { try { G.player.spawnType = "town"; G.player.spawnName = "Cinderford"; } catch (e2) { } }
+      G.player.worldSeed = uint >>> 0;
+      G.player.worldSeedText = disp;
+      try { if (window.World.noteSlotSeed) window.World.noteSlotSeed(target, G.player.worldSeed); } catch (e2) {}
+      try { if (window.World.setWorldSeed) window.World.setWorldSeed(G.player.worldSeed); } catch (e2) {}
+      // Spawn hearth derives from the seed (same seed => same spawn kind),
+      // never an independent random roll.
+      try {
+        const sf = window.World.spawnForSeed(G.player.worldSeed);
+        G.player.spawnType = sf.type; G.player.spawnName = sf.name;
+      } catch (e2) { G.player.spawnType = "town"; G.player.spawnName = "Cinderford"; }
+    } catch (e) {
+      try { G.player.spawnType = "town"; G.player.spawnName = "Cinderford"; } catch (e2) { }
+      try { G.player.worldSeed = 0; G.player.worldSeedText = "0"; } catch (e2) {}
+    }
+    try { if (window.World.noteSlotSpawn) window.World.noteSlotSpawn(target, G.player.spawnType, G.player.spawnName); } catch (e) {}
     try { G.player.seenPlaces = [G.player.spawnName]; } catch (e) { }
     freshSpawnSnap = true; // startPlaying settles the player onto walkable ground
    G.player.x = 2.5; G.player.y = 4.5; G.player.inDungeon = null;
@@ -995,7 +1627,9 @@ window.Game = (() => {
   // backlog. Concurrent callers now share the single in-flight run.
   let ensureInFlight = null;
   async function ensureChunks() {
-    if (ensureInFlight) { try { await ensureInFlight; } catch (e) { } return; }
+    // A slow batch must never starve a fresh position: drain any in-flight
+    // run, then re-scan from the CURRENT player chunk instead of returning.
+    while (ensureInFlight) { try { await ensureInFlight; } catch (e) { } }
     const run = (async () => {
     if (G.player.inDungeon) return;
     const mySlot = currentSlot();
@@ -1006,11 +1640,19 @@ window.Game = (() => {
     };
     // v18: stream the hero's dimension; World mirrors it for every bake.
     const dim = syncWorldDim();
+    // Any chunk stamped for another dimension is stale ground (some teleports
+    // switch dims without clearing): evict before streaming so a surf chunk
+    // can never render under hell/heaven, or vice versa.
+    try {
+      for (const [k, ch] of G.chunks) {
+        if (ch && ch.dim && ch.dim !== dim) G.chunks.delete(k);
+      }
+    } catch (e) {}
     const { cx, cy } = playerChunk();
     // viewer bubbles: the host keeps ground under EVERY overworld viewer
     // (self + fresh remotes), not just itself — a joiner walking elsewhere
     // still gets chunks, spawns and sims streamed to them. Joiners (and
-    // delvers) keep the classic 3x3 around themselves only.
+    // delvers) keep the classic 5x5 around themselves only.
     // v18: same-dimension bubbles only — the two dims share coordinates but
     // never ground, so a cross-dim remote must not drag foreign chunks in.
     let centers = [{ x: cx, y: cy }];
@@ -1030,70 +1672,237 @@ window.Game = (() => {
         }
       }
     } catch (e) {}
-    for (const c of centers) {
-      // Multithreaded streaming: fire all missing chunks at once so the
-      // worker pool builds wild tiles in parallel instead of
-      // one-by-one. Main-thread settlement chunks still resolve via kv/get.
-      const missing = [];
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const key = (c.x + dx) + "," + (c.y + dy);
-        if (!G.chunks.has(key)) missing.push([c.x + dx, c.y + dy, key]);
-      }
-      if (missing.length) {
-        let results = null;
+    for (const [ci, c] of centers.entries()) {
+      // Movement-driven lookahead: the hero's own bubble extends ahead of
+      // motion (~3s of travel, up to +5 chunks), so at 20 tiles/s the
+      // ground several chunks ahead is already baking. Standing still (or
+      // remote viewer bubbles) keeps the classic 5x5. Only RENDERED tiles
+      // draw (the render pass culls to the visible window); this just keeps
+      // the bake ahead of the viewport.
+      const isSelf = (ci === 0);
+      let sdx = 0, sdy = 0, sSpd = 0, LOOK = 0;
+      if (isSelf) {
         try {
-          results = await Promise.all(missing.map(([qx, qy]) => window.World.getChunk(qx, qy, dim)));
-        } catch (e) { results = null; }
-        if (stale()) return;
-        if (results) {
-          for (let i = 0; i < missing.length; i++) {
-            const ch = results[i];
-            if (!ch) continue;
-            G.chunks.set(missing[i][2], ch);
-            try { G.explored.add(window.World.chunkKey(missing[i][0], missing[i][1], dim)); } catch (e) { }
-          }
-          // fresh ground arrived: drop the cached tile layer once
-          try { if (typeof invalidateGround === "function") invalidateGround(); } catch (e) { }
-        } else {
-          for (const [qx, qy, key] of missing) {
+          const sm = G._sMove || {};
+          sSpd = +sm.spd || 0;
+          const sl = Math.hypot(+sm.dx || 0, +sm.dy || 0);
+          if (sl > 0.01 && sSpd > 0.5) {
+            sdx = (+sm.dx || 0) / sl; sdy = (+sm.dy || 0) / sl;
+            // ultra-speed lookahead: 3s of travel, up to +10 chunks (53 t/s
+            // feet need ~10 chunks of lead; the old +5 cap starved 1000-AGI
+            // heroes behind a square that grew as O(R^2)).
+            LOOK = Math.max(0, Math.min(10, Math.ceil(sSpd * 3 / CHUNK)));
+          } else sSpd = 0;
+        } catch (e) { sdx = 0; sdy = 0; sSpd = 0; LOOK = 0; }
+      }
+      const Rmax = isSelf ? 2 + LOOK : 2;
+      // Tiered install: the feet come first. tier0 is the 3x3 core plus the
+      // narrow footpath corridor straight ahead (the ground the next steps
+      // actually land on); tier1 is the broad ahead half out to R; tier2 is
+      // everything else (sides/behind, budgeted per run). A deep lookahead
+      // ring can no longer bury the feet-ground behind dozens of side
+      // chunks — the corridor installs before the ring fills around it, so
+      // fast feet never reach an unbaked edge and stall on it.
+      // Ultra-speed corridor: beyond LOOK 5 the full square explodes
+      // (R=12 -> 625 candidates) while feet only need the ahead corridor.
+      // Keep sides <=2 and behind short so the bake budget goes where the
+      // next seconds of travel actually land; sides/behind fill lazily.
+      const t0 = [], t1 = [], t2 = [];
+      for (let dy = -Rmax; dy <= Rmax; dy++) for (let dx = -Rmax; dx <= Rmax; dx++) {
+        const cheb = Math.max(Math.abs(dx), Math.abs(dy));
+        if (isSelf && LOOK > 5 && sSpd > 0.5 && cheb > 1) {
+          const ahead = dx * sdx + dy * sdy;
+          const side = Math.abs(dx * sdy - dy * sdx);
+          if (side > 2) continue;
+          if (ahead < -2 || ahead > 2 + LOOK) continue;
+        }
+        const key = (c.x + dx) + "," + (c.y + dy);
+        if (G.chunks.has(key)) continue;
+        const cell = [c.x + dx, c.y + dy, key];
+        if (cheb <= 1) { t0.push({ cell, cheb, ahead: true }); continue; }
+        let dot = -2;
+        if (isSelf && sSpd > 0.5) dot = dx * sdx + dy * sdy;
+        if (dot >= cheb * 0.7 && cheb <= Rmax) t0.push({ cell, cheb, ahead: true });
+        else if (dot >= cheb * 0.5 && cheb <= Rmax) t1.push({ cell, cheb, ahead: true });
+        else t2.push(cell);
+      }
+      const byNear = (a, b) => (a.cheb - (a.ahead ? 2 : 0)) - (b.cheb - (b.ahead ? 2 : 0));
+      t0.sort(byNear); t1.sort(byNear);
+      const installBatch = async (keys) => {
+        if (!keys.length) return true;
+        // Single-threaded mode: skip the parallel fan-out and install
+        // chunks one at a time below (same sequential fallback as a
+        // failed batch) — no parallel worker + IndexedDB load.
+        let single = false;
+        try { single = !!(window.Threads && window.Threads.isSingleThreaded && window.Threads.isSingleThreaded()); } catch (eS) { }
+        if (!single) {
+          // allSettled: one slow/failed chunk must never dump the whole
+          // batch into a sequential retry (at 50+ tiles/s the pool is always
+          // warm, so a single workers-busy rejection used to double the work
+          // and stall feet behind sides). Per-chunk results install; misses
+          // retry next tick via the missing-key scan above.
+          try {
+            // Grouped fan-out: one 64-wide Promise.allSettled saturated the 4-worker
+            // pool (queue cap 3 each), so most of the batch hit workers-busy
+            // and fell back to SYNC main-thread bakes at once — plus 64
+            // concurrent IndexedDB reads. Groups of 8 keep the pool near its
+            // sweet spot and let feet-ground install before side-ground.
+            const settled = [];
+            for (let _gi = 0; _gi < keys.length; _gi += 8) {
+              const _slice = keys.slice(_gi, _gi + 8);
+              const _part = await Promise.allSettled(_slice.map(([qx, qy]) => window.World.getChunk(qx, qy, dim)));
+              if (stale()) return false;
+              for (const _r of _part) settled.push(_r);
+            }
+            if (stale()) return false;
+            let installed = 0;
+            for (let i = 0; i < keys.length; i++) {
+              const r = settled[i];
+              if (!r || r.status !== "fulfilled" || !r.value) continue;
+              G.chunks.set(keys[i][2], r.value);
+              try { G.explored.add(window.World.chunkKey(keys[i][0], keys[i][1], dim)); } catch (e) { }
+              installed++;
+            }
+            if (installed) {
+              try { if (typeof invalidateGround === "function") invalidateGround(); } catch (e) { }
+            }
+            return true;
+          } catch (e) { /* fall through to sequential */ }
+        }
+        if (stale()) return false;
+        {
+          for (const [qx, qy, key] of keys) {
             const ch = await window.World.getChunk(qx, qy, dim);
             // World switched mid-stream: never install the old world's chunk here.
-            if (stale()) return;
+            if (stale()) return false;
             G.chunks.set(key, ch);
-            G.explored.add(window.World.chunkKey(qx, qy, dim));
+            try { G.explored.add(window.World.chunkKey(qx, qy, dim)); } catch (e) { }
           }
           try { if (typeof invalidateGround === "function") invalidateGround(); } catch (e) { }
         }
-        // v20: freshly streamed chunks may predate hearth portals (old saves,
-        // hell holds) — stamp missing portals now, while the dim is synced.
-        // Same pass heals pre-name castle chunks (Dark Castle, castle voice).
-        try { if (window.World.backfillHearthPortals) await window.World.backfillHearthPortals(); } catch (e) { }
-        try { if (window.World.backfillCastleHeart) await window.World.backfillCastleHeart(); } catch (e) { }
+        return true;
+      };
+      if (t0.length) {
+        if (!(await installBatch(t0.map(o => o.cell)))) return;
       }
+      if (t1.length) {
+        // budgeted: the corridor above is what the feet need — the broad
+        // ahead half fills over a few ticks instead of stalling this run
+        // on dozens of parallel bakes at once. Ultra-speed corridor is
+        // already narrow, so it can take a bigger bite per tick.
+        const cap1 = LOOK > 5 ? 40 : 64;
+        if (!(await installBatch(t1.slice(0, cap1).map(o => o.cell)))) return;
+      }
+      if (t2.length) {
+        // sides/behind never block feet: tiny bite so a wide square at
+        // cruise speed can't bury the next corridor run behind decoration.
+        const cap2 = LOOK > 5 ? 12 : 48;
+        if (!(await installBatch(t2.slice(0, cap2)))) return;
+      }
+      // v20: freshly streamed chunks may predate hearth portals (old saves,
+      // hell holds) — stamp missing portals now, while the dim is synced.
+      // Same pass heals pre-name castle chunks (Dark Castle, castle voice).
+      // Throttled: at 0.12s stream cadence this pair re-scans 100+ loaded
+      // chunks every tick; portals only change on bake/heal, so 3s is plenty
+      // and saves ~ms per tick at 1000 AGI.
+      try {
+        const nowBf = Date.now();
+        if (!G._backfillAt || nowBf - G._backfillAt > 3000) {
+          G._backfillAt = nowBf;
+          if (window.World.backfillHearthPortals) await window.World.backfillHearthPortals();
+          if (stale()) return;
+          if (window.World.backfillCastleHeart) await window.World.backfillCastleHeart();
+        }
+      } catch (e) { }
     }
-    // background ring prefetch on worker threads (idle): the 5x5 ring minus
-    // the resident 3x3 warms the Threads tile cache so the next step walks
-    // onto already-built ground. Gated: never prefetch while the frame
-    // budget is blown (emaMs high), while hidden, or while the last
-    // streaming batch is still settling — prefetch behind a jam is what
-    // pinned every core at 100%.
+    // Movement-driven ring prefetch on worker threads: warms the Threads
+    // tile cache ahead of motion so the next steps walk onto already-built
+    // ground. Fires every stream run with the live heading — no idle
+    // callbacks, no frame-time gates, no fixed delays: at speed the bake
+    // has to lead by distance, not by luck. Only skipped while hidden.
+    // Pool-side backpressure still applies (busy pool, pending cap), so a
+    // jam sheds prefetch instead of piling behind it.
     try {
       if (window.Threads && window.Threads.ensure()) {
-        let slow = false;
-        try { slow = (G._perf && G._perf.emaMs > 26) || (document.visibilityState === "hidden"); } catch (e2) { }
-        if (!slow) {
-          const runPref = () => { try { window.Threads.prefetch(cx, cy); } catch (e) { } };
-          if (window.requestIdleCallback) { try { window.requestIdleCallback(runPref, { timeout: 2000 }); } catch (e) { try { setTimeout(runPref, 250); } catch (e2) { } } }
-          else { try { setTimeout(runPref, 250); } catch (e) { } }
+        let hidden = false;
+        try { hidden = (document.visibilityState === "hidden"); } catch (e2) { }
+        if (!hidden) {
+          let pdx = 0, pdy = 0, pLook = 0;
+          try {
+            const sm = G._sMove || {};
+            const sl = Math.hypot(+sm.dx || 0, +sm.dy || 0);
+            if (sl > 0.01 && (+sm.spd || 0) > 0.5) {
+              pdx = (+sm.dx || 0) / sl; pdy = (+sm.dy || 0) / sl;
+              pLook = Math.max(0, Math.min(10, Math.ceil((+sm.spd || 0) * 3 / CHUNK)));
+            }
+          } catch (e3) { }
+          try { window.Threads.prefetch(cx, cy, pdx, pdy, pLook); } catch (e) { }
         }
       }
     } catch (e) { }
-    // drop far (farther than 2 from EVERY viewer bubble)
+    // Layout warmup: cold settlement layouts build on the main thread
+    // (~0.5s fortress, ~1s capital) and the first chunk needing one used to
+    // pay it under the feet. When moving, build the nearest AHEAD
+    // settlement's layout now (fire-and-forget, at most one per player
+    // chunk) so arrival hits the cache. The build still costs main-thread
+    // time, but it lands between ticks instead of stalling the feet.
+    try {
+      if (isSelf && LOOK > 0 && window.Buildings && window.Buildings.settlementBuildings && window.World && window.World.settlementAt) {
+        const _wKey = mySlot + "|" + myEpoch + "|" + cx + "," + cy;
+        if (G._warmKey !== _wKey) {
+          G._warmKey = _wKey;
+          const _wx = cx, _wy = cy, _wDx = sdx, _wDy = sdy, _wLook = LOOK, _wSlot = mySlot, _wEpoch = myEpoch;
+          setTimeout(() => {
+            try {
+              if (currentSlot() !== _wSlot) return;
+              try { if (window.World.slotEpoch() !== _wEpoch) return; } catch (e) { }
+              const W2 = window.World;
+              for (let _d = 2; _d <= 2 + _wLook; _d += 2) {
+                let _s = null;
+                try { _s = W2.settlementAt(Math.round(_wx * 16 + 8 + _wDx * _d * 16), Math.round(_wy * 16 + 8 + _wDy * _d * 16)); } catch (e) { _s = null; }
+                if (_s && _s.cx != null) {
+                  try { window.Buildings.settlementBuildings(_s); } catch (e) { }
+                  break;
+                }
+              }
+            } catch (e) { }
+          }, 0);
+        }
+      }
+    } catch (e) { }
+    // drop far (farther than 3 from EVERY viewer bubble — one chunk of
+    // headroom past the 5x5 resident set so strafing a boundary doesn't
+    // churn the edge in and out every tick). The hero's bubble stretches
+    // ahead of motion to match its lookahead (up to +10), so the lead
+    // ground baked for the next seconds is never evicted from under the
+    // coming steps. Ultra-speed corridor: sides stay narrow so 1000-AGI
+    // travel doesn't pin hundreds of side chunks in memory.
+    let evDx = 0, evDy = 0, evLook = 0;
+    try {
+      const sm = G._sMove || {};
+      const sl = Math.hypot(+sm.dx || 0, +sm.dy || 0);
+      if (sl > 0.01 && (+sm.spd || 0) > 0.5) {
+        evDx = (+sm.dx || 0) / sl; evDy = (+sm.dy || 0) / sl;
+        evLook = Math.max(0, Math.min(10, Math.ceil((+sm.spd || 0) * 3 / CHUNK)));
+      }
+    } catch (e) { }
     for (const k of [...G.chunks.keys()]) {
       const [ccx, ccy] = k.split(",").map(Number);
       let keep = false;
-      for (const c of centers) {
-        if (Math.abs(ccx - c.x) <= 2 && Math.abs(ccy - c.y) <= 2) { keep = true; break; }
+      for (const [ci, c] of centers.entries()) {
+        const ox = ccx - c.x, oy = ccy - c.y;
+        const cheb = Math.max(Math.abs(ox), Math.abs(oy));
+        if (ci === 0 && evLook > 5) {
+          // corridor keep: ahead long, sides/behind tight.
+          const ahead = ox * evDx + oy * evDy;
+          const side = Math.abs(ox * evDy - oy * evDx);
+          if (ahead >= -2 && ahead <= 2 + evLook && side <= 2) { keep = true; break; }
+          if (cheb <= 3) { keep = true; break; }
+          continue;
+        }
+        let kr = 3;
+        if (ci === 0 && evLook > 0 && (ox * evDx + oy * evDy) >= cheb * 0.3) kr = 3 + evLook;
+        if (cheb <= kr) { keep = true; break; }
       }
       if (!keep) G.chunks.delete(k);
     }
@@ -1127,24 +1936,58 @@ window.Game = (() => {
     return G.chunks.get(cx + "," + cy) || null;
   }
   function tileAtGx(gx, gy) {
-    if (G.player.inDungeon && G.dungeon) {
+    // Coliseum mode: the arena floor is authored, not generated (no chunks,
+    // no dungeon). Delegation first so a null G.player never gets touched.
+    try { if (G.mode === "coliseum" && window.Coliseum && window.Coliseum.tileAt) return window.Coliseum.tileAt(gx, gy); } catch (e) { }
+    if (G.player && G.player.inDungeon && G.dungeon) {
       const d = G.dungeon, x = Math.floor(gx), y = Math.floor(gy);
       if (x < 0 || y < 0 || x >= d.w || y >= d.h) return dunWallT();
       return d.tiles[y * d.w + x];
     }
     const ch = chunkAt(gx, gy);
-    if (!ch) return T.GRASS;
+    if (!ch) {
+      // Unloaded ground must read as the CURRENT dimension's base tile, never
+      // surface grass: during hell/heaven streaming the missing ring would
+      // otherwise flash green before the real ground arrives.
+      try {
+        const d = G.player && G.player.dim;
+        if (d === "hell") return T.ASH;
+        if (d === "heaven") return T.CLOUD;
+      } catch (e) {}
+      return T.GRASS;
+    }
     const lx = Math.floor(gx - ch.cx * CHUNK), ly = Math.floor(gy - ch.cy * CHUNK);
     return window.World.tileAt(ch, lx, ly);
   }
   // Collision body: the probe cross around the entity's ground point (feet).
   // walkableR takes the radius so the hero can run a slightly narrower body
   // than mobs; walkable keeps the classic 0.28 for everything else.
+  // Unloaded ground is UNKNOWN, not grass: tileAtGx reports GRASS for
+  // not-yet-streamed chunks (rendering default), but feet may never step
+  // where the bake hasn't arrived — fast walkers used to stroll onto
+  // unbaked water and get stranded when the real tiles landed.
+  // Dungeons and coliseum don't stream chunks, so they always pass.
+  function overworldLoaded(x, y) {
+    try {
+      if (G.mode === "coliseum") return true;
+      if (G.player && G.player.inDungeon) return true;
+      return !!chunkAt(x, y);
+    } catch (e) { return true; }
+  }
   function walkableR(x, y, r) {
     for (const [ox, oy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+      if (!overworldLoaded(x + ox, y + oy)) return false;
       const t = tileAtGx(x + ox, y + oy);
       if (window.World.isSolidTile(t)) return false;
     }
+    // great world-tree mass: sprawling surface roots + doorway are solid
+    // (the trunk tile itself is already a solid tree tile). E still bites
+    // from outside the footprint — interact range out-reaches its rim.
+    try {
+      if (!(G.player && G.player.inDungeon) && window.Grove && window.Grove.rootBlocksAt) {
+        if (window.Grove.rootBlocksAt(x, y, r)) return false;
+      }
+    } catch (e) {}
     return true;
   }
   function walkable(x, y) { return walkableR(x, y, 0.28); }
@@ -1187,6 +2030,7 @@ window.Game = (() => {
   // except open water, which the hull glides over instead.
   function walkableSailR(x, y, r) {
     for (const [ox, oy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+      if (!overworldLoaded(x + ox, y + oy)) return false;
       const t = tileAtGx(x + ox, y + oy);
       if (waterTile(t)) continue;
       if (window.World.isSolidTile(t)) return false;
@@ -1202,10 +2046,40 @@ window.Game = (() => {
   // Every accepted position is still walkable-checked, so nothing ever
   // enters a solid tile; pushing squarely into a wall still stops dead.
   var SLIP_STEPS = [0.07, 0.14, 0.21];
+  // Last collision probe chosen by slideMove (sail/swim/lava/land). The
+  // graded clamp below re-validates with this exact probe, so it can
+  // never park the hero inside solid ground. Single-threaded: slideMove
+  // always runs synchronously just before the clamp reads it.
+  var _slideOkW = null;
+  // Corner-slip travel budget: a blocked axis may nudge perpendicular to
+  // funnel through a slightly-off-center door or round a nearby corner,
+  // but it must not walk the whole face (pressing into a wall near its
+  // top used to drag the hero all the way down to the middle). Each
+  // entity tracks where the current lean started, per axis: slips stay
+  // allowed while within ~0.36 tiles of that anchor. Straight travel
+  // re-anchors (strafing moves the lean with you, breaking through
+  // clears it); a stale (>150ms untouched, e.g. teleports/loads) or far
+  // anchor resets to the current spot.
+  function slipBudgetOk(e, which, sign) {
+    try {
+      const now = performance.now();
+      const k = which === "X" ? "_slipX" : "_slipY";
+      const cur = which === "X" ? e.y : e.x;
+      let st = e[k];
+      if (!st || st.s !== sign || (now - st.t) > 150 || Math.abs(cur - st.a) > 0.6) {
+        st = { a: cur, s: sign, t: now };
+        e[k] = st;
+        return true;
+      }
+      st.t = now;
+      return Math.abs(cur - st.a) < 0.36;
+    } catch (ee) { return true; }
+  }
   // Lava counts as walkable here (plus everything walkableR already allows);
   // the amphibious probe adds open water on top of that.
   function walkableLavaR(x, y, r) {
     for (const [ox, oy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+      if (!overworldLoaded(x + ox, y + oy)) return false;
       const t = tileAtGx(x + ox, y + oy);
       if (t === T.LAVA) continue;
       if (window.World.isSolidTile(t)) return false;
@@ -1214,6 +2088,7 @@ window.Game = (() => {
   }
   function walkableAmphibR(x, y, r) {
     for (const [ox, oy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
+      if (!overworldLoaded(x + ox, y + oy)) return false;
       const t = tileAtGx(x + ox, y + oy);
       if (t === T.LAVA || waterTile(t)) continue;
       if (window.World.isSolidTile(t)) return false;
@@ -1266,26 +2141,54 @@ window.Game = (() => {
       : (sail || rideSwim) ? (x, y) => walkableSailR(x, y, r)
       : rideLava ? (x, y) => walkableLavaR(x, y, r)
       : (x, y) => walkableR(x, y, r);
-    if (dx !== 0) {
-      const nx = e.x + dx;
-      if (okW(nx, e.y)) e.x = nx;
-      else {
+    _slideOkW = okW;
+    // High-speed smoothing: split big frame steps into sub-tile probes so a
+    // fast hero collides every ~0.12 tiles instead of once per frame — no
+    // tunneling through thin walls on 0.05s hitch frames, no landing deep
+    // inside solid ground (which used to snap back via the guard teleport),
+    // and wall slides steer around corners progressively instead of
+    // sticking. Capped at 12 substeps (covers hitch frames past 20
+    // tiles/s); slow movers still take exactly 1 step with the same probes
+    // as before.
+   const steps = Math.max(1, Math.min(12, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.12)));
+   const sx = dx / steps, sy = dy / steps;
+   for (let si = 0; si < steps; si++) {
+    // Slip order follows travel: a blocked X step first tries the Y side
+    // you are already heading toward (and vice versa), so pressing up/left
+    // into a corner rounds it instead of bouncing off it.
+    const xPref = sx > 0 ? 1 : sx < 0 ? -1 : 0;
+    const yPref = sy > 0 ? 1 : sy < 0 ? -1 : 0;
+    let xTraveled = false;
+    if (sx !== 0) {
+      const nx = e.x + sx;
+      if (okW(nx, e.y)) { e.x = nx; xTraveled = true; e._slipX = null; if (e._slipY) e._slipY.a = e.x; }
+      // A blocked axis yields to a free one: when the Y step is about to
+      // move straight, X just holds instead of shoving perpendicular.
+      // That shove fought the Y step every substep on outside corners —
+      // vibrating the hero in place, which reads as camera shake since
+      // the camera follows the hero 1:1. Otherwise the slip is capped by
+      // the travel budget (door funnels + corner rounding still work,
+      // but leaning on a face can't walk it end to end).
+      else if ((sy === 0 || !okW(e.x, e.y + sy)) && slipBudgetOk(e, "X", yPref)) {
         for (const s of SLIP_STEPS) {
-          if (okW(nx, e.y + s)) { e.x = nx; e.y = e.y + s; break; }
-          if (okW(nx, e.y - s)) { e.x = nx; e.y = e.y - s; break; }
+          const a = yPref >= 0 ? s : -s;
+          if (okW(nx, e.y + a)) { e.x = nx; e.y = e.y + a; break; }
+          if (okW(nx, e.y - a)) { e.x = nx; e.y = e.y - a; break; }
         }
       }
     }
-    if (dy !== 0) {
-      const ny = e.y + dy;
-      if (okW(e.x, ny)) e.y = ny;
-      else {
+    if (sy !== 0) {
+      const ny = e.y + sy;
+      if (okW(e.x, ny)) { e.y = ny; e._slipY = null; if (e._slipX) e._slipX.a = e.y; }
+      else if (!xTraveled && slipBudgetOk(e, "Y", xPref)) {
         for (const s of SLIP_STEPS) {
-          if (okW(e.x + s, ny)) { e.x = e.x + s; e.y = ny; break; }
-          if (okW(e.x - s, ny)) { e.x = e.x - s; e.y = ny; break; }
+          const a = xPref >= 0 ? s : -s;
+          if (okW(e.x + a, ny)) { e.x = e.x + a; e.y = ny; break; }
+          if (okW(e.x - a, ny)) { e.x = e.x - a; e.y = ny; break; }
         }
       }
     }
+   }
   }
 
   // ---------- npcs nearby ----------
@@ -1300,6 +2203,19 @@ window.Game = (() => {
       const all = await window.World.allNpcs();
       try { if (currentSlot() !== mySlot || window.World.slotEpoch() !== myEpoch) return; }
       catch (e) { if (currentSlot() !== mySlot) return; }
+      // Live-wins overlay (belt + suspenders with World.allNpcs): the cached
+      // G.npcs objects own up to 0.5s of movement/regen/AI since the last
+      // save — never let a stale store copy resurrected by a cache merge
+      // take their place in the new cache (walkers would snap back to the
+      // old tile, corpses would lose _deadAt and replay the death-fall).
+      try {
+        const liveById = new Map();
+        for (const n of (G.npcs || [])) if (n && typeof n.id === "string") liveById.set(n.id, n);
+        if (liveById.size) for (let _li = 0; _li < all.length; _li++) {
+          const _c = all[_li];
+          try { if (_c && typeof _c.id === "string" && liveById.has(_c.id)) { const _lv = liveById.get(_c.id); if (_lv && _lv !== _c) all[_li] = _lv; } } catch (eL2) { }
+        }
+      } catch (eL) { }
       const p = G.player;
       if (!p) return;
       if (p.inDungeon) {
@@ -1310,7 +2226,8 @@ window.Game = (() => {
           const ids = new Set(base.map(n => n && n.id));
           const live = (G.npcs || []).filter(n => n && !ids.has(n.id) && n.dungeonId && G.dungeon && n.dungeonId === G.dungeon.id && !n.isTame);
           G.npcs = base.concat(live);
-        } catch (e) { G.npcs = all.filter(n => n.inParty && !n.isTame); }
+          try { if (window.World && window.World.noteBubbleNpcs) window.World.noteBubbleNpcs(G.npcs); } catch (eB) { }
+        } catch (e) { G.npcs = all.filter(n => n.inParty && !n.isTame); try { if (window.World && window.World.noteBubbleNpcs) window.World.noteBubbleNpcs(G.npcs); } catch (eB2) { } }
         return;
       }
       // multiplayer thin client: only the host renders the living world from
@@ -1334,6 +2251,7 @@ window.Game = (() => {
           if (fresh.has(n.id) && !keep.includes(n)) keep.push(n);
         }
         G.npcs = keep.slice(0, 40);
+        try { if (window.World && window.World.noteBubbleNpcs) window.World.noteBubbleNpcs(G.npcs); } catch (eB) { }
         for (const n of G.npcs) {
           if (n.x === undefined || !Number.isFinite(n.x) || !Number.isFinite(n.y)) {
             n.x = Number.isFinite(n.gx) ? n.gx : p.x;
@@ -1400,8 +2318,19 @@ window.Game = (() => {
       }).sort((a, b) => {
         const pa = (a.inParty || a.inInn) ? 1 : 0, pb = (b.inParty || b.inInn) ? 1 : 0;
         if (pa !== pb) return pb - pa;
+        // party/inn order must be STABLE: tiebreaking two companions by live
+        // distance flip-flops their G.npcs order on every refresh whenever
+        // their distances cross — and the follow slots ride that order, so the
+        // pair perpetually walks toward each other's spots (the idle
+        // pace-back-and-forth). Pin companions by id instead; villagers below
+        // keep nearest-first so the cap still keeps the closest.
+        if (pa && pb) return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
         return distAnyViewer(a.gx || 0, a.gy || 0) - distAnyViewer(b.gx || 0, b.gy || 0);
       }).slice(0, npcCap);
+      // Resident bubble: exactly what's on screen (all viewers' bubbles +
+      // party/inn) is now fenced off from cache eviction — distant regions
+      // filling the cache can never disturb these again.
+      try { if (window.World && window.World.noteBubbleNpcs) window.World.noteBubbleNpcs(G.npcs); } catch (eB) { }
       // sync gx,gy -> x,y for rendering + backfill combat fields on old saves
       for (const n of G.npcs) {
         if (n.x === undefined || !Number.isFinite(n.x) || !Number.isFinite(n.y)) {
@@ -1439,6 +2368,14 @@ window.Game = (() => {
             try { if (n.atk) n.atk = hbf(n.atk, 1.35); } catch (e2) { }
             try { if (n.matk) n.matk = hbf(n.matk, 1.35); } catch (e2) { }
             try { if (n.def) n.def = hbf(n.def, 1.3); } catch (e2) { }
+            try {
+              // spell defence rides the same bulk (old saves resisted via the
+              // sdef=def fallback, so their effective SDEF grew with DEF)
+              if (typeof n.sdef === "number") n.sdef = hbf(n.sdef, 1.3);
+              else if (n.def) n.sdef = n.def;
+              if (typeof n.baseSdef === "number") n.baseSdef = hbf(n.baseSdef, 1.3);
+              else if (typeof n.baseDef === "number") n.baseSdef = n.baseDef;
+            } catch (e2) { }
             try { n.spd = +(((+n.spd) || 0) + 0.3).toFixed(2); } catch (e2) { }
             try {
               if (n.memories && typeof n.memories.summary === "string" && n.memories.summary.indexOf("Non-demons") < 0)
@@ -1448,29 +2385,46 @@ window.Game = (() => {
             try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e2) { }
           }
         } catch (e) { }
-        if (n.atkCd == null) n.atkCd = 0;
-        else try { if (n.atkCd > 30) n.atkCd = 0; } catch (e) { }
-        try { if ((n.slowUntil || 0) > performance.now() + 30000) n.slowUntil = 0; } catch (e) { }
-        try { if ((n.burnUntil || 0) > performance.now() + 30000) n.burnUntil = 0; } catch (e) { }
-        try { if ((n.hostileUntil || 0) > performance.now() + 60000) n.hostileUntil = 0; } catch (e) { }
-        // Same page-clock-reset repair for hit-flash / attack-pose /
-        // death-fall / status visuals (conditional: refreshes run mid-play,
-        // so only drop values no legitimate effect could reach).
-        try { if ((n.hurtUntil || 0) > performance.now() + 30000) n.hurtUntil = 0; } catch (e) { }
-        try { if ((n.atkUntil || 0) > performance.now() + 30000) { n.atkUntil = 0; n.atkKind = null; n.atkDur = 0; } } catch (e) { }
-        try { if ((n._deadAt || 0) > performance.now() + 30000) n._deadAt = 0; } catch (e) { }
-        try { if ((n._statusFlashUntil || 0) > performance.now() + 30000) n._statusFlashUntil = 0; } catch (e) { }
+        // tower shin mages keep their hot body: one-time (re)apply for
+        // records that predate the bulk (or lost it), preserving HP ratio.
         try {
-          if (n.status && typeof n.status === "object") {
-            const nowS2 = performance.now();
-            for (const k of Object.keys(n.status)) {
-              try {
-                const u = n.status[k] && n.status[k].until;
-                if (typeof u === "number" && u > nowS2 + 300000) delete n.status[k];
-              } catch (e2) { }
+          if (!n.isTame && n.towerMage && !n.towerMageBulk && window.Entities && window.Entities.applyTowerMageBulk) {
+            try {
+              if (n.maxHp > 0) n._tmHpR = Math.max(0, Math.min(1, n.hp / n.maxHp));
+              if (n.maxMp > 0) n._tmMpR = Math.max(0, Math.min(1, n.mp / n.maxMp));
+            } catch (eR) { }
+            window.Entities.applyTowerMageBulk(n, false);
+            try {
+              if (n.maxHp > 0 && n._tmHpR != null) n.hp = Math.max(1, Math.round(n.maxHp * n._tmHpR));
+              if (n.maxMp > 0 && n._tmMpR != null) n.mp = Math.max(0, Math.round(n.maxMp * n._tmMpR));
+              delete n._tmHpR; delete n._tmMpR;
+            } catch (eR2) { }
+            try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e2) { }
+          }
+        } catch (e) { }
+        // tower shin mages dress oblivion-tier (v417: void mantle robe +
+        // oblivion staff/wand focus, never steel). Runs every refresh — the
+        // call is idempotent, and the record is saved only when the kit or
+        // loadout actually changed (one-time migration for existing saves).
+        try {
+          if (!n.isTame && n.towerMage && window.Items && window.Items.ensureTowerMageGear) {
+            let sig = null, sig2 = null;
+            try { sig = JSON.stringify([n.equipment, (n.inventory || []).map(s => s && s.id), n.abilities]); } catch (eS) { }
+            window.Items.ensureTowerMageGear(n);
+            try { sig2 = JSON.stringify([n.equipment, (n.inventory || []).map(s => s && s.id), n.abilities]); } catch (eS2) { }
+            if (sig != null && sig2 != null && sig2 !== sig) {
+              try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e2) { }
             }
           }
         } catch (e) { }
+        if (n.atkCd == null) n.atkCd = 0;
+        else try { if (n.atkCd > 30) n.atkCd = 0; } catch (e) { }
+        // Session-clocked timers reset to ~0 on every page load: any stale
+        // absolute from a previous session reads as still-active (stuck NPC,
+        // phantom guard, endless slow...). The canonical repair lives in
+        // window.Time — one list, conditional so mid-play refreshes only drop
+        // values no legitimate effect could reach.
+        try { if (window.Time) window.Time.sanitizeTimers(n); } catch (e) { }
         if (n.faceAng == null) n.faceAng = 0;
         // Invalid records already filtered above (no id/role) — the survivors
         // here always have id+role. Repair nameless/levelless/broken-HP on
@@ -1490,7 +2444,7 @@ window.Game = (() => {
               try {
                 if (window.Entities && window.Entities.makeNpcStatBlock) {
                   const st2 = window.Entities.makeNpcStatBlock(n.lv || 1, n.role, 0, { abilities: n.abilities, weapon: (n.equipment && n.equipment.weapon) || null, armor: (n.equipment && n.equipment.armor) || null });
-                  if (st2) { n.maxHp = st2.maxHp; n.maxMp = st2.maxMp; n.atk = st2.atk; n.matk = st2.matk; n.def = st2.def; if (st2.spd) n.spd = st2.spd; if (st2.maxStamina && (n.maxStamina == null)) { n.maxStamina = st2.maxStamina; n.stamina = st2.stamina; } }
+                  if (st2) { n.maxHp = st2.maxHp; n.maxMp = st2.maxMp; n.atk = st2.atk; n.matk = st2.matk; n.def = st2.def; n.sdef = st2.sdef; if (st2.spd) n.spd = st2.spd; if (st2.maxStamina && (n.maxStamina == null)) { n.maxStamina = st2.maxStamina; n.stamina = st2.stamina; } }
                 }
               } catch (eH) {}
               if (!Number.isFinite(+n.maxHp) || (+n.maxHp) < 1) { n.maxHp = 40; n.maxMp = 20; }
@@ -1499,6 +2453,50 @@ window.Game = (() => {
             }
           } catch (eH) {}
           if (dirtyId && window.World && window.World.saveNpc) { try { window.World.saveNpc(n); } catch (eS) {} }
+        } catch (e) { }
+        // one-time birth-deficit repair (Dec 2026): newborns used to stamp
+        // hp BEFORE gear + race grew maxHp, and the loadout's base snapshot
+        // went negative and clamped to 0 — so every low-level villager born
+        // before the fix walks around at ~30% HP with baseMaxHp 0. Rebuild
+        // the base the way npcLevelUp does, then heal only the deficit the
+        // bug caused: untouched records (hp still at the naked birth value,
+        // or already full) refill to full; records that took real damage
+        // keep their wounds (clamped). Never touches the dead.
+        try {
+          if (!n.isTame && (n.hp > 0) && (n.baseMaxHp == null || !(n.baseMaxHp > 0))) {
+            let nakedMax = 0, rebuilt = false;
+            try {
+              if (window.Entities && window.Entities.makeNpcStatBlock) {
+                const stM = window.Entities.makeNpcStatBlock(n.lv || 1, n.role, 0, { abilities: n.abilities, weapon: (n.equipment && n.equipment.weapon) || null, armor: (n.equipment && n.equipment.armor) || null });
+                if (stM) {
+                  nakedMax = stM.maxHp | 0;
+                  n.baseMaxHp = Math.max(1, stM.maxHp | 0);
+                  n.baseMaxMp = Math.max(0, stM.maxMp | 0);
+                  n.baseAtk = Math.max(1, stM.atk | 0);
+                  n.baseMatk = Math.max(1, stM.matk | 0);
+                  n.baseDef = Math.max(0, stM.def | 0);
+                  n.baseSdef = Math.max(0, stM.sdef | 0);
+                  n.baseSpd = (typeof stM.spd === "number" ? stM.spd : 3);
+                  if (stM.maxStamina) n.baseMaxStamina = Math.max(20, stM.maxStamina | 0);
+                  rebuilt = true;
+                }
+              }
+            } catch (eM) {}
+            if (rebuilt) {
+              try { if (window.Entities && window.Entities.invalidateNpcRace) window.Entities.invalidateNpcRace(n); } catch (eI) {}
+              try { if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(n); } catch (eR) {}
+              try { if (window.Items && window.Items.recalcNpc) window.Items.recalcNpc(n); } catch (eC) {}
+              const wasFull = n.hp >= ((n.maxHp | 0) || 0) - 1;
+              const untouched = nakedMax > 0 && n.hp >= nakedMax - 1 && n.hp <= nakedMax + 1;
+              if (wasFull || untouched) {
+                try { n.hp = n.maxHp; n.mp = n.maxMp; if (n.maxStamina != null) n.stamina = n.maxStamina; } catch (eF) {}
+              } else {
+                try { if (typeof n.hp === "number") n.hp = Math.min(n.maxHp, Math.max(1, n.hp)); } catch (eF2) {}
+                try { if (typeof n.mp === "number") n.mp = Math.min(n.maxMp, Math.max(0, n.mp)); } catch (eF3) {}
+              }
+              try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (eS2) {}
+            }
+          }
         } catch (e) { }
         try { if (window.Schedule) window.Schedule.ensureNpc(n); } catch (e) { }
         // personal mounts: deterministic first-sight roll so old saves keep
@@ -1518,8 +2516,60 @@ window.Game = (() => {
         try {
           if (window.Appearance && (!n.appearance || typeof n.appearance !== "object")) {
             try { if (window.Entities && window.Entities.ensureGender) window.Entities.ensureGender(n); } catch (e2) {}
-            n.appearance = window.Appearance.randomForRole(n.role, null, n.gender);
+            n.appearance = window.Appearance.randomForRole(n.role, null, n.gender, n.dim);
             try { window.World.saveNpc(n); } catch (e2) { }
+          }
+        } catch (e) { }
+        // hell-born townsfolk are demons, never surf folk (Dec 2026): old
+        // saves predate demon races, so hell-birth NPCs still wearing a surf
+        // race convert to their kind (shin stays — demonkin belong in hell
+        // too). Surf-born visitors (party, slaves, travelers) keep their
+        // birth dim, so they are untouched.
+        try {
+          if (window.Appearance && (n.dim === "hell" || n.hellTough) && n.appearance && typeof n.appearance === "object") {
+            const A = window.Appearance;
+            let cur = null;
+            try { cur = (A.raceOf ? A.raceOf(n) : null) || n.appearance.race || n.race || null; } catch (e2) { }
+            const surf = ["human", "werewolf", "grenouille", "kinnatma", "quansalbar", "usaghito", "wose"];
+            if (cur && surf.indexOf(cur) >= 0) {
+              const kind = (A.DEMON_KIND_FOR_ROLE && A.DEMON_KIND_FOR_ROLE[n.role]) || null;
+              const nr = kind || (A.rollHellRace ? A.rollHellRace(n.role) : "succubus");
+              n.appearance.race = nr;
+              try { n.race = nr; } catch (e3) { }
+              try {
+                // no invalidate here: syncNpcRace strips the old surf-race
+                // layer (its snapshot survives) and folds the demon layer in
+                if (window.Entities && window.Entities.syncNpcRace && window.Entities.syncNpcRace(n)) {
+                  try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e4) { }
+                }
+              } catch (e5) { }
+            }
+          }
+        } catch (e) { }
+        // heaven-born townsfolk are angels, never surf folk: old saves
+        // predate angel races, so heaven-birth NPCs still wearing a surf
+        // race convert to their kind (no surf race belongs in heaven).
+        // Surf-born visitors (party, slaves, travelers) keep their birth
+        // dim, so they are untouched.
+        try {
+          if (window.Appearance && (n.dim === "heaven") && n.appearance && typeof n.appearance === "object") {
+            const A = window.Appearance;
+            let cur = null;
+            try { cur = (A.raceOf ? A.raceOf(n) : null) || n.appearance.race || n.race || null; } catch (e2) { }
+            const surf = ["human", "werewolf", "grenouille", "kinnatma", "quansalbar", "usaghito", "shin", "wose"];
+            if (cur && surf.indexOf(cur) >= 0) {
+              const kind = (A.ANGEL_KIND_FOR_ROLE && A.ANGEL_KIND_FOR_ROLE[n.role]) || null;
+              const nr = kind || (A.rollHeavenRace ? A.rollHeavenRace(n.role) : "dawn");
+              n.appearance.race = nr;
+              try { n.race = nr; } catch (e3) { }
+              try {
+                // no invalidate here: syncNpcRace strips the old surf-race
+                // layer (its snapshot survives) and folds the angel layer in
+                if (window.Entities && window.Entities.syncNpcRace && window.Entities.syncNpcRace(n)) {
+                  try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e4) { }
+                }
+              } catch (e5) { }
+            }
           }
         } catch (e) { }
         try {
@@ -1539,11 +2589,26 @@ window.Game = (() => {
           }
         } catch (e) { }
         try { if (window.Items && window.Items.ensureNpcLoadout) window.Items.ensureNpcLoadout(n); } catch (e) { }
+        // racial layers (appearance race + demon/angel heritage): one-time
+        // backfill for pre-existing villagers, party, slaves and inn guests —
+        // births and level-ups already carry them (see makeNpcObject/npcLevelUp)
+        try {
+          if (window.Entities && window.Entities.syncNpcRace && window.Entities.syncNpcRace(n)) {
+            try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (e2) { }
+          }
+        } catch (e) { }
         // a corpse surfacing in cache after days away rots instead of waking:
-        // old saves get a fresh grace stamp, revival still beats the rot
+        // old saves get a fresh grace stamp, revival still beats the rot.
+        // Old-slay corpses also predate the deadAt stamp (kill path always
+        // sets it now): backfill an already-old one so the death anim snaps
+        // straight to lying instead of replaying the 300ms fall on load.
         try {
           if (!n.inParty && !n.inInn && n.hp <= 0) {
             noteDeadDay(n);
+            if (!n.isDoppelganger && !n.deadAt) {
+              try { n.deadAt = Date.now() - 6000; } catch (eD2) { }
+              try { if (window.World && window.World.saveNpc) window.World.saveNpc(n); } catch (eS2) { }
+            }
             if (isRotted(n)) buryNpc(n);
           }
         } catch (e) { }
@@ -1643,14 +2708,23 @@ window.Game = (() => {
       } catch (e) { }
       // capital King guarantee: a seated lv80 monarch sells placement charters
       try { if (window.Shops && window.Shops.ensureKing) await window.Shops.ensureKing(); } catch (e) {}
+      // hell-tower shin mages: one lv50-70 mage per tower, both dims
+      try { if (window.Shops && window.Shops.ensureTowerMages) await window.Shops.ensureTowerMages(); } catch (e) {}
     } catch (e) { }
   }
+  // Re-entrancy guard: refreshNpcCacheInner calls ensureKing (and schedule
+  // rebalances) at its tail — if any of those ever await a refresh again,
+  // awaiting npcCacheInFlight would deadlock (outer waits for inner waiter
+  // waiting for outer). A re-entrant call is a no-op: the outer run covers it.
+  let inRefreshInner = false;
   async function refreshNpcCache(...args) {
+    if (inRefreshInner) return;
     if (npcCacheInFlight) { try { await npcCacheInFlight; } catch (e) { } return; }
     const run = refreshNpcCacheInner(...args);
     npcCacheInFlight = run;
+    inRefreshInner = true;
     try { await run; }
-    finally { if (npcCacheInFlight === run) npcCacheInFlight = null; }
+    finally { inRefreshInner = false; if (npcCacheInFlight === run) npcCacheInFlight = null; }
   }
   let npcTick = 0;
   // merge accumulator for the 20Hz shared-world merge (see update()).
@@ -1735,17 +2809,29 @@ window.Game = (() => {
    if (biome === "sea") return bell(16, 3, 10, 24);
    if (biome === "ocean") return bell(22, 3, 14, 30);
     // v17 hell: far-continent fiends run hotter than any surface wilds but
-    // the OPEN wastes cap under lv70 — deeper horrors live in the delves.
+    // the OPEN wastes run under lv70 — deeper horrors live in the delves, and
+    // only the lv-75 ancients pass it.
     // biomeAt returns hell_* on hell ground.
     if (biome === "hell_ash") return bell(48, 5, 40, 69);
     if (biome === "hell_blood") return bell(52, 5, 42, 69);
     if (biome === "hell_obsidian") return bell(55, 5, 44, 69);
     if (biome === "hell_bone") return bell(50, 5, 41, 69);
     if (biome === "hell_flesh") return bell(58, 6, 45, 69);
+    // younger colonies run a touch softer than the old wastes, but they
+    // are still hell — never the starter-plains default below.
+    if (biome === "hell_fungal") return bell(50, 5, 41, 69);
+    if (biome === "hell_verdant") return bell(50, 5, 41, 69);
+    // endgame dark: the gloom hangs heaviest and keeps the void dragon
+    if (biome === "hell_gloom") return bell(55, 5, 44, 69);
     if (biome === "heaven_cloud") return bell(48, 5, 38, 62);
     if (biome === "heaven_meadow") return bell(50, 5, 40, 64);
     if (biome === "heaven_grove") return bell(55, 5, 44, 68);
     if (biome === "heaven_lake") return bell(52, 5, 42, 66);
+    // the far heavens run with the rest of the dawn wilds — mist heaviest,
+    // since it keeps the cloud and void dragons
+    if (biome === "heaven_bloom") return bell(52, 5, 42, 66);
+    if (biome === "heaven_pasture") return bell(50, 5, 40, 64);
+    if (biome === "heaven_mist") return bell(54, 5, 43, 68);
    return bell(Math.min(9, 3 + Math.max(0, dist - 30) * 0.045), 2, 1, 12);
   }
   // Single-level dungeons scale with depth (depth derives from entrance
@@ -1779,11 +2865,22 @@ window.Game = (() => {
     return Math.min(100, Math.round(m + 4 + Math.random() * 4));
   }
   // Very rarely, ancient wildlife roosts in the seven highlands (mountain,
-  // volcano + the five far-frontier wilds) at level 70 with mid-tier-boss
-  // bodies — the only overworld mobs allowed past 50. Bulk factors live in
-  // CFG (APEX_BULK) and apply per-instance below, so regular, dungeon and
-  // tamed versions of these kinds keep their own stats.
-  const RARE_WILDLIFE = ["lesser_wyvern", "velociraptor", "kitsune_trickster", "wyvern_fledgling"];
+  // volcano + the five far-frontier wilds) at level 75 with tier-5 warlord
+  // bodies — the only overworld mobs allowed past 50. Bulk lives in
+  // Entities.mobBulk (lv>=50, all instances), so regular, dungeon and
+  // tamed versions of these kinds share the same curve.
+  // True dragons never roam the common wilds: black, bone, void, cloud and
+  // ground dragons roost ONLY as lv-75 apex ancients (rare highland rolls,
+  // lair aura and all — the frostwyrm/peak treatment) or, rarely, in the
+  // endgame dims (hell_bone, hell_gloom, heaven_mist run lv 40-69 for common
+  // stock — every true dragon there hatches at lv 75). Surface juveniles
+  // (wyvern fledglings, lindworms) stay common — they are not true dragons.
+  const RARE_WILDLIFE = ["lesser_wyvern", "velociraptor", "kitsune_trickster", "wyvern_fledgling", "black_dragon", "cloud_dragon", "ground_dragon", "bone_dragon", "void_dragon"];
+  // True-dragon picks outside the apex branch: re-roll 90% of the time so a
+  // dim-roaming dragon is as rare as a highland apex roll, never an
+  // every-few-chunks sighting — and every survivor hatches at lv 75, never
+  // at its biome curve. Apex-branch rolls (lv 75) always pass.
+  const RARE_DRAGON = { black_dragon: 1, bone_dragon: 1, void_dragon: 1, cloud_dragon: 1, ground_dragon: 1, peak_dragon: 1, frostwyrm: 1, mire_hydra: 1, tempest_roc: 1, prism_colossus: 1, umbral_wyrm: 1, divine_dragon: 1 };
   // Human foes are mobs (hostile on sight to player, party and villagers),
   // but they are brigands, not beasts: never next to towns.
   const HUMAN_FOES = new Set(["bandit", "outlaw", "murderer"]);
@@ -1972,6 +3069,11 @@ window.Game = (() => {
     if (Math.random() > spawnChance) return;
     const gx = ch.cx * 16 + 8, gy = ch.cy * 16 + 8;
     const dist = window.World.distOrigin(gx, gy);
+    // total mob cap: a full world holds ambient musters until bodies clear.
+    try { if (mobCapReached()) return; } catch (eCap) { }
+    // per-player quota: this bubble's patch is full — hold its musters
+    // until bodies clear, instead of letting a far-away army starve it.
+    try { if (bubbleCapReached(gx, gy)) return; } catch (eCap2) { }
     // v17 demon holds: no wild spawns inside the walls — a passive boss-tier
     // warden keeps the peace (retaliates when struck, like a provoked grazer).
     // v22 hell safe ground: towers + hearth-holds never muster hostile
@@ -2010,9 +3112,9 @@ window.Game = (() => {
     const apexRoll = Math.random();
     const APEX_BIOMES = { mountain: 1, volcano: 1, frostcrown: 1, blightmire: 1, stormcrag: 1, crystal_scar: 1, umbral_waste: 1 };
     // Heaven overworld bosses: rare dawnstone-bearing encounters roaming the
-    // dawn-side wilds (the ONLY dawnstone source). Passive until provoked.
+    // dawn-side wilds (the main dawnstone source — floor-13+ surface delves also pay it). Passive until provoked.
     const HEAVEN_BIOMES = { heaven_cloud: 1, heaven_lake: 1, heaven_meadow: 1, heaven_grove: 1, heaven_bloom: 1, heaven_mist: 1, heaven_pasture: 1 };
-    if (HEAVEN_BIOMES[ch.biome] && apexRoll < 0.006) {
+    if (HEAVEN_BIOMES[ch.biome] && apexRoll < 0.012) { // v32: 0.6% -> 1.2% (dawn bosses are the only dawnstone source)
       let HB = null;
       try { HB = (window.CFG && window.CFG.HEAVEN_BOSS_KINDS) || (window.HeavenMobs && window.HeavenMobs.BOSSES) || null; } catch (eHB) { HB = null; }
       if (HB && HB.length) {
@@ -2069,38 +3171,60 @@ window.Game = (() => {
             kind = others.length ? others[(Math.random() * others.length) | 0] : "divine_dragon";
           } catch (eF) { kind = "divine_dragon"; }
         }
+        // the true dawn dragon hatches at lv 75 like every other true dragon
+        try { if (kind === "divine_dragon" && lv < 75) lv = 75; } catch (eDiv) { }
       } else {
         kind = pickWildKind(ch.biome, dist, gx, gy);
         lv = overworldLevelFor(gx, gy);
       }
-    } else if (APEX_BIOMES[ch.biome] && apexRoll < 0.004) {
-      // highland lairs: a level-70 signature ancient most of the time,
+    } else if (APEX_BIOMES[ch.biome] && apexRoll < 0.012) { // v32: 0.4% -> 1.2% per wild spawn (peak dragons stop being rumors)
+      // highland lairs: a level-75 signature ancient most of the time,
       // sometimes other ancient wildlife — nothing else overworld goes past
       // 50. Each lair wears its aura (see tickApexAuras) as a warning ring.
       let sig = null;
       try { sig = (window.CFG.APEX_SIGNATURE || {})[ch.biome] || null; } catch (e) { sig = null; }
       if (!sig) sig = ch.biome === "volcano" || ch.biome === "mountain" ? "peak_dragon" : "peak_dragon";
-      kind = apexRoll < 0.0026 ? sig : RARE_WILDLIFE[(Math.random() * RARE_WILDLIFE.length) | 0];
-      lv = 70;
+      kind = apexRoll < 0.0078 ? sig : RARE_WILDLIFE[(Math.random() * RARE_WILDLIFE.length) | 0]; // v32: signature keeps its 65% share
+      lv = 75;
     } else {
       kind = pickWildKind(ch.biome, dist, gx, gy);
       lv = overworldLevelFor(gx, gy);
+      // true dragons leaking in from endgame-dim pools (hell_bone,
+      // hell_gloom, heaven_mist) stay rumors: 9 in 10 re-roll to the pool's
+      // common stock, so dim-roaming dragons are as rare as highland apex
+      // rolls. (Surface pools no longer contain them at all.)
+      try {
+        if (RARE_DRAGON[kind] && Math.random() < 0.9) {
+          const rk = pickWildKind(ch.biome, dist, gx, gy);
+          if (!RARE_DRAGON[rk]) kind = rk;
+        }
+      } catch (eRG) {}
+      // True dragons roost as lv-75 apex ancients or hatch in the endgame
+      // dims at lv 75 — never as low-level roamers. Dim pools still list them, so:
+      // nine in ten dim rolls re-roll again to common stock (loop until
+      // clean), and a hard lv-75 floor stands behind every roll, so no
+      // hatchling ancient can ever slip through below 75.
+      try {
+        if (RARE_DRAGON[kind]) {
+          const dimB = typeof ch.biome === "string" && (ch.biome.indexOf("hell_") === 0 || ch.biome.indexOf("heaven_") === 0);
+          if (dimB && Math.random() < 0.9) {
+            for (let ri = 0; ri < 5; ri++) {
+              const rk2 = pickWildKind(ch.biome, dist, gx, gy);
+              if (!RARE_DRAGON[rk2]) { kind = rk2; break; }
+            }
+          }
+          if (RARE_DRAGON[kind] && lv < 75) lv = 75;
+        }
+      } catch (eRG2) {}
     }
+    // undead share: the risen never crowd out the living — an undead pick
+    // while its cap is reached holds the muster instead of spawning.
+    try { if (undeadKind(kind) && undeadCapReached(gx, gy)) return; } catch (eCapU) { }
     const m = window.Entities.makeMob(kind, lv, dist, 0);
-    // apex bulk: ancients carry mid-tier-boss bodies (stats only — no boss
-    // flags, so taming, wards and boss logic are untouched). matk rides the
-    // atk factor (mob matk grows off base atk).
-    try {
-      const b = (lv === 70 && window.CFG && window.CFG.APEX_BULK && window.CFG.APEX_BULK[kind]) || null;
-      if (b) {
-        m.maxHp = Math.round(m.maxHp * b.hp);
-        m.maxMp = Math.round(m.maxMp * (b.mp || 1));
-        m.atk = Math.round(m.atk * b.atk);
-        m.matk = Math.round(m.matk * b.atk);
-        m.def = Math.round(m.def * b.def);
-        m.sdef = Math.round(m.sdef * b.def);
-      }
-    } catch (e) { }
+    // apex bulk retired: dragons and other high-level horrors carry tier-5
+    // warlord bulk inside makeMob/wildBody now (lv>=50, all instances — wild,
+    // dungeon and tamed alike), so no per-instance top-up here (it would
+    // stack multiplicatively on top of the 4750x).
     // Aquatic hunters live IN the water (islets are small — give seas/oceans
     // more tries); lava-born hunters live IN molten rock; land beasts still
     // need dry footing.
@@ -2160,7 +3284,8 @@ window.Game = (() => {
   }
   // ---------- enemy holdings: garrisons, warlords, marching armies ----------
   // ---------- apex lair auras: the weather of dread around each ancient ----------
-  // Every lv-70 highland ancient carries a large warning ring (r18): inside
+  // Every highland ancient (lv 75; older saves may still roost lv-70 ones)
+  // carries a large warning ring (r18): inside
   // it the air itself fights you — a slow max-HP drain (status tick, so
   // walls/wards never blunt it), an outward shove, and a vision-clouding
   // haze (see render). The toast on entry is the choice: turn back or not.
@@ -2169,7 +3294,7 @@ window.Game = (() => {
     try {
       const A = (window.CFG && window.CFG.APEX_AURA) || {};
       if (!m || m.hp <= 0 || m.corpse) return null;
-      if ((m.lv | 0) !== 70) return null;
+      if ((m.lv | 0) < 70) return null;
       if (m.kind === "peak_dragon") {
         let b = null;
         try { b = window.World.biomeAt(m.x ?? m.gx, m.y ?? m.gy); } catch (e2) { }
@@ -2217,17 +3342,50 @@ window.Game = (() => {
       const push = (bestA.push || 1.2) * (0.5 + k * 1.1);
       slideMove(p, dx * push * dt, dy * push * dt, 0.24);
     } catch (e) { }
-    // weather streaks past the hero (hail shards / cinders / spores / sparks)
+    // weather streaks past the hero — each lair's own sky (see APEX_AURA fx):
+    // snow falls, embers rise, sand/gale scour sideways, spores/mist crawl,
+    // ash sifts grey, glitter drifts gold, and the void visibly swirls.
     try {
-      const n = bestA.ember ? 3 : 2;
+      const fx = bestA.fx || (bestA.ember ? "ember" : "snow");
+      let n = 2, mk = null;
+      if (fx === "ember") n = 3;
+      else if (fx === "sand" || fx === "gale") n = 4;
+      else if (fx === "mist") n = 3;
+      else if (fx === "swirl") n = 4;
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, rr = 2 + Math.random() * 6;
-        G.particles.push({
-          x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr,
-          vx: (Math.random() - 0.5) * (bestA.ember ? 2 : 5),
-          vy: (bestA.ember ? -2 - Math.random() * 2 : 2 + Math.random() * 3),
-          t: 0, life: 0.5 + Math.random() * 0.4, color: bestA.color || "#ffffff",
-        });
+        const px = p.x + Math.cos(a) * rr, py = p.y + Math.sin(a) * rr;
+        const col = bestA.color || "#ffffff";
+        if (fx === "ember") {
+          mk = { x: px, y: py, vx: (Math.random() - 0.5) * 2, vy: -2 - Math.random() * 2, t: 0, life: 0.5 + Math.random() * 0.4, color: col };
+        } else if (fx === "sand") {
+          // sandstorm scour: fast horizontal blast, slight lift and sting
+          mk = { x: px, y: py, vx: -(7 + Math.random() * 7), vy: -1 - Math.random() * 1.5, t: 0, life: 0.4 + Math.random() * 0.3, color: col };
+        } else if (fx === "gale") {
+          // stormwall: screaming crosswind with a downward slant
+          mk = { x: px, y: py, vx: -(9 + Math.random() * 6), vy: 3 + Math.random() * 3, t: 0, life: 0.35 + Math.random() * 0.3, color: col };
+        } else if (fx === "spore") {
+          // miasma: sweet rot hangs and climbs
+          mk = { x: px, y: py, vx: (Math.random() - 0.5) * 2, vy: -0.5 - Math.random() * 1, t: 0, life: 1.0 + Math.random() * 0.6, color: col };
+        } else if (fx === "mist") {
+          // whiteout veil: the air itself thickens and crawls
+          mk = { x: px, y: py, vx: (Math.random() - 0.5) * 1.6, vy: (Math.random() - 0.5) * 0.8, t: 0, life: 1.2 + Math.random() * 0.8, color: col };
+        } else if (fx === "ash" || fx === "glitter") {
+          // ironshade/gravechill/soul-glare: slow grey (or gold) sift
+          mk = { x: px, y: py, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 1.5, t: 0, life: 0.7 + Math.random() * 0.5, color: col };
+        } else if (fx === "swirl") {
+          // hungering void / voidchill: the dark turns around you — spawn on
+          // a ring and fling tangentially so the air visibly circles inward
+          const ra = Math.random() * Math.PI * 2, rad = 3 + Math.random() * 4;
+          const sx = p.x + Math.cos(ra) * rad, sy = p.y + Math.sin(ra) * rad;
+          const dir = Math.random() < 0.5 ? 1 : -1;
+          const tx = -Math.sin(ra) * dir, ty = Math.cos(ra) * dir;
+          mk = { x: sx, y: sy, vx: tx * (5 + Math.random() * 4) - Math.cos(ra) * 1.5, vy: ty * (5 + Math.random() * 4) - Math.sin(ra) * 1.5, t: 0, life: 0.6 + Math.random() * 0.4, color: col };
+        } else {
+          // snow default: hail/whiteout falling streaks
+          mk = { x: px, y: py, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 3, t: 0, life: 0.5 + Math.random() * 0.4, color: col };
+        }
+        G.particles.push(mk);
       }
     } catch (e) { }
     // vision clouding for render(): thicker the deeper you stand
@@ -2243,6 +3401,36 @@ window.Game = (() => {
         if (window.UI && window.UI.toast) window.UI.toast(bestA.msg || "The air turns against you. Turn back or press on!", 4000);
         try { window.Sfx.stairs(); } catch (e2) { }
       }
+    } catch (e) { }
+  }
+  // Ambient desert drift (nerfed ground-dragon sandstorm): when the hero
+  // stands on or near real sand — overworld dunes or mirage-castle floors —
+  // the air gains a faint warm veil with wind streaks (see render). Pure
+  // screen-space drawing, zero particles: this tick only eases one alpha
+  // toward on/off, sampling a few tiles 4x/second.
+  function tickSandHaze(dt) {
+    try {
+      const p = G.player;
+      if (!p || p.hp <= 0 || !(dt > 0) || G.mode !== "playing") { G.sandHazeA = 0; return; }
+      G._sandHazeT = (G._sandHazeT || 0) - dt;
+      if (G._sandHazeT <= 0) {
+        G._sandHazeT = 0.25;
+        let near = false;
+        try {
+          const T = window.CFG.T;
+          for (let sy = -2; sy <= 2 && !near; sy += 2) for (let sx = -2; sx <= 2; sx += 2) {
+            if (tileAtGx(p.x + sx, p.y + sy) === T.SAND) { near = true; break; }
+          }
+        } catch (e) { }
+        if (near) { G._sandHazeOff = 0; G._sandHazeTarget = 1; }
+        else {
+          G._sandHazeOff = (G._sandHazeOff || 0) + 1;
+          if (G._sandHazeOff >= 6) G._sandHazeTarget = 0;
+        }
+      }
+      const tgt = G._sandHazeTarget || 0;
+      const rate = tgt > (G.sandHazeA || 0) ? 2 : 0.6;
+      G.sandHazeA = (G.sandHazeA || 0) + (tgt - (G.sandHazeA || 0)) * Math.min(1, dt * rate);
     } catch (e) { }
   }
   // Defenders AND bosses cap at lv 35 (the overworld ceiling holds inside
@@ -2284,6 +3472,10 @@ window.Game = (() => {
     if (!b || !G.player || G.player.inDungeon) return;
     // thin-client rule: joiners never muster holdings (host sims every bubble)
     if (!mpWorldSim()) return;
+    // v39 Castles of Sin mustered their own court via Sin.ensure; v43 the
+    // courts hold dungeon floors instead (Sin.ensureDungeon) — the legacy
+    // branch below only resolves pre-v43 overworld courts still standing.
+    try { if (b && window.Sin && window.Sin.isSinCastle(b.type)) { window.Sin.ensure(b); return; } } catch (eS) { }
     const W = window.World;
     const baseId = W.baseIdFor(b);
     const kinds = (W.BASE_KINDS && W.BASE_KINDS[b.type]) || W.BASE_KINDS.goblin_village;
@@ -2349,6 +3541,9 @@ window.Game = (() => {
   }
   function ruinEnemyBase(bossMob) {
     try {
+      // v39: Castles of Sin never break — the court always returns (resolved
+      // castles simply stand silent; the challenge stages own their fate).
+      if (bossMob && bossMob.sinTrio) return;
       const baseId = bossMob.baseId;
       if (!baseId || bossMob.xpReward == null) return;
       let bn = "the enemy holding";
@@ -2374,6 +3569,143 @@ window.Game = (() => {
     } catch (e) { }
   }
   function bcxSafe(m) { try { return m && m.baseCx != null && m.baseCy != null; } catch (e) { return false; } }
+  // ---------- second-wave ancient dragons: one unique trick each ----------
+  // Black triages itself (early heal + cleanse + panacea); bone keeps a
+  // skeleton court and raises allied dead (attendants wild, owner's
+  // tames/party tamed); void siphons 5% max-mana + 5% max-stamina a second
+  // off every nearby enemy into itself; cloud dissolves into mistform when
+  // struck (untouchable while mana lasts, spells only — see dealDamage +
+  // the melee gate); ground is handled by the dive block (breach maw).
+  function boneRaiseAttendant(m) {
+    try {
+      if (!window.Entities || !window.Entities.makeMob) return;
+      if (G.mobs.length > 600) return;
+      const a = window.Entities.makeMob("skeleton", Math.max(1, (m.lv | 0) - 4), 90, 8);
+      let px = null, py = null;
+      for (let t = 0; t < 10; t++) {
+        const nx = m.x + (Math.random() - 0.5) * 3, ny = m.y + (Math.random() - 0.5) * 3;
+        try { if (mobSwimWalk(m, nx, ny)) { px = nx; py = ny; break; } } catch (e) { px = nx; py = ny; break; }
+      }
+      if (px == null) { px = m.x + 1; py = m.y; }
+      a.x = px; a.y = py; a.homeX = px; a.homeY = py; a.hp = a.maxHp; a.mp = a.maxMp;
+      try { if (m.dungeonId) a.dungeonId = m.dungeonId; } catch (e2) {}
+      try { const _bt = m.bossTeam || m.peterTeam || m.id; if (_bt) { a.bossTeam = _bt; if (!m.bossTeam) m.bossTeam = _bt; } } catch (e2c) {}
+      G.mobs.push(a);
+      try { setHostile(a, G.player, 15); } catch (e3) {}
+      try { addParticles(px, py, "#e8e0cc", 10); } catch (e4) {}
+    } catch (e) {}
+  }
+  function dragonMechTick(m, dt) {
+    try {
+      const k = m.kind;
+      if (k !== "black_dragon" && k !== "bone_dragon" && k !== "void_dragon" && k !== "cloud_dragon") return false;
+      if (!m || m.hp <= 0 || m.corpse) return false;
+      const now = performance.now() / 1000;
+      const AB = (window.CFG && window.CFG.ABILITIES) || {};
+      const ready = (id) => (m.abilities || []).includes(id) && (m.cooldowns[id] || 0) < now && (m.mp || 0) >= ((AB[id] || {}).mp || 0);
+      if (k === "black_dragon") {
+        // walking-fortress triage: mends at 65% instead of 40%, sheds
+        // status on top of the normal heal/shieldwall routine below.
+        try {
+          if (m.hp < m.maxHp * 0.65 && ready("heal")) { castAbility(m, "heal"); return false; }
+          if ((window.Status && window.Status.list(m).length) && ready("cleanse")) { castAbility(m, "cleanse"); return false; }
+          if (m.hp < m.maxHp * 0.45 && ready("panacea")) { castAbility(m, "panacea"); return false; }
+        } catch (e) {}
+      } else if (k === "bone_dragon") {
+        // skeleton court: roost with 2-3 attendants, top up over time.
+        try {
+          if (!m._bonePack && !m.isTame && !m.inParty) {
+            m._bonePack = true;
+            const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+            for (let i = 0; i < n; i++) boneRaiseAttendant(m);
+          } else if (!m.isTame && !m.inParty) {
+            m._boneTopT = (m._boneTopT == null ? 40 : m._boneTopT) - dt;
+            if (m._boneTopT <= 0) {
+              m._boneTopT = 45;
+              try {
+                const team = m.bossTeam || m.id;
+                const pack = G.mobs.filter(q => q && q.hp > 0 && !q.corpse && q.kind === "skeleton" && (q.bossTeam || q.peterTeam) === team).length;
+                if (pack < 2) boneRaiseAttendant(m);
+              } catch (e) {}
+            }
+          }
+        } catch (e) {}
+        // raise the allied dead: attendants (wild) or the owner's fallen
+        // tames/party (tamed). Casts only when the nearest corpse in reach
+        // is an ally, so the revive branch finds the same body.
+        try {
+          m._raiseT = (m._raiseT == null ? 2 : m._raiseT) - dt;
+          if (m._raiseT <= 0 && ready("revive")) {
+            m._raiseT = 3;
+            let best = null, bd = 6;
+            const consider = (a) => {
+              if (!a || a === m || a.hp > 0) return;
+              if ((a.lv || 1) > (m.lv || 1)) return;
+              try { if (!isAlly(m, a)) return; } catch (e) { return; }
+              const ax = a.x ?? a.gx, ay = a.y ?? a.gy;
+              if (ax == null) return;
+              const d = Math.hypot(ax - m.x, ay - m.y);
+              if (d < bd) { bd = d; best = a; }
+            };
+            for (const n2 of G.npcs) consider(n2);
+            for (const q of G.mobs) { if (q.corpse) consider(q); }
+            if (best) {
+              m.faceAng = Math.atan2((best.y ?? best.gy) - m.y, (best.x ?? best.gx) - m.x);
+              castAbility(m, "revive");
+            }
+          }
+        } catch (e) {}
+      } else if (k === "void_dragon") {
+        // hungering aura: 5% of every nearby enemy's max mana AND max
+        // stamina per second, drunk as its own (capped at its own maxima).
+        try {
+          m._voidT = (m._voidT || 0) + dt;
+          if (m._voidT >= 1) {
+            m._voidT = 0;
+            let drank = false;
+            for (const f of allFighters()) {
+              if (!f || f === m || f.hp <= 0 || f.corpse) continue;
+              try { if (isAlly(m, f)) continue; } catch (e) { continue; }
+              const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+              if (fx == null || Math.hypot(fx - m.x, fy - m.y) > 9) continue;
+              let sipM = 0, sipS = 0;
+              if (isFinite(f.maxMp) && f.maxMp > 0 && (f.mp || 0) > 0) sipM = Math.max(1, Math.round(f.maxMp * 0.05));
+              if (isFinite(f.maxStamina) && f.maxStamina > 0 && (f.stamina || 0) > 0) sipS = Math.max(1, Math.round(f.maxStamina * 0.05));
+              if (!sipM && !sipS) continue;
+              f.mp = Math.max(0, (f.mp || 0) - sipM);
+              if (isFinite(f.maxStamina)) f.stamina = Math.max(0, (f.stamina || 0) - sipS);
+              try { if (f.kind === "cloud_dragon" && f.mistform) mistManaBite(f, sipM, m); } catch (eM) {}
+              m.mp = Math.min(m.maxMp, (m.mp || 0) + sipM);
+              if (isFinite(m.maxStamina)) m.stamina = Math.min(m.maxStamina, (m.stamina || 0) + sipS);
+              try { addParticles(fx, fy, "#b04aff", 3); } catch (e2) {}
+              drank = true;
+            }
+            if (drank) { try { addParticles(m.x, m.y, "#7a2bff", 6); } catch (e3) {} }
+          }
+        } catch (e) {}
+      } else if (k === "cloud_dragon") {
+        // mistform: once struck it dissolves — untouchable while mana lasts
+        // (see dealDamage), answering only with spells. 12 mana/s upkeep.
+        try {
+          const engaged = !!(m.targetId || m.aggro || (m.hostileUntil && m.hostileUntil > performance.now()) || m.hp < m.maxHp);
+          if (!m.mistform && engaged && (m.mp || 0) > (m.maxMp || 1) * 0.3 && (m._mistCd || 0) < now) {
+            m.mistform = true;
+            try { window.UI.toast(`🌫️ The ${m.name} dissolves into mist!`, 2600); } catch (eT) {}
+            try { addParticles(m.x, m.y, "#e8f4ff", 14); } catch (eP) {}
+          }
+          if (m.mistform) {
+            m.mp = Math.max(0, (m.mp || 0) - 12 * dt);
+            if (Math.random() < dt * 6) { try { addParticles(m.x + (Math.random() - 0.5) * 2, m.y + (Math.random() - 0.5) * 2, "#e8f4ff", 2); } catch (eP2) {} }
+            if (m.mp <= 0) {
+              m.mistform = false; m._mistCd = now + 10;
+              try { window.UI.toast(`🌫️ The ${m.name} solidifies!`, 2200); } catch (eT2) {}
+            }
+          }
+        } catch (e) {}
+      }
+      return false;
+    } catch (e) { return false; }
+  }
   // v16 hell: succubus ambush spawn + per-frame fiend mechanics.
   function spawnHellSuccubus() {
     try {
@@ -2696,6 +4028,20 @@ window.Game = (() => {
           npc.lv = lv; npc.maxHp = st.maxHp; npc.hp = st.maxHp; npc.maxMp = st.maxMp; npc.mp = st.maxMp;
           npc.atk = st.atk; npc.matk = st.matk; npc.def = st.def; npc.spd = st.spd;
           if (st.maxStamina) { npc.maxStamina = st.maxStamina; npc.stamina = st.stamina; }
+          // base stays in sync with the pinned body (else the first refresh
+          // recalc shrinks them back to the low birth base). Full muster HP.
+          try {
+            npc.baseMaxHp = Math.max(1, st.maxHp | 0); npc.baseMaxMp = Math.max(0, st.maxMp | 0);
+            npc.baseAtk = Math.max(1, st.atk | 0); npc.baseMatk = Math.max(1, st.matk | 0);
+            npc.baseDef = Math.max(0, st.def | 0); npc.baseSdef = Math.max(0, st.sdef | 0);
+            npc.baseSpd = (typeof st.spd === "number" ? st.spd : 3);
+            if (st.maxStamina) npc.baseMaxStamina = Math.max(20, st.maxStamina | 0);
+            if (window.Entities && window.Entities.invalidateNpcRace) window.Entities.invalidateNpcRace(npc);
+            if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(npc);
+            if (window.Items && window.Items.recalcNpc) window.Items.recalcNpc(npc);
+            npc.hp = npc.maxHp; npc.mp = npc.maxMp;
+            if (npc.maxStamina != null) npc.stamina = npc.maxStamina;
+          } catch (eB) { }
         } catch (e) { }
         npc.homeGx = spot.x; npc.homeGy = spot.y;
         npc.armyBase = { gx: b.cx, gy: b.cy, radius: b.radius, baseId, name: bn, boss: kinds.boss || null };
@@ -2855,12 +4201,33 @@ window.Game = (() => {
     const d = G.dungeon;
     let _cap = 14;
     try { _cap = Math.min(40, Math.max(14, Math.round(14 * (d.w * d.h) / 3600))); } catch (eCap) { _cap = 14; }
+    // multiplayer parties share one delve: every extra occupant widens the
+    // cast so each player still meets their own quota of teeth.
+    try {
+      let _occ = 1;
+      try {
+        if (window.MP && window.MP.M && window.MP.M.active && window.MP.dungeonOccupants) {
+          let _did = null;
+          try { _did = (window.MP.myDungeonId && window.MP.myDungeonId()) || (G.dungeon && G.dungeon.id) || null; } catch (eD) {}
+          if (_did) _occ = Math.max(1, window.MP.dungeonOccupants(String(_did)).length);
+        }
+      } catch (eO) {}
+      if (_occ > 1) _cap = Math.min(64, _cap + 8 * (_occ - 1));
+    } catch (eOcc) {}
     if (G.mobs.length >= _cap) return;
     const _rate = G.mobs.length < _cap / 2 ? 0.09 : 0.035;
     if (Math.random() > _rate) return;
     const eff = dungeonEffDepth();
+    // Root Hollow is a peaceful home, not a hunting ground — nothing
+    // spawns under the roots, ever.
+    try {
+      if (d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id))) return;
+    } catch (eG) { return; }
     const kind = dungeonMobKind(eff, d.theme);
     const dist = 90 + eff * 40;
+    // undead share: crypts stay mixed — the risen hold at half the instance
+    // cast instead of filling every room with skeletons.
+    try { if (undeadKind(kind) && undeadCount() >= Math.max(6, Math.ceil(_cap / 2))) return; } catch (eCapU) { }
     const m = window.Entities.makeMob(kind, mobLevelFor(dist, eff, true), dist, eff);
     // rooms are rect bounds (all generator modes record them); retry a few
     // times for a truly walkable tile instead of trusting the box blindly.
@@ -2896,6 +4263,8 @@ window.Game = (() => {
     }
     m.hp = m.maxHp; m.mp = m.maxMp;
     m.dungeonId = d.id;
+    // total mob cap: a full dungeon holds new musters until bodies clear.
+    try { if (mobCapReached()) return; } catch (eCap) { }
     try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.M.hash) m.ownerHash = String(window.MP.M.hash).toLowerCase(); } catch (e) {}
     G.mobs.push(m);
     try { m._spawnAt = performance.now(); } catch (e) { }
@@ -2903,23 +4272,23 @@ window.Game = (() => {
   // One boss per delve (+ sometimes the Threshold's teeth — see ensureBoss):
   // deterministic from the delve seed + floor so reloads and revisits always
   // meet the same warlord. Surface law is FLOOR-locked, never depth-locked:
-  // floors 1-3 wake tier 1, 4-5 tier 2, 6-8 tier 3, 9-11 tier 4, 12 tier 5,
-  // 13+ tier 6 — whatever the delve mouth's remoteness (depth still feeds
-  // the warlord's LEVEL via bossLevelFor, so deep-mouth low floors hit
+  // floors 1-2 wake tier 1, 3-4 tier 2, 5-6 tier 3, 7-8 tier 4, 9-10 tier 5,
+  // 11+ tier 6 (two floors apiece — every tier fields six warlords now) —
+  // depth still feeds the warlord's LEVEL via bossLevelFor, so deep-mouth low floors hit
   // harder — they just never wake a higher tier early). Theme matching then
   // picks within the floor's tier, so leviathan only rules the drowned deep
-  // (13+), voidstalker only the dark, jotunn only the glacier, oni only
+  // (11+), voidstalker only the dark, jotunn only the glacier, oni only
   // ember/inferno, etc. A theme with no lord of the floor's tier falls back
   // to the nearest tier. Hell delves muster hell warlords by depth; heaven
   // has no delves. Tier-8 rows keep their (held-down) power — they just
   // never leave their dimension.
   function floorTierFor(level) {
     const L = Math.max(1, level | 0 || 1);
-    if (L <= 3) return 1;
-    if (L <= 5) return 2;
-    if (L <= 8) return 3;
-    if (L <= 11) return 4;
-    if (L <= 12) return 5;
+    if (L <= 2) return 1;
+    if (L <= 4) return 2;
+    if (L <= 6) return 3;
+    if (L <= 8) return 4;
+    if (L <= 10) return 5;
     return 6;
   }
   function bossKindFor(baseId, level, eff, theme) {
@@ -2933,6 +4302,11 @@ window.Game = (() => {
      theme = theme || null;
      const exists = (k) => { try { return !!(window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[k]); } catch (e) { return true; } };
      const depthOk = (k) => (minEff[k] == null ? 1 : minEff[k]) <= eff;
+      // v29 Mirage Castle: the dancer is the only lord of her castle —
+      // always, whatever the floor math says.
+      try {
+        if (String(baseId || "").indexOf("_M") >= 0 && theme === "mirage" && exists("mirage_dancer")) return "mirage_dancer";
+      } catch (e) {}
      const themeOk = (k) => {
        if (!theme) return true;
        const list = byTheme[k];
@@ -2983,9 +4357,9 @@ window.Game = (() => {
       } catch (e) {}
      // drowned-hall stand-ins: the shallow drowned deep wakes its own lesser
       // lords first (captain/kappa/rusalka), with pirates and cultists rowing
-      // in alongside the slime tide until the deep wakes naga/hydra (tier 3+)
-      // and itself (tier 6). Floor-tier locked like every other surface pick:
-      // a leviathan theme below floor 13 wakes a water lord OF THAT FLOOR'S
+      // in alongside the slime tide until the deep wakes naga (tier 4),
+      // hydra and itself (tier 6). Floor-tier locked like every other surface pick:
+      // a leviathan theme below floor 11 wakes a water lord OF THAT FLOOR'S
       // tier, never the tier-6 leviathan early.
       if (theme === "leviathan") {
         const ftL = floorTierFor(level);
@@ -3302,10 +4676,40 @@ window.Game = (() => {
   }
 
  function ensureBoss() {
-   if (!G.dungeon || G.bossSpawned) return;
    const d = G.dungeon;
+   if (!d) return;
+   // Root Hollow: no delve lord — the spirits keep no throne. Never wake
+   // one, and mark spawned so nothing else tries either.
+   try {
+     if (d && (d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id)))) {
+       G.bossSpawned = true; return;
+     }
+   } catch (eG) {}
+    // v29 Mirage Castle: the dancer places herself through the saga path
+    // (calm/hostile flags ride the hero's mirage state) — never the generic
+    // wake, and never again once she is dead or has released you.
+    try {
+      if (d && (d.theme === "mirage" || (window.Mirage && window.Mirage.isMirageBase(d.baseId || d.id)))) {
+        if (window.Mirage && window.Mirage.liveDancer(d.id)) { G.bossSpawned = true; return; }
+        const _mst = window.Mirage ? window.Mirage.mirageState().state : "none";
+        if (_mst === "dead" || _mst === "peace") { G.bossSpawned = true; return; }
+        let placed = false;
+        try { placed = !!window.Mirage.onEnterFloor(); } catch (eM) { placed = false; }
+        if (!placed) G.bossSpawned = false;
+        return;
+      }
+    } catch (e) {}
+     // v438 Courts of Sin: a hell delve's last floor belongs to the Mistress —
+     // no delve lord wakes beside her throne, and no threshold extras either.
+     // Her trio is the floor's final fight (court kills still count as boss
+     // kills for quest credit, like every other warlord).
+     try {
+       if (window.Sin && window.Sin.isSinFloor && window.Sin.isSinFloor(d)) { G.bossSpawned = true; return; }
+     } catch (eS) {}
+    if (G.bossSpawned) return;
     // the lying gate is an EXTRA boss — it must never suppress the delve lord
-    if (G.mobs.some(m => m.isBoss && !m.isPortalMimic && !m._practice)) { G.bossSpawned = true; return; }
+    // (floor extras are extra teeth too — see _extraBoss in ensureBoss)
+    if (G.mobs.some(m => m.isBoss && !m.isPortalMimic && !m._extraBoss && !m._practice)) { G.bossSpawned = true; return; }
     // 30s lord-respawn cooldown per instance: a slain lord stays dead for 30s
     // even if someone (re)enters. Local kills are stamped in onKill; kills by
     // mates arrive via the shared hub (dead entries carry the death time).
@@ -3423,8 +4827,8 @@ window.Game = (() => {
       const baseId = d.baseId || G.player.inDungeon;
       const level = (G.player && G.player.dungeonLevel) | 0 || 1;
       // floor-locked warlord: bossKindFor() wakes the floor's tier
-      // (1-3 tier 1 ... 13+ tier 6) filtered by the floor's theme, so
-      // leviathan only rules drowned water 13+, voidstalker only the
+      // (1-2 tier 1 ... 11+ tier 6) filtered by the floor's theme, so
+      // leviathan only rules drowned water 11+, voidstalker only the
       // dark, etc. — plus sometimes a Threshold Devourer beside the lord.
       let bkind = bossKindFor(baseId, level, eff, d.theme);
       // Peter never returns: once slain, his floor musters warlords instead.
@@ -3442,12 +4846,12 @@ window.Game = (() => {
         // it is already down there when you arrive: breaches as you close in
         m.submerged = true; m.diveT = 3 + Math.random() * 3;
       }
-      // v19 Peter the Fallen, Supreme Overlord of Hell: highest stats in the
+      // v19 Peter the Dejected, Supreme Overlord of Hell: highest stats in the
       // game, EVERY spell + technique in one pool, dormant until his intro
       // dialogue ends. One per world — the god-delve only ever wakes one.
       if (bkind === "peter_the_fallen") {
         try {
-          m.name = "Peter the Fallen, Supreme Overlord of Hell";
+          m.name = "Peter the Dejected";
           m.lv = 125; // ALWAYS max level — the boss cap, no roll.
           const AB = (window.CFG && window.CFG.ABILITIES) || {};
           const all = Object.keys(AB).filter(a => a !== "eject" && a !== "revive" && a !== "angel_of_life" && a !== "grapple");
@@ -3502,44 +4906,97 @@ window.Game = (() => {
         window.Sfx.death();
       } catch (e) { }
       try { if (window.Quests) window.Quests.onBossSpawn(m); } catch (e) { }
-      // The Threshold's teeth: ~15% of SURFACE floors wake a SECOND boss —
-      // the Threshold Devourer — beside the delve lord (any floor 1-15;
-      // deterministic per delve + floor + theme so reloads and revisits meet
-      // the same pair). Never in hell/god delves, never beside Peter, never
-      // twice. This is separate from the lying-gate portal mimic (which also
-      // wears a devourer but never replaces the lord — see ensureDungeonMimics).
+      // The Threshold's teeth + lower echoes: ~15% of SURFACE floors wake up
+      // to THREE extra bosses beside the delve lord — any warlord of a LOWER
+      // tier than the floor's lord, plus the Threshold Devourer (tier-less
+      // teeth that may show on any floor). Deterministic per delve + floor +
+      // theme so reloads and revisits meet the same court. Never in
+      // hell/god delves, never beside Peter, never the lord's own kind.
+      // Separate from the lying-gate portal mimic (which also wears a
+      // devourer but never replaces the lord — see ensureDungeonMimics).
+      // Every boss on the floor shares one team stamp, so the lord, the
+      // extras and everything they muster never target or splash each other
+      // (isAlly) — they all still hate you.
       try {
         const bidT = String(baseId || "");
         const isGodT = bidT.indexOf("hell_god") >= 0 || bidT.indexOf("_god") >= 0;
         let hellActiveT = false;
         try { hellActiveT = !!(window.Hell && window.Hell.isHellDungeonActive && window.Hell.isHellDungeonActive()); } catch (eT) {}
         const devExists = !!((window.CFG && window.CFG.MOB_TEMPLATES || {})["portal_devourer"]);
-        if (!hellActiveT && !isGodT && devExists && bkind !== "portal_devourer" && bkind !== "peter_the_fallen") {
-          const th = String(baseId) + ":L" + level + ":" + (d.theme || "") + ":threshold";
-          let hht = 0; for (let i = 0; i < th.length; i++) hht = ((hht * 31 + th.charCodeAt(i)) | 0) >>> 0;
-          if ((hht % 100) < 15) {
-            const m2 = window.Entities.makeMob("portal_devourer", blv, 120, eff);
-            let px2 = d.bossPos.x + 3, py2 = d.bossPos.y;
+        if (!hellActiveT && !isGodT && bkind !== "portal_devourer" && bkind !== "peter_the_fallen") {
+          const mainTier = (window.CFG && window.CFG.BOSS_MIN_EFF && window.CFG.BOSS_MIN_EFF[bkind]) || 1;
+          const roster = (window.CFG && window.CFG.BOSS_KINDS) || [];
+          const minEff = (window.CFG && window.CFG.BOSS_MIN_EFF) || {};
+          const TPL = (window.CFG && window.CFG.MOB_TEMPLATES) || {};
+          const pool = roster.filter(k => {
             try {
+              if (!k || k === bkind || !TPL[k]) return false;
+              if (k === "peter_the_fallen" || k === "goddess") return false;
+              const t = (minEff[k] == null ? 1 : minEff[k]) | 0;
+              return t < mainTier;
+            } catch (e) { return false; }
+          });
+          if (devExists && bkind !== "portal_devourer" && pool.indexOf("portal_devourer") < 0) {
+            try { if (TPL["portal_devourer"]) pool.push("portal_devourer"); } catch (e) { }
+          }
+          if (pool.length) {
+            const th = String(baseId) + ":L" + level + ":" + (d.theme || "") + ":threshold";
+            let hht = 0; for (let i = 0; i < th.length; i++) hht = ((hht * 31 + th.charCodeAt(i)) | 0) >>> 0;
+            if ((hht % 100) < 15) {
+              let n = 1;
+              if (((hht >>> 7) % 100) < 40) n++;
+              if (((hht >>> 14) % 100) < 25) n++;
+              n = Math.max(1, Math.min(3, Math.min(n, pool.length)));
+              const ranked = pool.map(k => {
+                let s2 = 0; const kk = k + "|" + th;
+                for (let i = 0; i < kk.length; i++) s2 = ((s2 * 31 + kk.charCodeAt(i)) | 0) >>> 0;
+                return { k, s2 };
+              }).sort((a, b) => a.s2 - b.s2).slice(0, n);
+              const floorTeam = "floor:" + String(baseId) + ":L" + level;
+              try { m.bossTeam = floorTeam; } catch (e) { }
               const offs = [[3, 0], [-3, 0], [0, 3], [0, -3], [3, 3], [-3, 3], [3, -3], [-3, -3], [5, 0], [-5, 0], [0, 5], [0, -5]];
-              for (const off of offs) {
-                const tx2 = d.bossPos.x + off[0], ty2 = d.bossPos.y + off[1];
-                try { if (walkable(tx2, ty2)) { px2 = tx2; py2 = ty2; break; } } catch (eW) {}
+              let oi = 0;
+              const names = [];
+              for (const pick of ranked) {
+                try {
+                  const xk = pick.k;
+                  const m2 = window.Entities.makeMob(xk, blv, 120, eff);
+                  let px2 = d.bossPos.x + 3, py2 = d.bossPos.y;
+                  try {
+                    for (let t2 = 0; t2 < offs.length; t2++) {
+                      const off = offs[(oi + t2) % offs.length];
+                      const tx2 = d.bossPos.x + off[0], ty2 = d.bossPos.y + off[1];
+                      try { if (walkable(tx2, ty2)) { px2 = tx2; py2 = ty2; oi += 1; break; } } catch (eW) {}
+                    }
+                  } catch (eP) {}
+                  m2.isBoss = true;
+                  if (xk === "portal_devourer") { m2.isPortalMimic = true; m2._thresholdExtra = true; }
+                  m2._extraBoss = true;
+                  m2.bossTeam = floorTeam;
+                  m2.dungeonId = d.id;
+                  try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.M.hash) m2.ownerHash = String(window.MP.M.hash).toLowerCase(); } catch (eO) {}
+                  m2.x = px2; m2.y = py2; m2.homeX = px2; m2.homeY = py2;
+                  m2.hp = m2.maxHp; m2.mp = m2.maxMp;
+                  m2.bossT = 4 + Math.random() * 3; m2.bossT2 = 9 + Math.random() * 4;
+                  m2.phase = 0; m2.bossEnraged = false; m2.strikes = null;
+                  if (m2.kind === "voidstalker") {
+                    m2.voidInit = false; m2.voidHidden = true; m2.voidT = 3;
+                    m2.voidWindup = 0; m2.voidVanish = 0; m2.voidFly = null; m2.voidAmbushed = false;
+                  }
+                  G.mobs.push(m2);
+                  try { names.push(m2.name || xk); } catch (eN) { }
+                  try { if (window.Quests) window.Quests.onBossSpawn(m2); } catch (eQ) { }
+                } catch (eX) { }
               }
-            } catch (eP) {}
-            m2.isBoss = true; m2.isPortalMimic = true; m2._thresholdExtra = true;
-            m2.dungeonId = d.id;
-            try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.M.hash) m2.ownerHash = String(window.MP.M.hash).toLowerCase(); } catch (eO) {}
-            m2.x = px2; m2.y = py2; m2.homeX = px2; m2.homeY = py2;
-            m2.hp = m2.maxHp; m2.mp = m2.maxMp;
-            m2.bossT = 4 + Math.random() * 3; m2.bossT2 = 9 + Math.random() * 4;
-            m2.phase = 0; m2.bossEnraged = false; m2.strikes = null;
-            G.mobs.push(m2);
-            try {
-              window.UI.toast("🌀 The way down wears teeth — Threshold Devourer stirs...", 4000);
-              window.Sfx.death();
-            } catch (eU) { }
-            try { if (window.Quests) window.Quests.onBossSpawn(m2); } catch (eQ) { }
+              try {
+                if (names.length === 1 && ranked[0] && ranked[0].k === "portal_devourer") {
+                  window.UI.toast("🌀 The way down wears teeth — Threshold Devourer stirs...", 4000);
+                } else if (names.length) {
+                  window.UI.toast("👑 The floor holds a court — " + names.slice(0, 3).join(", ") + " wake beside the lord...", 4500);
+                }
+                window.Sfx.death();
+              } catch (eU) { }
+            }
           }
         }
       } catch (eT2) {}
@@ -3558,10 +5015,28 @@ window.Game = (() => {
     // joining a fight, or its arrows clipping a bystander, then feuding).
     const PROTECTOR_ROLES = ["guard", "samurai", "warrior", "tidewarden", "runesmith", "knight", "marshal"];
     const NPC_DEAD_MS = 45000;
+    // Farmed-townsfolk brake: each player-faction kill inside the window
+    // stretches the next revive (45s, 90s, ... up to the max), and repeat
+    // kills pay shrinking XP + no kill-count — a town stops being a
+    // renewable farm. Collateral (mob kills) always wakes in 45s and never
+    // counts toward the escalation.
+    const NPC_DEAD_MAX = 10 * 60 * 1000, NPC_FARM_WINDOW = 30 * 60 * 1000;
     const MOB_CORPSE_MS = 120000; // slain mobs linger as lootable/revivable corpses
     const CORPSE_DAYS = 3; // ...but every corpse rots away after this many in-game days unless revived
     function isMobEnt(e) { return !!e && e.xpReward != null; }
     function isPlayerFaction(e) { return !!e && (e === G.player || !!e.inParty || !!e.isTame || !!e.isShadowClone); }
+    // Practice one-shot: when the practice hero toggles 💥 One-shot ON, any
+    // blow from the player faction (hero, party, tames, clones — incl. their
+    // bombs/spells/projectiles) instantly kills mobs/bosses/NPCs and smashes
+    // walls/trees/furniture. Practice-only flag, never affects real heroes.
+    function practiceOneShotOn(src) {
+      try {
+        const p = G && G.player;
+        if (!p || !p.practice || !p.oneShot) return false;
+        if (!src) return false;
+        return isPlayerFaction(src);
+      } catch (e) { return false; }
+    }
     function isNonPartyNpc(e) { return !!e && !isMobEnt(e) && e !== G.player && !e.inParty && !e.isRemoteProxy; }
     function isNpcEnt(e) { return !!e && !isMobEnt(e) && e !== G.player && !e.isRemoteProxy && !e.isTame; }
     // Corpse rot: a body (mob or non-party NPC) gets a game-day stamp when it
@@ -3671,6 +5146,15 @@ window.Game = (() => {
           };
           const ra = bossRootId(a), rb = bossRootId(b);
           if (ra && rb && ra === rb) return true;
+          // v299 floor-court backstop: bosses sharing a delve floor never
+          // fight each other even unstamped (delve lord + lower-tier extras
+          // + the lying-gate mimic all wear the same floor; d.id is
+          // per-floor — see world.js everDungeon — so same dungeonId means
+          // same room. Covers old saves and mimic-vs-lord standoffs).
+          try {
+            if (a && b && a.isBoss && b.isBoss && a.dungeonId && b.dungeonId &&
+              String(a.dungeonId) === String(b.dungeonId)) return true;
+          } catch (e2) { }
         }
       } catch (e) { }
       try {
@@ -3834,6 +5318,12 @@ window.Game = (() => {
           }
         }
       } catch (e) { }
+      // v29: striking the Mirage Dancer ends the courtesy on the spot —
+      // she turns hostile (Mirage saga owns her state; all callers covered).
+      try { if (tgt && tgt.kind === "mirage_dancer" && tgt.hp > 0 && window.Mirage) window.Mirage.onDancerStruck(tgt, src); } catch (eM) { }
+      // v39: striking a Castle of Sin's court wraths the whole trio (the
+      // Mistress + both guards answer together; the challenge is on).
+      try { if (tgt && tgt.sinTrio && tgt.hp > 0 && window.Sin) window.Sin.onStruck(src, tgt); } catch (eS) { }
     }
     function guardAssist(victim, src) {
       if (!victim || !src || victim.hp <= 0) return;
@@ -3898,15 +5388,16 @@ window.Game = (() => {
       try { if (isNonPartyNpc(e)) b = gearBonus(e).atk; } catch (err) { }
       let v = (e.atk || 1) + b;
       try { if (window.Status) v -= (window.Status.strPenalty(e) || 0) * 1.5; } catch (err2) { }
-      // Charm aura: the hero's Charm hardens every companion — +5 ATK per
-      // point to in-party NPCs and tamed beasts only — the hero never buffs self, and no player-kind entity ever receives it.
+      // Charm aura: the hero's Charm hardens every companion — +1 ATK per
+      // point (+1 HP/s too, in regen ticks) to in-party NPCs and tamed beasts only — the hero never buffs self, and no player-kind entity ever receives it.
       try {
         if (e && e.kind !== "player" && !e.isRemotePlayer && e !== G.player && (e.inParty || e.isTame) && G && G.player && window.Entities && window.Entities.charmPartyStatBonus) {
           v += window.Entities.charmPartyStatBonus(G.player);
         }
       } catch (err3) { }
-      // Usaghito Charm voice: nearby usaghito lend TOTAL Charm as +1 ATK per
-      // point — highest singer only (Luck and Charm tracked separately).
+      // Usaghito Lucky Chorus (charm share): nearby usaghito lend TOTAL Charm as +1 ATK per
+      // point to allies — highest singer only (Luck and Charm tracked separately).
+      // The singer's own self gains +5 per point of own Charm instead.
       // Reaches the hero, allied players, party and tames, plus the singer's
       // own self. Stacks with the hero Charm aura above (different source).
       try {
@@ -3915,34 +5406,39 @@ window.Game = (() => {
           if (ben) v += window.Races.effectiveChaBonus(e) || 0;
         }
       } catch (errC) { }
-      // Werewolf Blood Fury: +30% ATK while HP is below half
-      try { if (window.Races && window.Races.werewolfFuryActive && window.Races.werewolfFuryActive(e)) v *= window.Races.WEREWOLF_MULT || 1.5; } catch (err4) { }
+      // Werewolf Blood Fury: tiered +25/50/100/200/300% ATK at 85/65/40/20/5% HP
+      try { if (window.Races && window.Races.werewolfMult) v *= window.Races.werewolfMult(e) || 1; } catch (err4) { }
+      // Kinnatma Spirit Mend defiance: stirred spirit hits harder (+10% per stack, 10x, +100% max)
+      try { if (window.Races && window.Races.kinnaSurgeMult) v *= window.Races.kinnaSurgeMult(e) || 1; } catch (err5) { }
       return Math.max(1, Math.round(v));
     }
     function combatMatk(e) {
       if (!e) return 1;
-      if (e.isRemoteProxy) return Math.max(1, e.matk || e.atk || 1);
+      if (e.isRemoteProxy) return Math.max(1, e.matk || 1);
       let b = 0;
       try { if (isNonPartyNpc(e)) b = gearBonus(e).matk; } catch (err) { }
-      // player + party NPCs + mobs + tames all carry matk now; old saves fall back to atk
-      let base = (e.matk != null ? e.matk : e.atk) || 1;
-      // Charm aura: +5 MATK per point to in-party NPCs and tamed beasts.
+      // every entity carries its own matk now (old saves backfill on load:
+      // matk=atk — the old fallback value, so identical behavior)
+      let base = e.matk || 0;
+      // Charm aura: +1 MATK per point (+1 HP/s in regen ticks) to in-party NPCs and tamed beasts.
       try {
         if (e && e.kind !== "player" && !e.isRemotePlayer && e !== G.player && (e.inParty || e.isTame) && G && G.player && window.Entities && window.Entities.charmPartyStatBonus) {
           base += window.Entities.charmPartyStatBonus(G.player);
         }
       } catch (err2) { }
-      // Usaghito Charm voice: +1 MATK per point of the best nearby singer's
-      // total Charm (hero, allied players, party, tames and self; see ATK).
+      // Usaghito Lucky Chorus (charm share): +1 MATK per point of the best nearby singer's
+      // total Charm for allies, +5 per own Charm for the singer's self (hero, allied players, party, tames and self; see ATK).
       try {
         if (e && !e.isRemoteProxy && window.Races && window.Races.effectiveChaBonus) {
           const ben = e === G.player || e.kind === "player" || e.isRemotePlayer || e.inParty || e.isTame;
           if (ben) base += window.Races.effectiveChaBonus(e) || 0;
         }
       } catch (errC) { }
+      // Kinnatma Spirit Mend defiance: stirred spirit casts harder (+10% per stack, 10x, +100% max)
+      try { if (window.Races && window.Races.kinnaSurgeMult) base *= window.Races.kinnaSurgeMult(e) || 1; } catch (errS) { }
       return Math.max(1, Math.round(base + b));
     }
-    function combatDef(e) {
+    function combatDef(e, softRacial) {
       if (!e) return 0;
       // remote proxies mitigate on their own machine, never here
       if (e.isRemoteProxy) return 0;
@@ -3960,29 +5456,88 @@ window.Game = (() => {
       // Phalanx Wall: a wielded spear guards its bearer
       try { if (window.Entities && window.Entities.weaponDefBonus) v += window.Entities.weaponDefBonus(e); } catch (err2) { }
       try { if (window.Status) v -= (window.Status.defPenalty(e) || 0); } catch (err2) { }
-      // Charm aura: +5 DEF per point to in-party NPCs and tamed beasts.
+      // Charm aura: +1 DEF per point (+1 HP/s in regen ticks) to in-party NPCs and tamed beasts.
       try {
         if (e && e.kind !== "player" && !e.isRemotePlayer && e !== G.player && (e.inParty || e.isTame) && G && G.player && window.Entities && window.Entities.charmPartyStatBonus) {
           v += window.Entities.charmPartyStatBonus(G.player);
         }
       } catch (err3) { }
-      // Usaghito Charm voice: +1 DEF per point of the best nearby singer's
-      // total Charm (hero, allied players, party, tames and self; see ATK).
+      // Usaghito Lucky Chorus (charm share): +1 DEF per point of the best nearby singer's
+      // total Charm for allies, +5 per own Charm for self (hero, allied players, party, tames and self; see ATK).
       try {
         if (e && !e.isRemoteProxy && window.Races && window.Races.effectiveChaBonus) {
           const ben = e === G.player || e.kind === "player" || e.isRemotePlayer || e.inParty || e.isTame;
           if (ben) v += window.Races.effectiveChaBonus(e) || 0;
         }
       } catch (errC) { }
+      // Doomward: civilized doom dig in at +50% DEF below 30% HP
+      // (crits halve the bonus: x1.25)
+      try {
+        if (e && !e.isRemoteProxy && window.Races && window.Races.doomWardMult) {
+          const dm = window.Races.doomWardMult(e);
+          if (dm && dm !== 1) v *= softRacial ? (1 + (dm - 1) / 2) : dm;
+        }
+      } catch (errD) { }
+      // Wose Old Bark: taken hits harden the bark in stacks (DEF 1.5x at one stack, up to 3x at three; 5s each)
+      try {
+        if (e && !e.isRemoteProxy && window.Races && window.Races.woseGuardMult) {
+          const wm = window.Races.woseGuardMult(e, softRacial);
+          if (wm && wm !== 1) v *= wm;
+        }
+      } catch (errW) { }
+      // Grenouille Bog Hunter shred: hits on slowed/frozen foes peel 5%
+      // DEF per stack (3s each, 8 max = 60% floor). Offensive peel, never
+      // softened on crit — like sunder, not bark.
+      try {
+        if (e && !e.isRemoteProxy && window.Races && window.Races.grenouilleShredMult) {
+          const sm = window.Races.grenouilleShredMult(e);
+          if (sm && sm !== 1) v *= sm;
+        }
+      } catch (errG) { }
       return Math.max(0, Math.round(v));
     }
-    function combatSdef(e) {
+    // Crits pierce gear: the DEF/SDEF boost a target gets from worn gear
+    // (armor piece incl. upgrades, shield ranks, guard-shell ranks). Mirrors
+    // combatDef/combatSdef exactly, so dealDamage can halve just the
+    // gear-derived slice on a crit. Body stats, shieldwall, charm and status
+    // penalties are NOT gear and always count fully (racial hardening is
+    // softened separately via the softRacial flag).
+    function gearGuardBoost(e) {
+      if (!e || e.isRemoteProxy) return { def: 0, sdef: 0 };
+      try {
+        if (isNonPartyNpc(e)) {
+          const g = gearBonus(e).def || 0;
+          // NPC spell defence adds the same worn-gear DEF on top (see
+          // combatSdef), so the gear slice counts for both on a crit.
+          return { def: g, sdef: g };
+        }
+      } catch (err) { }
+      try {
+        if ((e.role === "mob" || e.isTame) && e.equipment && e.equipment.armor && window.Items && window.Items.ITEMS) {
+          const it = window.Items.ITEMS[e.equipment.armor];
+          if (it && it.bonus) return { def: it.bonus.def || 0, sdef: it.bonus.sdef || 0 };
+        }
+      } catch (errA) { }
+      try {
+        if (e.kind === "player" && window.Entities && window.Entities.equipBonuses) {
+          const eq = window.Entities.equipBonuses(e);
+          return { def: eq.def || 0, sdef: eq.sdef || 0 };
+        }
+      } catch (errP) { }
+      return { def: 0, sdef: 0 };
+    }
+    // softRacial (truthy on crits): racial DEF/SDEF hardening counts half —
+    // wose bark stacks count half, doomward's bonus halves. Displays and
+    // pre-roll estimates call without it and read full strength.
+    function combatSdef(e, softRacial) {
       if (!e) return 0;
       if (e.isRemoteProxy) return 0;
-      // player spell defence lives on sdef (Fortitude); NPCs/mobs without
-      // sdef fall back to their physical DEF so old content still resists
-      let base = (e.sdef != null ? e.sdef : e.def) || 0;
-      try { if (isNonPartyNpc(e) && e.sdef == null) base = (e.def || 0) + (gearBonus(e).def || 0); } catch (err) { }
+      // every entity carries its own sdef now (old saves backfill on
+      // load/contact: sdef=def — the old fallback value, so identical
+      // behavior)
+      let base = e.sdef || 0;
+      // NPCs add worn gear on top of their own sdef body
+      try { if (isNonPartyNpc(e)) base += (gearBonus(e).def || 0); } catch (err) { }
       // wild mobs and tames wear their war-plate: the worn armor's SDEF
       // counts on top of the body, same as physical
       try {
@@ -3992,20 +5547,35 @@ window.Game = (() => {
         }
       } catch (errA2) { }
       try { if (window.Status) base -= (window.Status.defPenalty(e) || 0); } catch (err2) { }
-      // Charm aura: +5 SDEF per point to in-party NPCs and tamed beasts.
+      // Charm aura: +1 SDEF per point (+1 HP/s in regen ticks) to in-party NPCs and tamed beasts.
       try {
         if (e && e.kind !== "player" && !e.isRemotePlayer && e !== G.player && (e.inParty || e.isTame) && G && G.player && window.Entities && window.Entities.charmPartyStatBonus) {
           base += window.Entities.charmPartyStatBonus(G.player);
         }
       } catch (err3) { }
-      // Usaghito Charm voice: +1 SDEF per point of the best nearby singer's
-      // total Charm (hero, allied players, party, tames and self; see ATK).
+      // Usaghito Lucky Chorus (charm share): +1 SDEF per point of the best nearby singer's
+      // total Charm for allies, +5 per own Charm for self (hero, allied players, party, tames and self; see ATK).
       try {
         if (e && !e.isRemoteProxy && window.Races && window.Races.effectiveChaBonus) {
           const ben = e === G.player || e.kind === "player" || e.isRemotePlayer || e.inParty || e.isTame;
           if (ben) base += window.Races.effectiveChaBonus(e) || 0;
         }
       } catch (errC) { }
+      // Wose Old Bark: same stacking hardening for spell defence
+      try {
+        if (e && !e.isRemoteProxy && window.Races && window.Races.woseGuardMult) {
+          const wm2 = window.Races.woseGuardMult(e, softRacial);
+          if (wm2 && wm2 !== 1) base *= wm2;
+        }
+      } catch (errW2) { }
+      // Grenouille Bog Hunter shred: same 5%-per-stack peel for spell defence
+      // (3s each, 8 max = 60% floor). Offensive peel, never softened on crit.
+      try {
+        if (e && !e.isRemoteProxy && window.Races && window.Races.grenouilleShredMult) {
+          const sm2 = window.Races.grenouilleShredMult(e);
+          if (sm2 && sm2 !== 1) base *= sm2;
+        }
+      } catch (errG2) { }
       return Math.max(0, Math.round(base));
     }
     // adaptive offense: how much should a mob favor SPELLS vs steel against
@@ -4135,6 +5705,10 @@ window.Game = (() => {
     function effSpd(e, base) {
       let s = base;
       try {
+        // Diving Punch roots its own flurry (heroes and mobs alike). Stale
+        // session stamps (previous page load) read as still-rooted — Time
+        // heals them so nobody pins at 0 speed for tens of minutes.
+        if (e && e.shallowRootUntil && window.Time.leftSec(e, "shallowRootUntil", 10) > 0) return 0;
         if (window.Status) {
           if (window.Status.isFrozen(e)) return 0;
           const ap = window.Status.agiPenalty(e) || 0;
@@ -4143,13 +5717,89 @@ window.Game = (() => {
         // Thundering Crack tailwind: the cracker keeps cracking (+25% speed)
         try { if (e && e.crackSpdUntil && performance.now() < e.crackSpdUntil) s *= 1.25; } catch (ee) { }
         // Swiftshade drug: +35% move speed while it lasts
-        try { if (e && e.buffs && e.buffs.drugShadeUntil && performance.now() < e.buffs.drugShadeUntil) s *= 1.35; } catch (ee) { }
-        // Werewolf Blood Fury: +30% move speed while HP is below half
-        try { if (window.Races && window.Races.werewolfFuryActive && window.Races.werewolfFuryActive(e)) s *= window.Races.WEREWOLF_MULT || 1.5; } catch (ee) { }
-        // Grenouille Bog Hunter: +30% speed for 3s after spelling a slowed foe
+        try { if (e && e.buffs && e.buffs.drugShadeUntil && window.Time.liveMs(e.buffs.drugShadeUntil, 120000)) s *= 1.35; } catch (ee) { }
+        // Werewolf Blood Fury: tiered +25/50/100/200/300% move speed at 85/65/40/20/5% HP
+        try { if (window.Races && window.Races.werewolfMult) s *= window.Races.werewolfMult(e) || 1; } catch (ee) { }
+        // Grenouille Bog Hunter: +25% speed for 3s after spelling a slowed/frozen foe
         try { if (window.Races && window.Races.grenouilleHasteMult) s *= window.Races.grenouilleHasteMult(e); } catch (ee) { }
+        // Kinnatma Spirit Mend defiance: stirred spirit moves faster (+10% per stack, 10x, +100% max)
+        try { if (window.Races && window.Races.kinnaSurgeMult) s *= window.Races.kinnaSurgeMult(e) || 1; } catch (ee2) { }
       } catch (err) { }
       return s;
+    }
+    // ---------- slope grade: uphill toil, downhill lilt ----------
+    // Walking speed follows the relief you can see on the map: climbing a
+    // grade costs pace, descending it pays a little back. Pure cosine of the
+    // local gradient along travel (levels per tile), so flat towns, water
+    // (swim/sail/dive glide flat), delves (flat floors) and flight all read
+    // exactly 1 — only honest uphill/downhill ground movement bends.
+    function slopeMult(x, y, dx, dy) {
+      try {
+        const dl = Math.hypot(dx, dy);
+        if (!(dl > 0.001)) return 1;
+        if (G.player && G.player.inDungeon) return 1;
+        const ex = Math.floor(x), ey = Math.floor(y);
+        try { if (waterTile(tileAtGx(ex, ey))) return 1; } catch (eW) { }
+        const ux = dx / dl, uy = dy / dl;
+        const ahead = 0.9;
+        let e0 = 0, e1 = 0;
+        try {
+          e0 = window.World.elevationAt(ex, ey);
+          e1 = window.World.elevationAt(Math.floor(x + ux * ahead), Math.floor(y + uy * ahead));
+        } catch (eE) { return 1; }
+        if (!isFinite(e0) || !isFinite(e1)) return 1;
+        if (e0 === 0 && e1 === 0) return 1;
+        const climb = (e1 - e0) / ahead;
+        if (climb >= 0) {
+          if (climb < 0.02) return 1;
+          const mUp = 1 / (1 + 1.0 * climb);
+          return mUp < 0.3 ? 0.3 : mUp;
+        }
+        const drop = -climb;
+        if (drop < 0.02) return 1;
+        const mDn = 1 + 0.35 * drop;
+        return mDn > 1.4 ? 1.4 : mDn;
+      } catch (e) { return 1; }
+    }
+    // Graded slide: the slope multiplier follows the ground ACTUALLY covered,
+    // not the intended direction. Grading intent lets walls launder speed:
+    // aim shallow-downhill into a long wall and the blocked normal vanishes
+    // while the flat tangent keeps the downhill bonus (sustained +40% on flat
+    // ground by hugging the edge). Post-hoc clamp keeps open-ground behavior
+    // identical (actual == intended there) and also trims any corner-slip
+    // bonus past the intended step.
+    // Graded slide: the slope multiplier follows the ground ACTUALLY covered,
+    // not the intended direction (see slopeMult above for why). The clamp
+    // caps the vector length — but near a corner the shortened midpoint can
+    // sit inside the wall's probe shadow even though both ends are free
+    // (pressing east into a pillar top: the up-slip end clears the edge
+    // while the trimmed middle still overlaps it). Parking there trips the
+    // fast-walk guard, which "rescues" the hero with a teleport — the
+    // shove-to-side-center this fixes. So the clamp re-validates with the
+    // exact probe slideMove used and falls back to the frame start when
+    // the midpoint is embedded: lean and hold instead of teleporting.
+    function slideMoveGraded(e, dx, dy, r) {
+      try {
+        const intend = Math.hypot(dx, dy);
+        if (!(intend > 1e-9)) return 0;
+        const x0 = e.x, y0 = e.y;
+        slideMove(e, dx, dy, r);
+        const ax = e.x - x0, ay = e.y - y0;
+        const ad = Math.hypot(ax, ay);
+        if (!(ad > 1e-9)) return 0;
+        let allow = intend;
+        try { allow = intend * slopeMult(x0, y0, ax, ay); } catch (e2) { allow = intend; }
+        if (allow >= 0 && ad > allow) {
+          const k = allow / ad;
+          const cx = x0 + ax * k, cy = y0 + ay * k;
+          let okC = false;
+          try { okC = (_slideOkW || ((x, y) => walkableR(x, y, r)))(cx, cy); } catch (e3) { okC = false; }
+          if (!okC) { e.x = x0; e.y = y0; return 0; }
+          e.x = cx; e.y = cy;
+          return allow;
+        }
+        return ad;
+      } catch (e) { return 0; }
     }
     // ---------- tames / mounts / divers ----------
     function isTamableMob(m) {
@@ -4183,6 +5833,80 @@ window.Game = (() => {
     }
     // which liquid a diver hides in: lava-born dive into magma, the rest water
     function diveLiquidFor(kind) { return isLavaBornKind(kind) ? "lava" : "water"; }
+    // ---------- counter-play: terrain vs hiders, wind vs flyers, holes/mana vs mist ----------
+    // Ground-splitters crack the earth burrowers hide in; water-forcers flood
+    // the dive; wind-forcers drag flyers down; holes eject mist. Mana siphons
+    // wound mist HP directly (mist can't dodge a dry well).
+    const GROUND_SPLIT_IDS = { line_of_fire: 1, raging_volcano: 1, hammerfell_impact: 1, avalanche: 1, meteorfall: 1, crystal_prison: 1 };
+    const WATER_FORCE_IDS = { whirlpool: 1, primordial_sea: 1, tidal_wave: 1, tideburst: 1, water_jet: 1, flowing_strikes: 1, shuriken_flux: 1 };
+    const AIR_FORCE_IDS = { whirlwind: 1, tornado: 1, hurricane: 1, wind_cutter: 1, storm_of_blades: 1 };
+    const MIST_EJECT_IDS = { void_hole: 1, blood_hole: 1 };
+    function isGroundSplitter(mv) { try { return !!GROUND_SPLIT_IDS[mv]; } catch (e) { return false; } }
+    function isWaterForcer(mv) { try { return !!WATER_FORCE_IDS[mv]; } catch (e) { return false; } }
+    function isAirForcer(mv) { try { return !!AIR_FORCE_IDS[mv]; } catch (e) { return false; } }
+    function isMistEjector(mv) { try { return !!MIST_EJECT_IDS[mv]; } catch (e) { return false; } }
+    function canHitSubmerged(mv, tgt) {
+      try {
+        if (!tgt || !tgt.submerged || tgt.corpse) return true;
+        const k = tgt.kind;
+        if (isBurrowerKind(k)) return isGroundSplitter(mv);
+        if (isDiverKind(k)) return isWaterForcer(mv);
+        return isGroundSplitter(mv);
+      } catch (e) { return false; }
+    }
+    function forceSurface(f) {
+      try {
+        if (!f || !f.submerged || f.corpse) return;
+        f.submerged = false;
+        let sMin = 8;
+        try { sMin = (window.CFG && window.CFG.DIVE && window.CFG.DIVE.SURFACE_MIN) || 8; } catch (e2) {}
+        f.diveT = sMin;
+        try {
+          if (G.player && Math.hypot((G.player.x ?? 0) - (f.x ?? 0), (G.player.y ?? 0) - (f.y ?? 0)) < 22) {
+            const bur = isBurrowerKind(f.kind);
+            window.UI.toast(bur ? `💥 The ${f.name} is blasted out of the earth!` : `🌊 The ${f.name} is fished out of hiding!`, 2500);
+            addParticles(f.x, f.y, bur ? "#8a6a4a" : "#7fc4ff", 12);
+          }
+        } catch (e2) {}
+      } catch (e) {}
+    }
+    function forceLand(f) {
+      try {
+        if (!f || !f.airborne || f.corpse) return;
+        f.airborne = false;
+        f.airT = 16 + Math.random() * 10;
+        try {
+          if (G.player && Math.hypot((G.player.x ?? 0) - (f.x ?? 0), (G.player.y ?? 0) - (f.y ?? 0)) < 22) {
+            window.UI.toast(`🌪️ The ${f.name} is hurled from the sky!`, 2500);
+            addParticles(f.x, f.y, "#e8e4d8", 12);
+          }
+        } catch (e2) {}
+      } catch (e) {}
+    }
+    function forceMistOut(f) {
+      try {
+        if (!f || f.kind !== "cloud_dragon" || !f.mistform || f.corpse) return;
+        f.mistform = false;
+        try { f._mistCd = performance.now() / 1000 + 10; } catch (e2) {}
+        try {
+          if (G.player && Math.hypot((G.player.x ?? 0) - (f.x ?? 0), (G.player.y ?? 0) - (f.y ?? 0)) < 22) {
+            window.UI.toast(`🕳️ The ${f.name} is torn out of the mist!`, 2600);
+            addParticles(f.x, f.y, "#c9a7ff", 14);
+          }
+        } catch (e2) {}
+      } catch (e) {}
+    }
+    function mistManaBite(victim, amt, src) {
+      try {
+        if (!victim || victim.kind !== "cloud_dragon" || !victim.mistform || victim.corpse || (victim.hp || 0) <= 0) return 0;
+        const dmg = Math.max(1, Math.round(amt || 1));
+        victim.hp -= dmg;
+        try { addDmgNum(victim.x ?? victim.gx, (victim.y ?? victim.gy) - 0.8, dmg, "#b04aff"); } catch (e2) {}
+        try { addParticles(victim.x, victim.y, "#b04aff", 6); } catch (e2) {}
+        try { if (victim.hp <= 0) { victim.hp = 0; onKill(src, victim); } } catch (e2) {}
+        return dmg;
+      } catch (e) { return 0; }
+    }
     // ---------- NPC mounts (Dec 2026) ----------
     // Townsfolk with npc.mount ride a personal beast (same wild sprite as a
     // mask under them, like the hero's mount). Mounts are cosmetic + speed:
@@ -4236,23 +5960,31 @@ window.Game = (() => {
             else if (lava) okW = (x, y) => walkableLavaR(x, y, 0.28);
           }
         } catch (e) { okW = walkable; }
+        // A blocked axis yields to a free one (same corner-jitter fix as
+        // slideMove): slip only when the other axis is idle or also blocked,
+        // trying the travel side first.
+        const xPref = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+        const yPref = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+        let xTraveled = false;
         if (dx !== 0) {
           const nx = n.x + dx;
-          if (okW(nx, n.y)) n.x = nx;
-          else {
+          if (okW(nx, n.y)) { n.x = nx; xTraveled = true; n._slipX = null; if (n._slipY) n._slipY.a = n.x; }
+          else if ((dy === 0 || !okW(n.x, n.y + dy)) && slipBudgetOk(n, "X", yPref)) {
             for (const s of SLIP_STEPS) {
-              if (okW(nx, n.y + s)) { n.x = nx; n.y = n.y + s; break; }
-              if (okW(nx, n.y - s)) { n.x = nx; n.y = n.y - s; break; }
+              const a = yPref >= 0 ? s : -s;
+              if (okW(nx, n.y + a)) { n.x = nx; n.y = n.y + a; break; }
+              if (okW(nx, n.y - a)) { n.x = nx; n.y = n.y - a; break; }
             }
           }
         }
         if (dy !== 0) {
           const ny = n.y + dy;
-          if (okW(n.x, ny)) n.y = ny;
-          else {
+          if (okW(n.x, ny)) { n.y = ny; n._slipY = null; if (n._slipX) n._slipX.a = n.y; }
+          else if (!xTraveled && slipBudgetOk(n, "Y", xPref)) {
             for (const s of SLIP_STEPS) {
-              if (okW(n.x + s, ny)) { n.x = n.x + s; n.y = ny; break; }
-              if (okW(n.x - s, ny)) { n.x = n.x - s; n.y = ny; break; }
+              const a = xPref >= 0 ? s : -s;
+              if (okW(n.x + a, ny)) { n.x = n.x + a; n.y = ny; break; }
+              if (okW(n.x - a, ny)) { n.x = n.x - a; n.y = ny; break; }
             }
           }
         }
@@ -4513,7 +6245,7 @@ window.Game = (() => {
       return walkable(x, y);
     }
     // One taming acquired — by whip in the wild OR by gold at the stable
-    // market. Feeds the Beastmastery tree (1pt / 2 tames), the Locust Swarm
+    // market. Feeds the Beastmastery tree (first point per 2 tames, each further point needs more), the Locust Swarm
     // deed, and the monotonic lifetime counters (selling or releasing a
     // beast later never reduces these — they count history, not the roster).
     function noteTameAcquired(p, kind) {
@@ -4594,7 +6326,7 @@ window.Game = (() => {
       // remove the wild mob (the offer dies with the fight)
       try { G.mobs = G.mobs.filter(m => m !== mob); } catch (e) { }
       // every taming (and every stable purchase — see noteTameAcquired) feeds
-      // the Beastmastery tree (1pt / 2 tames) AND the swarm's trust: Locust
+      // the Beastmastery tree (first point per 2 tames, each further point needs more) AND the swarm's trust: Locust
       // Swarm needs 50 tames with at least 10 insects, counted as lifetime
       // history so selling/releasing never un-earns progress
       try { noteTameAcquired(p, mob.kind); } catch (e) { }
@@ -4621,7 +6353,7 @@ window.Game = (() => {
       if (!tame) return { ok: false, msg: "Beast gone." };
       // the lodge lends its saddle remotely: stabled beasts ride from menus
       if (tame.stabled) return rideTameFromStable(tameId);
-      if (tame.breeding) return { ok: false, msg: `${tame.name} is lodged at a beast lodge — collect it there first.` };
+      if (tame.breeding) return { ok: false, msg: `${tame.name} is lodged at a hatchery — collect it there first.` };
       if (!(tame.hp > 0)) return { ok: false, msg: `${tame.name} is down — revive it first.` };
       let mountable = false;
       try { mountable = window.Entities.isMountKind(tame.kind); } catch (e) { }
@@ -4663,7 +6395,7 @@ window.Game = (() => {
       try { window.Entities.ensureProgression(p); } catch (e) { }
       const tame = (p.tames || []).find(t => t && t.id === tameId);
       if (!tame) return { ok: false, msg: "Beast gone." };
-      if (tame.breeding) return { ok: false, msg: `${tame.name} is lodged at a beast lodge — collect it there first.` };
+      if (tame.breeding) return { ok: false, msg: `${tame.name} is lodged at a hatchery — collect it there first.` };
       if (!(tame.hp > 0)) return { ok: false, msg: `${tame.name} is down — revive it first.` };
       let mountable = false;
       try { mountable = window.Entities.isMountKind(tame.kind); } catch (e) { }
@@ -4713,16 +6445,32 @@ window.Game = (() => {
         try {
           if (!n.inParty || !(n.hp > 0)) { try { unassignMountFromMember(n.id, true); } catch (e2) { } return n; }
         } catch (e2) { }
-        if (npcMountTame(n)) return n;
+        if (npcMountTame(n)) {
+          // healthy link — but clear any duplicate riders left by the old
+          // claim/take-back loop (orphan tames still pointing at this rider
+          // while mountTameId points elsewhere). They become loose herd.
+          try {
+            const p = G.player;
+            const keep = n.mountTameId;
+            for (const t of ((p && p.tames) || [])) {
+              if (t && t.id !== keep && t.riderId === n.id) t.riderId = null;
+            }
+          } catch (e) { }
+          return n;
+        }
         try {
-          if (n.mountOwned === undefined) { delete n.mount; }
+          // claimed personal mounts leave no ghost behind: null means
+          // "rolled, has none" (undefined would re-roll a fresh horse via
+          // ensureNpcMount and reopen the infinite-claim loop).
+          if (n.mountOwned === undefined) { n.mount = null; }
           else n.mount = n.mountOwned;
         } catch (e) { }
         try { delete n.mountTameId; delete n.mountOwned; } catch (e) { }
         try {
           const p = G.player;
-          const t = (p && p.tames || []).find(t => t && t.riderId === n.id);
-          if (t) t.riderId = null;
+          for (const t of ((p && p.tames) || [])) {
+            if (t && t.riderId === n.id) t.riderId = null;
+          }
         } catch (e) { }
         try { window.World.saveNpc(n); } catch (e) { }
       } catch (e) { }
@@ -4734,7 +6482,7 @@ window.Game = (() => {
       if (!p) return { ok: false, msg: "No hero." };
       const t = (p.tames || []).find(t => t && t.id === tameId);
       if (!t) return { ok: false, msg: "Beast gone." };
-      if (t.breeding) return { ok: false, msg: `${t.name} is lodged at a beast lodge — collect it there first.` };
+      if (t.breeding) return { ok: false, msg: `${t.name} is lodged at a hatchery — collect it there first.` };
       // lending straight from the lodge is fine — the beast never roams free
       if (t.stabled) {
         const loanCounts = partyAndTameCount();
@@ -4772,11 +6520,9 @@ window.Game = (() => {
       if (!quiet) { try { window.UI.toast(`🐴 ${n.name.split(" ")[0]} climbs onto ${t.name} — they'll keep up at a gallop now.`); } catch (e) { } }
       return { ok: true };
     }
-    // Take the lent beast back: with an empty saddle it becomes your mount
-    // (standing by); otherwise it rests at the lodge. Never a free roamer.
-    // Take the lent beast back: with room alongside it walks with you (and
-    // takes the empty saddle); otherwise it rests at the lodge. Never a
-    // free roamer.
+    // Take the lent beast back: it only lodges at the Stable when the
+    // alongside party is already full — otherwise it walks with you (and
+    // takes the empty saddle). Never a free roamer.
     function unassignMountFromMember(npcId, quiet) {
       try {
         const n = (G.npcs || []).find(n => n && n.id === npcId);
@@ -4786,9 +6532,19 @@ window.Game = (() => {
           const p = G.player;
           const t = (p && p.tames || []).find(t => t && t.id === loanId);
           if (t && t.riderId === n.id) t.riderId = null;
+          // sweep any other orphans still pointing at this rider (old
+          // duplicate-claim leftovers) — they become loose herd, usable.
+          try {
+            for (const x of ((p && p.tames) || [])) {
+              if (x && x.id !== loanId && x.riderId === n.id) x.riderId = null;
+            }
+          } catch (e2) { }
         } catch (e) { }
         try {
-          if (n.mountOwned === undefined) { delete n.mount; }
+          // claimed personal mounts leave no ghost behind: null means
+          // "rolled, has none" (undefined would re-roll via ensureNpcMount
+          // and reopen the infinite-claim loop).
+          if (n.mountOwned === undefined) { n.mount = null; }
           else n.mount = n.mountOwned;
         } catch (e) { }
         try { delete n.mountTameId; delete n.mountOwned; } catch (e) { }
@@ -4802,7 +6558,10 @@ window.Game = (() => {
               const ucap = window.Entities.tameSlots ? window.Entities.tameSlots(p) : 1;
               const uts = (window.Entities.activeTames(p) || []);
               let uloose = 0;
-              for (const x of uts) if (x && !x.riderId) uloose++;
+              // count the OTHER loose beasts, not the returnee itself
+              // (its riderId was just cleared) — it fits iff the rest
+              // leave a slot free under the alongside cap.
+              for (const x of uts) if (x && !x.riderId && x.id !== loanId) uloose++;
               room = uloose < Math.min(5, Math.max(1, ucap | 0 || 1));
             } catch (e) { }
             if (room) {
@@ -4820,6 +6579,90 @@ window.Game = (() => {
         if (!quiet) { try { window.UI.toast(stays ? `🐴 ${n.name.split(" ")[0]} dismounts — ${((G.player.tames || []).find(t => t && t.id === loanId) || {}).name || "the beast"} stays with you.` : `🐴 ${n.name.split(" ")[0]} dismounts — the beast rests at the Stable.`); } catch (e) { } }
         return { ok: true };
       } catch (e) { return { ok: false }; }
+    }
+    // ---- personal mounts joining the herd (Dec 2026 fix) ----
+    // A recruited townsfolk's own beast (npc.mount) is cosmetic-only: it
+    // renders under them but lives nowhere in p.tames, so the player can
+    // neither ride it, lend it, stable it, nor take it back — from the
+    // player's side it reads as "a horse stuck behind them, unusable".
+    // Claiming brings it into the herd as a real tame, instantly lent back
+    // to its rider (same sprite, same speed, now manageable): Take back to
+    // ride it yourself, stable it, rename it, etc. The cosmetic record is
+    // discarded (the tame IS the horse) so Take back leaves them on foot
+    // instead of duplicating a ghost horse.
+    function claimNpcPersonalMount(npcId, quiet) {
+      try {
+        const p = G.player;
+        if (!p) return { ok: false, msg: "No hero." };
+        const n = (G.npcs || []).find(x => x && x.id === npcId);
+        if (!n) return { ok: false, msg: "They left." };
+        if (!n.inParty) return { ok: false, msg: "Only party members bring their mounts." };
+        if (n.mountTameId) return { ok: false, msg: "They already ride one of yours — take it back first." };
+        if (!n.mount || !n.mount.kind) return { ok: false, msg: "No personal mount." };
+        const kind = n.mount.kind;
+        let mountable = false;
+        try { mountable = window.Entities.isMountKind(kind); } catch (e) { }
+        if (!mountable) return { ok: false, msg: "That beast can't be ridden." };
+        let tpl = null;
+        try { tpl = (window.CFG && window.CFG.MOB_TEMPLATES && window.CFG.MOB_TEMPLATES[kind]) || null; } catch (e) { }
+        if (!tpl || !tpl.mount) {
+          try { n.mount = null; window.World.saveNpc(n); } catch (e2) { }
+          return { ok: false, msg: "That mount is gone." };
+        }
+        let counts = null;
+        try { counts = partyAndTameCount(); } catch (e) { counts = { tames: (p.tames || []).length, mountMax: 5 }; }
+        if ((counts.tames | 0) >= (counts.mountMax || 5)) return { ok: false, msg: "Beast slots full (5) — stable one first." };
+        // recover instead of minting: an orphan tame still pointing at this
+        // rider (old save-wipe / duplicate-claim leftover) is already their
+        // horse — just re-link it instead of creating another copy.
+        try {
+          const orphans = ((p.tames || []).filter(t => t && t.riderId === n.id && !t.stabled && (t.hp > 0)));
+          if (orphans.length) {
+            let pick = orphans.find(t => t.kind === kind) || orphans.find(t => { try { return window.Entities.isMountKind(t.kind); } catch (e2) { return false; } }) || orphans[0];
+            if (pick) {
+              try { delete n.mountOwned; } catch (e2) { }
+              try { n.mountTameId = pick.id; } catch (e2) { }
+              try { n.mount = { kind: pick.kind, tint: pick.tint || null }; } catch (e2) { }
+              try { pick.inParty = true; pick.stabled = false; } catch (e2) { }
+              try { window.World.saveNpc(n); } catch (e2) { }
+              try { enforceMountRules(p); } catch (e2) { }
+              try { saveGame(true); } catch (e2) { }
+              try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e2) { }
+              if (!quiet) { try { window.UI.toast(`🐴 ${String(n.name || "Friend").split(" ")[0]}'s ${pick.name} is back under them — no new horse minted.`); } catch (e2) { } }
+              return { ok: true, id: pick.id, name: pick.name, recovered: true };
+            }
+          }
+        } catch (e) { }
+        let mob = null, tame = null;
+        try { mob = window.Entities.makeMob(kind, Math.max(1, Math.min(100, n.lv | 0 || 1))); } catch (e) { mob = null; }
+        if (!mob) return { ok: false, msg: "Couldn't bring that mount." };
+        try { mob.x = n.x; mob.y = n.y; mob.tint = n.mount.tint || (tpl.tint || mob.tint); } catch (e) { }
+        try { tame = window.Entities.makeTameFromMob(mob); } catch (e) { tame = null; }
+        if (!tame) return { ok: false, msg: "Couldn't bring that mount." };
+        try {
+          const first = String(n.name || "Friend").split(" ")[0];
+          const tname = tpl.name || kind;
+          let nm = `${first}'s ${tname}`;
+          if (nm.length > 24) nm = String(tname).slice(0, 24);
+          tame.name = nm;
+        } catch (e) { }
+        try { tame.tint = n.mount.tint || tame.tint; } catch (e) { }
+        try { tame.hp = tame.maxHp; tame.mp = tame.maxMp; } catch (e) { }
+        try { tame.x = p.x + 1; tame.y = p.y; tame.inParty = true; tame.stabled = false; } catch (e) { }
+        p.tames = p.tames || [];
+        p.tames.push(tame);
+        try { delete n.mountOwned; } catch (e) { }
+        try { tame.riderId = n.id; } catch (e) { }
+        try { n.mountTameId = tame.id; } catch (e) { }
+        try { n.mount = { kind: tame.kind, tint: tame.tint || null }; } catch (e) { }
+        try { noteTameAcquired(p, kind); } catch (e) { }
+        try { enforceMountRules(p); } catch (e) { }
+        try { window.World.saveNpc(n); } catch (e) { }
+        try { saveGame(true); } catch (e) { }
+        try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) { }
+        if (!quiet) { try { window.UI.toast(`🐴 ${String(n.name || "Friend").split(" ")[0]} brings ${tame.name} into your herd — they keep riding it, take it back anytime from their Party tab.`); } catch (e) { } }
+        return { ok: true, id: tame.id, name: tame.name };
+      } catch (e) { return { ok: false, msg: "Couldn't bring that mount." }; }
     }
     // ---- stable boxes: paid 6x6 pen grids per player ----
     // Boxes only organize STABLED beasts (flags stay the source of truth for
@@ -5110,7 +6953,7 @@ window.Game = (() => {
         return p.stableBoxes;
       } catch (e) { return []; }
     }
-    // ---- stable (beast lodge) store / retrieve ----
+    // ---- stable (hatchery) store / retrieve ----
     // Every hearth has one Stable (Buildings.LAYOUTS): the pen nexus inside
     // opens the stable UI. Tames persist on player.tames forever; stabled
     // ones wait at the lodge instead of following into danger. People NEVER
@@ -5123,7 +6966,7 @@ window.Game = (() => {
       try { window.Entities.ensureProgression(p); } catch (e) {}
       const t = (p.tames || []).find(x => x && x.id === tameId);
       if (!t) return { ok: false, msg: "Beast gone." };
-      if (t.breeding) return { ok: false, msg: "Lodged at a beast lodge — collect or reclaim it there first." };
+      if (t.breeding) return { ok: false, msg: "Lodged at a hatchery — collect or reclaim it there first." };
       if (t.stabled) return { ok: false, msg: "Already stabled." };
       // pens are bought: filing needs an unlocked open cell somewhere
       try {
@@ -5156,7 +6999,7 @@ window.Game = (() => {
       try { window.Entities.ensureProgression(p); } catch (e) {}
       const t = (p.tames || []).find(x => x && x.id === tameId);
       if (!t) return { ok: false, msg: "Beast gone." };
-      if (t.breeding) return { ok: false, msg: "Lodged at a beast lodge — collect or reclaim it there first." };
+      if (t.breeding) return { ok: false, msg: "Lodged at a hatchery — collect or reclaim it there first." };
       if (!t.stabled) return { ok: false, msg: "Already with you." };
       if (!(t.hp > 0)) return { ok: false, msg: t.name + " is down — it recovers in the stable." };
       // alongside cap (Pack Bond): retrieving brings the beast out as a
@@ -5185,7 +7028,7 @@ window.Game = (() => {
         window.Entities.ensureProgression(p);
         const i = (p.tames || []).findIndex(x => x && x.id === tameId);
         if (i < 0) return { ok: false, msg: "Beast gone." };
-        try { if (p.tames[i] && p.tames[i].breeding) return { ok: false, msg: "Lodged at a beast lodge — collect or reclaim it there first." }; } catch (e) {}
+        try { if (p.tames[i] && p.tames[i].breeding) return { ok: false, msg: "Lodged at a hatchery — collect or reclaim it there first." }; } catch (e) {}
         // releasing repossesses a lent beast first (the rider keeps own feet)
         try {
           const rt = p.tames[i];
@@ -5324,7 +7167,7 @@ window.Game = (() => {
       if (i < 0) return { ok: false, msg: "Beast gone." };
       const t = p.tames[i];
       if (!isHorseKind(t.kind)) return { ok: false, msg: "The stable only trades horses — that beast isn't for sale." };
-      if (t.breeding) return { ok: false, msg: "Lodged at a beast lodge — collect or reclaim it there first." };
+      if (t.breeding) return { ok: false, msg: "Lodged at a hatchery — collect or reclaim it there first." };
       const price = stableSellPrice(t);
       // selling repossesses a lent horse first (the rider keeps own feet)
       try {
@@ -5341,6 +7184,82 @@ window.Game = (() => {
       try { saveGame(true); } catch (e) {}
       try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) {}
       return { ok: true, price, name: (gone && gone.name) || "horse" };
+    }
+    // ---- hatchery starters: unlimited lv1 slimes, wolves, crabs ----
+    // Newly hatched, cheap, and counts as tamed (Beastmastery + Swarm deed)
+    // exactly like whip-tamed ones. Mirrors the horse market: unlimited
+    // stock, walks with you or rests in the open pen when saddles are full.
+    function hatcheryShopStock() {
+      try {
+        if (Array.isArray(window.CFG.HATCHERY_BEASTS)) return window.CFG.HATCHERY_BEASTS;
+      } catch (e) { }
+      return [
+        { kind: "slime", price: 200, blurb: "A gentle first hatchling." },
+        { kind: "wolf", price: 350, blurb: "A pack hunter." },
+        { kind: "coral_crab", price: 400, blurb: "A sturdy reef-armored claw-fighter." },
+      ];
+    }
+    function hatcheryBuyBeast(kind, pOpt) {
+      const p = pOpt || G.player;
+      if (!p) return { ok: false, msg: "No hero." };
+      try { window.Entities.ensureProgression(p); } catch (e) {}
+      const rec = (() => { try { return hatcheryShopStock().find(s => s && s.kind === kind); } catch (e) { return null; } })();
+      if (!rec) return { ok: false, msg: "The hatchery doesn't hatch those." };
+      const fee = (rec.price | 0) || 0;
+      if ((p.gold | 0) < fee) return { ok: false, msg: `Need ${fee}g for that hatchling (you carry ${p.gold | 0}g).` };
+      let tpl = null;
+      try { tpl = (window.CFG.MOB_TEMPLATES || {})[kind] || null; } catch (e) { }
+      if (!tpl) return { ok: false, msg: "No such hatching line." };
+      // find it a home first: an unlocked pen cell, else a saddle alongside
+      // you — never hatch a beast with nowhere to sleep
+      let home = null;
+      try {
+        stableBoxesEnsure(p); stableUnlockEnsure(p);
+        const cur = (p.stableBox >= 0 && p.stableBox < p.stableBoxes.length) ? p.stableBox : 0;
+        const order = [cur];
+        for (let i = 0; i < p.stableBoxes.length; i++) if (i !== cur) order.push(i);
+        for (const bi of order) {
+          const b = p.stableBoxes[bi] || [], u = (p.stableUnlock[bi] | 0) || 0;
+          for (let i = 0; i < Math.min(b.length, u); i++) if (!b[i]) { home = { box: bi, slot: i }; break; }
+          if (home) break;
+        }
+      } catch (e) { }
+      let alongside = false;
+      if (!home) {
+        let cap = 1, loose = 0;
+        try { cap = window.Entities.tameSlots ? window.Entities.tameSlots(p) : 1; } catch (e) { }
+        try { for (const t of (window.Entities.activeTames(p) || [])) if (t && !t.riderId) loose++; } catch (e) { }
+        const counts = partyAndTameCount();
+        if (loose < Math.min(5, Math.max(1, cap | 0 || 1)) && counts.tames < (counts.mountMax || 5)) alongside = true;
+        else return { ok: false, msg: "Nowhere to keep it — unlock a pen slot or raise a box first (or stable a beast you travel with)." };
+      }
+      p.gold -= fee;
+      const lv = 1;
+      const t = {
+        id: "t_" + Math.random().toString(36).slice(2, 9), isTame: true,
+        kind, name: tpl.name || kind, tint: tpl.tint || "#8a5a33",
+        lv, xp: 0, bought: true,
+        maxHp: Math.max(1, tpl.hp | 0 || 60), maxMp: Math.max(0, tpl.maxMp | 0 || 0),
+        atk: Math.max(1, tpl.atk | 0 || 4), def: Math.max(0, tpl.def | 0 || 2),
+        matk: Math.max(1, tpl.matk != null ? tpl.matk : tpl.atk | 0 || 4), sdef: Math.max(0, tpl.sdef != null ? tpl.sdef : tpl.def | 0 || 0),
+        spd: Math.max(1.5, tpl.spd || 3),
+        hp: 0, mp: 0, abilities: Array.isArray(tpl.abilities) ? tpl.abilities.slice(0, 4) : [],
+        x: p.x, y: p.y, inParty: alongside, stabled: !alongside,
+      };
+      t.hp = t.maxHp; t.mp = t.maxMp || 0;
+      try { if (window.Entities && window.Entities.initTameGrowth) window.Entities.initTameGrowth(t); } catch (e) {}
+      try { if (window.Entities && window.Entities.ensureGender) window.Entities.ensureGender(t); } catch (e) {}
+      p.tames.push(t);
+      if (!alongside && home) { try { p.stableBoxes[home.box][home.slot] = t.id; } catch (e) { } }
+      else if (alongside) {
+        t.x = p.x + 1; t.y = p.y;
+        if (!p.activeMountId) { p.activeMountId = t.id; p.mounted = false; }
+      }
+      try { noteTameAcquired(p, kind); } catch (e) { }
+      try { if (window.Quests) window.Quests.onTame && window.Quests.onTame(t); } catch (e) { }
+      try { saveGame(true); } catch (e) {}
+      try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) {}
+      return { ok: true, id: t.id, name: t.name, alongside };
     }
     // ---- inn rooms: retire party members + slaves, retrieve from any inn ----
     // People rest at inns, beasts at stables — never the reverse. Slaves are
@@ -5490,6 +7409,13 @@ window.Game = (() => {
       n.inInn = false; n.inParty = true;
       try { n.x = p.x + 1; n.y = p.y; n.gx = n.x; n.gy = n.y; } catch (e) { }
       if (!(p.party || []).includes(npcId)) p.party.push(npcId);
+      // inn guests kept their own horse while roomed — bring it into the herd now
+      try {
+        if (n.mount && n.mount.kind && !n.mountTameId) {
+          const cr = claimNpcPersonalMount(npcId, true);
+          if (cr && cr.ok) { try { window.UI.toast(`🐴 ${String(n.name || "Friend").split(" ")[0]} brings ${cr.name} into your herd — they keep riding it.`); } catch (e2) { } }
+        }
+      } catch (e) { }
       try { window.World.saveNpc(n); } catch (e) { }
       try { saveGame(true); } catch (e) { }
       try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) { }
@@ -5578,8 +7504,8 @@ window.Game = (() => {
         return { ok: true, room: b + 1 };
       } catch (e) { return { ok: false, msg: "Couldn't move." }; }
     }
-    // ---- beast-lodge breeding: timed hand-over at a Beast Lodge ----
-    // Parents lodge at ONE beast lodge (building.id); after a few real minutes
+    // ---- hatchery breeding: timed hand-over at a Hatchery ----
+    // Parents lodge at ONE hatchery (building.id); after a few real minutes
     // the same lodge returns parents + one bred offspring. Many pairs can
     // lodge at once. Offspring count as tamed (Beastmastery + Swarm deed).
     function breedJobsEnsure(p) {
@@ -5599,7 +7525,7 @@ window.Game = (() => {
     }
     function breedNameFor(building) {
       try {
-        const t = building && building.title ? (building.title === "Bestiary" ? "Beast Lodge" : building.title) : "Beast Lodge";
+        const t = building && building.title ? ((building.title === "Bestiary" || building.title === "Beast Lodge") ? "Hatchery" : building.title) : "Hatchery";
         const st = building && building.settlement ? building.settlement : null;
         let pname = null;
         try {
@@ -5609,7 +7535,7 @@ window.Game = (() => {
           }
         } catch (e2) {}
         return pname ? `${t} (${pname})` : t;
-      } catch (e) { return "Beast Lodge"; }
+      } catch (e) { return "Hatchery"; }
     }
     function breedCostFor(aId, bId, pOpt) {
       try {
@@ -5744,7 +7670,7 @@ window.Game = (() => {
               try { if (window.World && window.World.getDim && window.World.getDim() === "surf") for (const bb of B.originBuildings()) if (bb && String(bb.id) === want) stillThere = true; } catch (e2) {}
             }
           } catch (e2) {}
-          if (stillThere) return { ok: false, msg: `Lodged at ${job.bestiaryName === "Bestiary" ? "Beast Lodge" : (job.bestiaryName || "another beast lodge")} — collect them there.` };
+          if (stillThere) return { ok: false, msg: `Lodged at ${((job.bestiaryName === "Bestiary" || job.bestiaryName === "Beast Lodge") ? "Hatchery" : null) || job.bestiaryName || "another hatchery"} — collect them there.` };
         }
       } catch (e) {}
       const a = (p.tames || []).find(t => t && t.id === job.aId);
@@ -5853,16 +7779,16 @@ window.Game = (() => {
             dmg = Math.max(1, Math.round(dmg * techniqueStrikeMult(caster, abId, target)));
           }
         } catch (e) { }
-        // Strength flurry: +0.5% flurry damage per point (sprint-flurry swings,
-        // wave-ride swings, follow-throughs, and the Viper Flurry technique).
+        // Flurry damage bonus retired (STR now grants stamina regen, not flurry damage).
+        // flurryDmgMult stays 1 for compatibility.
         try {
           const isFlurryTech = abId === "viper_flurry";
           if ((opts.flurry || isFlurryTech) && caster && window.Entities && window.Entities.flurryDmgMult) {
             dmg = Math.max(1, Math.round(dmg * window.Entities.flurryDmgMult(caster)));
           }
         } catch (e) { }
-        // (Charm flat damage aura retired: Charm now grants +5 ATK/MATK/DEF/SDEF
-        // to party + tames via combatAtk/combatMatk/combatDef/combatSdef instead.)
+        // (Charm flat damage aura retired: Charm now grants +1 ATK/MATK/DEF/SDEF
+        // +1 HP/s to party + tames via combatAtk/combatMatk/combatDef/combatSdef + regen ticks instead.)
         // Disciples of Shadow: every clone number lands at 50% of the
         // owner's x the art's own ranks (stamped at spawn as cloneDmgMult),
         // so strikes, spells and borrowed techniques all read as half-you.
@@ -5880,7 +7806,7 @@ window.Game = (() => {
     // or while you walk unseen (shadowstep).
     function isBackstabOpening(att, tgt) {
       if (!att || !tgt || att === tgt) return false;
-      try { if (att.buffs && att.buffs.unseenUntil && performance.now() < att.buffs.unseenUntil) return true; } catch (e) { }
+      try { if (att.buffs && att.buffs.unseenUntil && window.Time.liveMs(att.buffs.unseenUntil, 60000)) return true; } catch (e) { }
       try {
         const want = resolveTarget(tgt);
         if (!want) return true;
@@ -5967,7 +7893,8 @@ window.Game = (() => {
         if (caster && caster.buffs) {
           if (caster.buffs.warcryUntil > nowB) m *= 1.3;
           if (caster.buffs.crackAtkUntil > nowB) m *= 1.3;
-          if (caster === G.player && caster.buffs.blessedUntil > nowB) m *= 1.25;
+          if (caster === G.player && caster.buffs.blessedUntil > nowB) m *= 1.4;
+          if (caster === G.player && caster.buffs.emberUntil > nowB) m *= 1.25;
           // furniture boons: honed blade (anvil, melee only) + roused (war drum)
           if (caster.buffs.honeUntil > nowB && abId !== "bowshot") m *= 1.1;
           if (caster.buffs.rouseUntil > nowB) m *= 1.05;
@@ -6027,13 +7954,14 @@ window.Game = (() => {
     // per-tree skill points: the player's landed hits feed the weapon tree
     // of the family that dealt them (thrown arms feed Hurling). Spell
     // damage (fam "spell"), rebounds ("shield") and monster tricks credit
-    // nothing here — spells earn on casts, guards earn on parries.
+    // nothing here — spells earn on casts (foci earn on spell hits via
+    // noteStrikeHit), guards earn on parries.
     function creditTreeHit(src, fam) {
       try {
         if (!src || src !== G.player) return;
         let tree = null;
         if (fam === "thrown") tree = "shuriken";
-        else if (fam === "sword" || fam === "axe" || fam === "hammer" || fam === "dagger" || fam === "whip" || fam === "spear" || fam === "bow" || fam === "unarmed" || fam === "wand" || fam === "staff") tree = fam;
+        else if (fam === "sword" || fam === "axe" || fam === "hammer" || fam === "dagger" || fam === "whip" || fam === "spear" || fam === "bow" || fam === "unarmed") tree = fam;
         else return;
         if (window.Entities.noteTreeUse) window.Entities.noteTreeUse(src, tree);
       } catch (e) { }
@@ -6214,7 +8142,24 @@ window.Game = (() => {
             if (Math.hypot(ax - npc.x, ay - npc.y) < 6) return "revive";
           }
         }
-        if (dist > 2.2) {
+        // Mistresses of Sin fight like bosses: any enabled weapon art is fair
+        // game at any range (no steel required — see the cast gate). Let her
+        // open with one often enough to feel throne-made, without drowning
+        // out her bolts and blade.
+        try {
+          if ((npc.sinMistressJoin || npc.sinMistress) && Math.random() < 0.45) {
+            const arts = avail.filter(a => { try { const k = window.CFG.ABILITIES[a] && window.CFG.ABILITIES[a].kind; return k === "technique" || k === "shallow"; } catch (e) { return false; } });
+            if (arts.length) {
+              const fitting = arts.filter(a => { try { const r = (window.CFG.ABILITIES[a].range || 0); return r === 0 || r + 1.5 >= dist; } catch (e) { return true; } });
+              const pool = fitting.length ? fitting : arts;
+              return pool[(Math.random() * pool.length) | 0];
+            }
+          }
+        } catch (e) { }
+        // tower mages carry no steel: they hurl their strongest affordable
+        // bolt at ANY range (never the blade-range null below, never a
+        // sword swing) — the tick kites when everything is on cooldown.
+        if (dist > 2.2 || (npc && npc.towerMage)) {
           const ranged = avail.filter(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "projectile"; });
           if (ranged.length) {
             ranged.sort((a, b) => (window.CFG.ABILITIES[b].power || 0) - (window.CFG.ABILITIES[a].power || 0));
@@ -6400,6 +8345,9 @@ window.Game = (() => {
     let crit = false;
     try {
       let cc = window.Entities.critChance(src);
+      try { if (window.Races && window.Races.kinnatmaShallowCritBonus) cc += window.Races.kinnatmaShallowCritBonus(src, opts) || 0; } catch (eK2) { }
+      // Grenouille keen eye: +10% crit vs slowed or frozen prey (flat, never doubled).
+      try { if (window.Races && window.Races.grenouilleCritBonus) cc += window.Races.grenouilleCritBonus(src, tgt) || 0; } catch (eG) { }
       if (cc > 0 && Math.random() < cc) crit = true;
     } catch (e) {}
     let dmg = Math.max(1, Math.round(+amount || 0));
@@ -6421,7 +8369,7 @@ window.Game = (() => {
     try {
       if (window.MP && window.MP.sendPlayerHit) window.MP.sendPlayerHit(tgt.remoteHash, dmg, {
         did: (G.dungeon && G.dungeon.id) || (G.player && G.player.inDungeon) || null,
-        magic: !!opts.magic, crit,
+        magic: !!opts.magic, crit, isStatus: !!opts.isStatus,
         // PvP flag for the ally gate: hero-side blows never wound allies
         // (isAlly already blocked them upstream — this is defense in depth).
         // Mob/world blows always route, or allied travelers would be immune
@@ -6611,6 +8559,53 @@ window.Game = (() => {
       const id = m.id.slice(0, 48);
       let ent = null;
       try { ent = (G.npcs || []).find(x => x && x.id === id) || (G.mobs || []).find(x => x && x.id === id); } catch (e) {}
+      // sim-side rate (see _intentThrottle): forged bursts collapse to the
+      // honest-play ceiling before they cost any RNG, HP or death.
+      try { if (!intentThrottleOk(fromHash, id)) return; } catch (eT) {}
+      // far-bubble fallback: the host never loads chunks it doesn't stand
+      // in, so a guest's remote-bubble intent finds nothing live. Reach the
+      // persistent NPC record in mem (same dimension only) and adopt it near
+      // the attacker's claimed bubble so the one true computation still runs
+      // on the host instead of black-holing the blow. Mobs are procedural
+      // (no mem record) — the elected area sim keeps those locally.
+      if (!ent && !did && typeof id === "string" && id.indexOf("npc_") === 0) {
+        try {
+          const mem = (window.World && window.World._mem && window.World._mem.npcs.get(id)) || null;
+          if (mem && !mem.inParty && !mem.inInn && (mem.hp > 0)) {
+            let okDim = true;
+            try { okDim = (npcDim(mem) === playerDim()); } catch (eD) { okDim = true; }
+            if (okDim) {
+              const mx = mem.x ?? mem.gx, my = mem.y ?? mem.gy;
+              // adopt proximity uses the sender's OBSERVED body (same pos
+              // channel as the strike gate below), never raw ax/ay — a
+              // forged claim must not page arbitrary NPCs into the live sim.
+              let ax0 = null, ay0 = null;
+              try {
+                if (typeof proxyCache !== "undefined") {
+                  const _pc = proxyCache.get(String(fromHash || "").toLowerCase());
+                  if (_pc && isFinite(+_pc.x) && isFinite(+_pc.y)) { ax0 = +_pc.x; ay0 = +_pc.y; }
+                }
+                if (ax0 == null && window.MP && window.MP.getRemotes) {
+                  const _fh = String(fromHash || "").toLowerCase();
+                  for (const r of (window.MP.getRemotes() || [])) {
+                    if (r && String(r.remoteHash || "").toLowerCase() === _fh && isFinite(+r.x) && isFinite(+r.y) && !r.dun) { ax0 = +r.x; ay0 = +r.y; break; }
+                  }
+                }
+              } catch (eO) {}
+              let near = false;
+              try {
+                if (mx != null && my != null && ax0 != null && ay0 != null && Math.hypot(mx - ax0, my - ay0) < 46) near = true;
+                else if (mx != null && my != null && G.player && !G.player.inDungeon && isFinite(+G.player.x) && Math.hypot(mx - G.player.x, my - G.player.y) < 46) near = true;
+              } catch (eN) {}
+              if (near) {
+                if (mx != null && mem.x == null) { try { mem.x = mx; mem.y = my; } catch (eX) {} }
+                try { (G.npcs = G.npcs || []).push(mem); } catch (eP) {}
+                ent = mem;
+              }
+            }
+          }
+        } catch (eM) {}
+      }
       if (!ent || !(ent.hp > 0)) return;
       if (ent.isRemoteProxy || ent.isRemotePlayer || ent.inParty || ent.isTame || ent.isShadowClone || ent.remoteOwned) return;
       const amt = Math.max(1, Math.min(999999, Math.round(+m.amount || 0)));
@@ -6668,7 +8663,26 @@ window.Game = (() => {
             }
           }
         }
-        if (px == null && isFinite(+m.ax) && isFinite(+m.ay)) { px = +m.ax; py = +m.ay; }
+        // self-reported strike origin (ax/ay) is NOT trusted on its own: it
+        // must agree with the sender's observed body (same pos channel the
+        // proxies/pins above come from), or any guest could strike anything
+        // anywhere while standing elsewhere visibly. No observed presence
+        // means no blows — the sender isn't even in the channel view.
+        if (px == null && isFinite(+m.ax) && isFinite(+m.ay)) {
+          try {
+            let _spx = null, _spy = null;
+            try {
+              if (window.MP && window.MP.getRemotes) {
+                const _fh = String(fromHash || "").toLowerCase();
+                for (const r of (window.MP.getRemotes() || [])) {
+                  if (r && String(r.remoteHash || "").toLowerCase() === _fh && isFinite(+r.x) && isFinite(+r.y) && !r.dun) { _spx = +r.x; _spy = +r.y; break; }
+                }
+              }
+            } catch (eS) {}
+            if (_spx == null) { try { const _pc = (typeof proxyCache !== "undefined") ? proxyCache.get(String(fromHash || "").toLowerCase()) : null; if (_pc && isFinite(+_pc.x) && isFinite(+_pc.y)) { _spx = +_pc.x; _spy = +_pc.y; } } catch (eP) {} }
+            if (_spx != null && Math.hypot(+m.ax - _spx, +m.ay - _spy) <= 24) { px = +m.ax; py = +m.ay; }
+          } catch (eA) {}
+        }
       } catch (e) {}
       const ex = ent.x ?? ent.gx, ey = ent.y ?? ent.gy;
       if (px == null || ex == null) return;
@@ -6744,6 +8758,40 @@ window.Game = (() => {
     } catch (e) {}
   }
   const _kcredSeen = new Set();
+  // Sim-side intent rate: one accepted blow per sender per victim per 150ms.
+  // Real attack chains (pets, techniques) never exceed ~6/s; forged bursts
+  // (100 intents/10s at 999999) collapse to the same ceiling as honest play.
+  const _intentThrottle = new Map();
+  function intentThrottleOk(from, id) {
+    try {
+      const k = String(from || "").toLowerCase() + ":" + String(id || "");
+      const now = Date.now();
+      if (now - (_intentThrottle.get(k) || 0) < 150) return false;
+      _intentThrottle.set(k, now);
+      if (_intentThrottle.size > 800) { const fk = _intentThrottle.keys().next().value; _intentThrottle.delete(fk); }
+      return true;
+    } catch (e) { return true; }
+  }
+  // Local duplicate-kill brake (multiplayer revive-loop guard): the same
+  // mob/villager id dying twice within 30s grants rewards only once. The
+  // corpse, loot purse, toasts and death stamps still run every time — only
+  // XP, kill counters, bestiary, quests and guild progress are throttled, so
+  // a host/guest disagreeing about who is dead can never become an XP farm.
+  const _dupKillAt = new Map();
+  function _dupKillCheck(tgt) {
+    try {
+      if (!tgt || typeof tgt.id !== "string" || !tgt.id) return false;
+      const mobLike = tgt.xpReward != null;
+      const npcLike = tgt.id.indexOf("npc_") === 0 && !tgt.inParty;
+      if (!mobLike && !npcLike) return false;
+      const now = Date.now();
+      const last = _dupKillAt.get(tgt.id) || 0;
+      if (now - last < 30000) return true;
+      _dupKillAt.set(tgt.id, now);
+      if (_dupKillAt.size > 300) { try { _dupKillAt.delete(_dupKillAt.keys().next().value); } catch (e) {} }
+    } catch (e) {}
+    return false;
+  }
   // Sim-side credit: the sim resolved one of our intents into a kill. Grant
   // the local rewards (XP/kills/bestiary/quest/guild) without touching the
   // world — the corpse, loot purse and death state all mirror via snapshots
@@ -6801,8 +8849,7 @@ window.Game = (() => {
           }
           try {
             if (stub.kind && window.Entities && window.Entities.noteBestiarySlain) {
-              const firstMet = window.Entities.noteBestiarySlain(p, stub.kind);
-              if (firstMet) try { window.UI.toast(`📖 New beast recorded in your Bestiary: ${stub.name} — browse it at any 🧬 Beast Lodge.`, 4500); } catch (e2) {}
+              window.Entities.noteBestiarySlain(p, stub.kind);
             }
           } catch (e) {}
           try { p.kills++; } catch (e) {}
@@ -6844,6 +8891,9 @@ window.Game = (() => {
     let crit = false;
     try {
       let cc = window.Entities.critChance(src);
+      try { if (window.Races && window.Races.kinnatmaShallowCritBonus) cc += window.Races.kinnatmaShallowCritBonus(src, opts) || 0; } catch (eK2) { }
+      // Grenouille keen eye: +10% crit vs slowed or frozen prey (flat, never doubled).
+      try { if (window.Races && window.Races.grenouilleCritBonus) cc += window.Races.grenouilleCritBonus(src, tgt) || 0; } catch (eG) { }
       if (cc > 0 && Math.random() < cc) crit = true;
     } catch (e) {}
     let dmg = Math.max(1, Math.round((+amount || 0) * (crit ? 1.8 : 1)));
@@ -6863,7 +8913,7 @@ window.Game = (() => {
     } catch (e) {}
     try {
       if (window.MP && window.MP.sendHurt) window.MP.sendHurt(tgt.hash, dmg, {
-        magic: !!opts.magic, crit,
+        magic: !!opts.magic, crit, isStatus: !!opts.isStatus,
         // PvP flag for the ally gate (see dealRemotePlayerDamage): hero-side
         // blows never wound allies; mob/world blows always route, or allied
         // travelers would be immune to all PvE.
@@ -6911,6 +8961,14 @@ window.Game = (() => {
         if (copies.length) proxy = copies[(Math.random() * copies.length) | 0];
       } catch (e2cp) { }
       if (!proxy) return;
+      // proximity: the attacker's observed copy must stand near the victim,
+      // or forged pings aggro anything onto anyone cross-map.
+      try {
+        const _ex0 = ent.x ?? ent.gx, _ey0 = ent.y ?? ent.gy;
+        const _qx = proxy.x ?? proxy.gx, _qy = proxy.y ?? proxy.gy;
+        if (_ex0 == null || _qx == null || !isFinite(+_ex0) || !isFinite(+_qx)) return;
+        if (Math.hypot(+_ex0 - +_qx, +_ey0 - +_qy) > 46) return;
+      } catch (eR) { return; }
       setHostile(ent, proxy, 15);
       try { guardAssist(ent, proxy); } catch (e) {}
       // the victim's party rushes to help its own (host's party + victim NPC)
@@ -6960,6 +9018,9 @@ window.Game = (() => {
       const p = G.player;
       if (!p || p.hp <= 0) return 0;
       info = info || {};
+      // Quan gates need the blow's true shape (physical vs spell vs status
+      // tick): routed wounds carry it in info — never re-derive it here.
+      const qOpts = { magic: !!info.magic, fam: info.fam || "unarmed", move: info.move || null, isStatus: !!info.isStatus, el: info.el || "physical" };
       // Disciples of Shadow: a host-routed wound addressed to one of the
       // hero's living copies lands on THAT clone — mitigated by the clone's
       // own body, poofing when slain. Everyone keeps seeing dittos: the bar
@@ -6981,6 +9042,10 @@ window.Game = (() => {
               if (cut > 0) dmg = Math.max(1, Math.round(dmg * (1 - cut)));
             }
           } catch (eA) { }
+          // Quan Shellblitz gates (clone wears the hero's body): same caps as local.
+          try {
+            if (c && dmg > 0 && window.Races && window.Races.quanTakenCap) dmg = window.Races.quanTakenCap(c, dmg, qOpts, info.crit);
+          } catch (e) { }
           const cx = c.x ?? c.gx, cy = c.y ?? c.gy;
           try { addDmgNum(cx, cy, info.crit ? "CRIT " + dmg : dmg, info.crit ? "#ffe27f" : "#ff6b6b"); } catch (eN) { }
           try { addParticles(cx, cy, "#ff6b6b", 6); } catch (eP) { }
@@ -6990,6 +9055,7 @@ window.Game = (() => {
             }
           } catch (eS) { }
           c.hp -= dmg;
+          try { if (dmg > 0 && window.Races && window.Races.quanNotePhysicalHit) window.Races.quanNotePhysicalHit(c, qOpts, dmg); } catch (e) { }
           if (c.hp <= 0) { c.hp = 0; try { removeShadowClone(c, true); } catch (eR) { } return dmg; }
           return dmg;
         } catch (eC) { return 0; }
@@ -7014,7 +9080,7 @@ window.Game = (() => {
       // tanks would take full raw hits from every routed blow.
       try {
         let rdef = info.magic ? combatSdef(p) : combatDef(p);
-        if (p.buffs && p.buffs.defUpUntil && performance.now() < p.buffs.defUpUntil) rdef *= 1.8;
+        if (p.buffs && p.buffs.defUpUntil && window.Time.liveMs(p.buffs.defUpUntil, 60000)) rdef *= 1.8;
         dmg = Math.max(1, Math.round(dmg - rdef * 0.95));
       } catch (e) { }
       // armor resists (plate vs physical, robes vs magic — same as local)
@@ -7025,7 +9091,12 @@ window.Game = (() => {
           if (cut > 0) dmg = Math.max(1, Math.round(dmg * (1 - cut)));
         }
       } catch (e) { }
+      // Quan Shellblitz gates (routed wound on the owner): same caps as local.
+      try {
+        if (p && dmg > 0 && window.Races && window.Races.quanTakenCap) dmg = window.Races.quanTakenCap(p, dmg, qOpts, info.crit);
+      } catch (e) { }
       p.hp -= dmg;
+      try { if (dmg > 0 && window.Races && window.Races.quanNotePhysicalHit) window.Races.quanNotePhysicalHit(p, qOpts, dmg); } catch (e) { }
       // victim-side damage memory: routed blows train the same EMA a local
       // blow would, so spellWeightVs and the death audit read true wounds
       try {
@@ -7118,7 +9189,7 @@ window.Game = (() => {
   // art, not just a flash. Strictly cosmetic: no damage, no status, no procs.
   function replayRemoteArt(abId, px, py, face, col) {
     try {
-      const ARTC = { holy_sword: "#ffe27f", cinder_edge: "#ff5e7a", skullsplitter: "#ffd93d", avalanche: "#bfe9ff", viper_flurry: "#7ddf6b", iron_palm: "#fff3b0", feint_attack: "#dfe9ff", stalwart_reflector: "#7fc4ff", flowing_strikes: "#4fc3ef", faux_chop: "#ff5e7a", one_armed_guard: "#bfe9ff", locust_swarm: "#7ddf6b", thundering_crack: "#fff7ae", whirlwind_slinger: "#d9cfae", hammerfell_impact: "#d9cfae", glancing_arc: "#ffe27f", splinter_hewn: "#ffd93d", wasp_sting: "#7ddf6b", knockback_tap: "#d9cfae", short_lunge: "#bfe9ff", twin_nock: "#ffe27f", wrist_snap: "#d9cfae", brace_bash: "#8ad0ff", palm_star: "#ffffff", thorn_reign: "#7ddf6b", comet_shot: "#ff7b2e", spiral_pike: "#bfe9ff", dragon_coil: "#7ddf6b", exploding_shuriken: "#ff7b2e", slime_shuriken: "#7ddf6b", shadow_disciples: "#c9a7ff", tempest_lance: "#fff7ae" };
+      const ARTC = { holy_sword: "#ffe27f", cinder_edge: "#ff5e7a", skullsplitter: "#ffd93d", avalanche: "#bfe9ff", viper_flurry: "#7ddf6b", iron_palm: "#fff3b0", feint_attack: "#dfe9ff", stalwart_reflector: "#7fc4ff", flowing_strikes: "#4fc3ef", faux_chop: "#ff5e7a", one_armed_guard: "#bfe9ff", locust_swarm: "#7ddf6b", thundering_crack: "#fff7ae", whirlwind_slinger: "#d9cfae", hammerfell_impact: "#d9cfae", glancing_arc: "#ffe27f", splinter_hewn: "#ffd93d", wasp_sting: "#7ddf6b", knockback_tap: "#d9cfae", short_lunge: "#bfe9ff", twin_nock: "#ffe27f", wrist_snap: "#d9cfae", brace_bash: "#8ad0ff", palm_star: "#ffffff", drive_kick: "#ff7b2e", diving_punch: "#ffd93d", gut_rake: "#c93b3b", shuriken_flux: "#4fc3ef", thorn_reign: "#7ddf6b", comet_shot: "#ff7b2e", spiral_pike: "#bfe9ff", dragon_coil: "#7ddf6b", exploding_shuriken: "#ff7b2e", slime_shuriken: "#7ddf6b", shadow_disciples: "#c9a7ff", tempest_lance: "#fff7ae" };
       const c = ARTC[abId] || col;
       if (abId === "holy_sword") {
         const bx = px + Math.cos(face) * 1.8, by = py + Math.sin(face) * 1.8;
@@ -7133,26 +9204,36 @@ window.Game = (() => {
       try { if (window.Entities && window.Entities.techWeaponFams) fams = window.Entities.techWeaponFams(abId) || []; } catch (e2) { }
       const fam = (fams && fams[0]) || null;
       if (fam === "shield" || abId === "one_armed_guard") {
-        G.particles.push({ x: px, y: py, t: 0, life: 0.4, color: c, kind: "ring" });
+        for (let i = 0; i < 3; i++) G.particles.push({ x: px, y: py, t: 0, life: 0.5, color: c, kind: "arc", ang: face + i * 2.1, lw: 4, r: 1.2 });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.4, color: "#ffffff", kind: "ring" });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.5, delay: 0.1, color: c, kind: "ring" });
         G.particles.push({ x: px, y: py, t: 0, life: 3, color: c, kind: "bubble", r: 1.3 });
         addParticles(px, py, c, 10);
         return;
       }
       if (fam === "bow" || fam === "thrown" || !fam) {
-        // arrows and stars fly as their own proj messages; the flash covers it
+        // arrows and stars fly as their own proj messages; the muzzle sells it
+        for (let i = -1; i <= 1; i++) G.particles.push({ x: px, y: py, t: 0, life: 0.25, color: i ? c : "#ffffff", kind: "thrust", ang: face + i * 0.3, dist: 2.2 });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.35, color: c, kind: "arc", ang: face, lw: 6, r: 1.6 });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.3, color: c, kind: "ring" });
         addParticles(px, py, c, 6);
         return;
       }
       if (fam === "dagger" || fam === "spear" || fam === "unarmed") {
-        const n = (abId === "viper_flurry" || abId === "flowing_strikes") ? 4 : (abId === "feint_attack" ? 3 : 1);
-        for (let i = 0; i < n; i++) G.particles.push({ x: px, y: py, t: 0, life: 0.16, color: c, kind: "thrust", ang: face + (Math.random() - 0.5) * (n > 1 ? 1 : 0.2), dist: 1.4 });
+        const n = (abId === "viper_flurry" || abId === "flowing_strikes") ? 4 : (abId === "feint_attack" ? 3 : 2);
+        for (let i = 0; i < n; i++) G.particles.push({ x: px, y: py, t: 0, life: 0.18, delay: (n > 1 ? i * 0.03 : 0), color: (n > 1 && i % 2) ? "#ffffff" : c, kind: "thrust", ang: face + (Math.random() - 0.5) * (n > 1 ? 1 : 0.6), dist: n > 1 ? 1.6 : 2.0 });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.3, color: c, kind: "arc", ang: face, lw: 5, r: 1.6 });
         G.particles.push({ x: px, y: py, t: 0, life: 0.3, color: c, kind: "ring" });
+        G.particles.push({ x: px, y: py, t: 0, life: 0.35, delay: 0.08, color: "#ffffff", kind: "ring" });
         addParticles(px, py, c, 8);
         return;
       }
-      // sword / axe / hammer / whip: a heavy arc in the art's color
-      G.particles.push({ x: px + Math.cos(face) * 1, y: py + Math.sin(face) * 1, t: 0, life: 0.22, color: c, kind: "arc", ang: face, lw: 7, r: 1.8 });
+      // sword / axe / hammer / whip: a heavy arc + white edge + shock rings
+      G.particles.push({ x: px + Math.cos(face) * 1, y: py + Math.sin(face) * 1, t: 0, life: 0.32, color: c, kind: "arc", ang: face, lw: 8, r: 2.4 });
+      G.particles.push({ x: px + Math.cos(face) * 1, y: py + Math.sin(face) * 1, t: 0, life: 0.25, color: "#ffffff", kind: "arc", ang: face, lw: 4, r: 1.9 });
       G.particles.push({ x: px, y: py, t: 0, life: 0.3, color: c, kind: "ring" });
+      G.particles.push({ x: px, y: py, t: 0, life: 0.35, delay: 0.08, color: "#ffffff", kind: "ring" });
+      for (let i = -1; i <= 1; i++) G.particles.push({ x: px + Math.cos(face) * 1.5, y: py + Math.sin(face) * 1.5, t: 0, life: 0.2, color: i ? c : "#ffffff", kind: "thrust", ang: face + i * 0.3, dist: 1.8 });
       addParticles(px, py, c, 10);
       if (fam === "hammer" || fam === "axe") addParticles(px, py, "#d9cfae", 8);
     } catch (e) { }
@@ -7368,7 +9449,7 @@ window.Game = (() => {
         // ever shimmer, never wound). Dawn domes ride their caster via follow.
         try {
           G.hazards = G.hazards || [];
-          const lifeMs = (isFinite(+m.life) ? Math.max(0.5, Math.min(9, +m.life)) : 4) * 1000;
+          const lifeMs = (isFinite(+m.life) ? Math.max(0.5, Math.min(20, +m.life)) : 4) * 1000;
           const hh = {
             x: px, y: py, r: (isFinite(+m.r) ? +m.r : 1.6),
             until: performance.now() + lifeMs, tick: 0.5, acc: 0,
@@ -7389,7 +9470,7 @@ window.Game = (() => {
         // another machine's hunting body: same sprite + trail, no wounds.
         try {
           G.orbs = G.orbs || [];
-          const lifeMs = (isFinite(+m.life) ? Math.max(0.5, Math.min(9, +m.life)) : 4) * 1000;
+          const lifeMs = (isFinite(+m.life) ? Math.max(0.5, Math.min(20, +m.life)) : 4) * 1000;
           const oo = {
             x: px, y: py, vx: (+m.vx || 0), vy: (+m.vy || 0),
             mode: (m.mode === "orbit" ? "orbit" : "homing"),
@@ -7401,7 +9482,7 @@ window.Game = (() => {
           };
           if (oo.mode === "orbit") {
             if (isFinite(+m.ang)) oo.ang = +m.ang;
-            oo.angSpd = (isFinite(+m.angSpd) ? +m.angSpd : 3.2);
+            oo.angSpd = (isFinite(+m.angSpd) ? +m.angSpd : 5.2);
             if (isFinite(+m.radius)) oo.radius = +m.radius;
             oo.ox = (isFinite(+m.ox) ? +m.ox : px); oo.oy = (isFinite(+m.oy) ? +m.oy : py);
           }
@@ -7426,6 +9507,30 @@ window.Game = (() => {
         try { if (hear && window.Sfx) { if (String(m.abId || "") === "burning_light") window.Sfx.heal(); else window.Sfx.fire(); } } catch (e) {}
       }
     } catch (e) {}
+  }
+  // Werewolf Blood Fury: tiered physical lifesteal (3.5/5/7/9/14% of the damage
+  // dealt by physical attacks returns as HP). No cooldown, stacks with
+  // Never Ending Drive below — the fury drinks on top of everything. Any
+  // bearer (hero, party, tames, allied NPCs), killing blows feed it too.
+  function maybeWerewolfLeech(src, dealt, opts) {
+    try {
+      opts = opts || {};
+      if (opts.isStatus) return;
+      if (!(dealt > 0)) return;
+      if (!!opts.magic || (opts.fam === "spell")) return;
+      if (!src || src.hp <= 0) return;
+      let frac = 0;
+      try { frac = window.Races.werewolfLeechFrac ? window.Races.werewolfLeechFrac(src) : 0; } catch (e) { }
+      if (!(frac > 0)) return;
+      if (!(src.maxHp > 0) || !((src.hp || 0) < src.maxHp)) return;
+      const amt = Math.min(src.maxHp - src.hp, Math.max(1, Math.round(dealt * frac)));
+      if (!(amt > 0)) return;
+      src.hp += amt;
+      try {
+        addDmgNum(src.x ?? src.gx, (src.y ?? src.gy) - 0.8, "+" + amt + " 🐺", "#ff8aa0");
+        addParticles(src.x ?? src.gx, src.y ?? src.gy, "#ff8aa0", 4);
+      } catch (e) { }
+    } catch (e) { }
   }
   // Never Ending Drive (🥋 Martial Arts): unarmed lifesteal. Restores
   // HP equal to 10%/20%/30% of the damage dealt by an unarmed attack
@@ -7481,11 +9586,37 @@ function dealDamage(src, tgt, amount, opts = {}) {
         try { peterBeginFight("violence"); } catch (e3) { try { tgt.peterDormant = false; tgt.peterAsked = true; } catch (e4) {} }
       }
     } catch (e) {}
+    // v39 Sloth's nap: the sleeper cannot be harmed — steel finds only dreams.
+    try {
+      if (tgt && tgt._slothNapUntil && window.Time.nowMs() < tgt._slothNapUntil) {
+        try { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.8, "💤", "#7a8a99"); } catch (e2) { }
+        return 0;
+      }
+    } catch (e) {}
     // Immune/missed/routed hits return BEFORE memory training below: only
     // landed direct blows teach _dmgMem/_atkMem and only landed kills pay
     // XP (status ticks carry srcId separately). Dodges, voids, walls and
     // remote routes intentionally train nothing.
-    try { if (tgt.submerged && !tgt.corpse && tgt.hp > 0) { return 0; } } catch (e) {}
+    try {
+      if (tgt.submerged && !tgt.corpse && tgt.hp > 0) {
+        const mv0 = opts.move || opts.abId || (src && (src._lastMove || src._lastAb)) || "";
+        if (!canHitSubmerged(mv0, tgt)) return 0;
+        try { forceSurface(tgt); } catch (e2) {}
+      }
+    } catch (e) {}
+    // cloud dragon mistform: attacks wash through the mist (status ticks
+    // still land — mist itself can be poisoned, burned and frozen). Void/blood
+    // holes tear it solid; mana-draining bites wound it (see mistManaBite).
+    try {
+      if (tgt && tgt.kind === "cloud_dragon" && tgt.mistform && !tgt.corpse && (tgt.hp || 0) > 0 && !opts.isStatus) {
+        const mvM = opts.move || opts.abId || (src && (src._lastMove || src._lastAb)) || "";
+        if (!isMistEjector(mvM)) {
+          try { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.8, "MISS", "#e8f4ff"); } catch (e2) {}
+          return 0;
+        }
+        try { forceMistOut(tgt); } catch (e2) {}
+      }
+    } catch (e) {}
     // the Voidstalker cannot be harmed while unseen — strikes find only air
     try { if (isVoidHidden(tgt)) { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.8, "VOID", "#7a4ae0"); return 0; } } catch (e) {}
     // airborne drakes fly too high for blades, claws and ground bursts — but
@@ -7494,9 +9625,13 @@ function dealDamage(src, tgt, amount, opts = {}) {
     // and through-wall skyfire ignore the sky.
     try {
       if (tgt && tgt.airborne && !tgt.corpse && (tgt.hp || 0) > 0 && !opts.isStatus && !opts.allowThroughWall) {
-        const famA = opts.fam || "";
-        const reaches = famA === "bow" || famA === "thrown" || famA === "spell" || opts.magic || opts.projectile;
-        if (!reaches) { try { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.8, "✈️", "#bfe9ff"); } catch (e2) {} return 0; }
+        const mvA = opts.move || opts.abId || (src && (src._lastMove || src._lastAb)) || "";
+        if (isAirForcer(mvA)) { try { forceLand(tgt); } catch (e2) {} }
+        else {
+          const famA = opts.fam || "";
+          const reaches = famA === "bow" || famA === "thrown" || famA === "spell" || opts.magic || opts.projectile;
+          if (!reaches) { try { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.8, "✈️", "#bfe9ff"); } catch (e2) {} return 0; }
+        }
       }
     } catch (e) {}
    // striking a disguised doppelganger tears the mask with no bite/stun —
@@ -7511,6 +9646,10 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) { }
     // allies never hurt each other (both directions, every machine)
     try { if (src && tgt && isAlly(src, tgt)) return 0; } catch (e) {}
+    // Lust's velvet claim: while her snared victim still swoons, she can
+    // harm NO ONE else — single-target or AoE alike (the claimed blow
+    // passes; everything else is swallowed before walls/intents).
+    try { if (src && tgt && window.Sin && window.Sin.lustClaimActive && window.Sin.lustClaimActive(src, tgt)) return 0; } catch (e) {}
     // Missable tames: a beast with an offer is claimed with E. AI fighters
     // (party, tames, clones, NPCs, mobs) hold fire so the hero gets a chance;
     // human heroes (local + remote) can still land — and waste — the kill.
@@ -7577,11 +9716,39 @@ function dealDamage(src, tgt, amount, opts = {}) {
         try { if (_inD && tgt.remoteOwned) return 0; } catch (e) {}
       }
     } catch (e) {}
+    // Practice one-shot: the build-lab hero's blows instantly kill anything
+    // damageable (mobs, bosses, NPCs — never allies, never self, never remote
+    // heroes/proxies). Bypasses dodge/mitigation/parry/caps/mercy so even
+    // god-tier bosses fall in one hit. Status ticks from the player count too.
+    try {
+      if (practiceOneShotOn(src) && tgt && tgt.hp > 0 && !(tgt === G.player || tgt.kind === "player") && !isPlayerFaction(tgt)
+        && !tgt.isRemotePlayer && !tgt.isRemoteProxy) {
+        const txx = tgt.x ?? tgt.gx, tyy = tgt.y ?? tgt.gy;
+        const killDmg = Math.max(1, Math.ceil(tgt.hp));
+        try { addDmgNum(txx, tyy - 0.5, "💥 ONE SHOT", "#ffd93d"); } catch (e2) { }
+        try { addParticles(txx, tyy, "#ffd93d", 14); } catch (e2) { }
+        try { tgt.hurtUntil = performance.now() + 120; } catch (e2) { }
+        tgt.hp = 0;
+        try { trackTechKill(src, tgt, killDmg, opts); } catch (eT) { }
+        try { creditTreeHit(src, opts.fam); } catch (eC) { }
+        try { if (src && src === G.player && !opts.isStatus && window.Entities.noteStrikeHit) window.Entities.noteStrikeHit(src, !!opts.magic); } catch (eS) { }
+        try { if (src && src === G.player && !opts.isStatus && window.Entities && window.Entities.shellAmbushDealt) window.Entities.shellAmbushDealt(src, performance.now() / 1000); } catch (eA) { }
+        try { maybeNeverEndingDrive(src, killDmg, opts); } catch (eN) { }
+        try { maybeWerewolfLeech(src, killDmg, opts); } catch (eW) { }
+        onKill(src, tgt);
+        return killDmg;
+      }
+    } catch (e) { }
     // agility dodge (defender) — paralyze makes the defender easier to hit
     try {
       let dc = window.Entities.dodgeChance(tgt);
       try { if (window.Status && (window.Status.agiPenalty(tgt) || 0)) dc = Math.max(0, dc - 0.05); } catch (e2) { }
-      if (dc > 0 && Math.random() < dc) { addDmgNum(tgt.x ?? tgt.gx, tgt.y ?? tgt.gy, "MISS", "#cccccc"); return 0; }
+      if (dc > 0 && Math.random() < dc) {
+        addDmgNum(tgt.x ?? tgt.gx, tgt.y ?? tgt.gy, "MISS", "#cccccc");
+        // Kinnatma Spirit Mend defiance: a dodged move stirs the spirit (own blind misses excluded below)
+        try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eKD) { }
+        return 0;
+      }
     } catch (e) { }
     // blindness: blinded attackers have a small chance to miss outright
     // (every direct hit — melee, bows, thrown arms, spells, techniques;
@@ -7597,32 +9764,74 @@ function dealDamage(src, tgt, amount, opts = {}) {
     try {
       let cc = window.Entities.critChance(src);
       try { if (window.Entities.weaponCritBonus) cc += window.Entities.weaponCritBonus(src); } catch (e2) { }
+      // Kinnatma keen eye: +15% crit with physical attacks above the 33% cap (up to 48%) —
+      // applied here alongside weaponCritBonus so setups still spike above the cap.
+      try { if (window.Races && window.Races.kinnatmaShallowCritBonus) cc += window.Races.kinnatmaShallowCritBonus(src, opts) || 0; } catch (eK2) { }
+      // Grenouille keen eye: +10% crit vs slowed or frozen prey (flat, never doubled).
+      try { if (window.Races && window.Races.grenouilleCritBonus) cc += window.Races.grenouilleCritBonus(src, tgt) || 0; } catch (eG) { }
       // Backstab Opening ranks: melee strikes on a distracted victim crit more
       try {
-        if (src && src === G.player && src.techniques && src.techniques.includes("backstab") && opts && opts.fam !== "spell") {
+        if (!(opts && opts.noCrit) && src && src === G.player && src.techniques && src.techniques.includes("backstab") && opts && opts.fam !== "spell") {
           const r = window.Entities.techRanks ? window.Entities.techRanks(src, "backstab") : { opening: 0 };
           if ((r.opening | 0) > 0 && tgt.hp > 0) {
             let opening = false;
-            try { if (src.buffs && src.buffs.unseenUntil && performance.now() < src.buffs.unseenUntil) opening = true; } catch (e3) { }
+            try { if (src.buffs && src.buffs.unseenUntil && window.Time.liveMs(src.buffs.unseenUntil, 60000)) opening = true; } catch (e3) { }
             if (!opening) { try { const want = resolveTarget(tgt); opening = !want || want !== src; } catch (e3) { } }
             if (opening && Math.random() < 0.15 * (r.opening | 0)) cc += 1;
           }
         }
       } catch (e2) { }
-      if (cc > 0 && Math.random() < cc) crit = true;
+      // feint follow-up dashes pass noCrit: only the first dash can crit
+      if (!(opts && opts.noCrit) && cc > 0 && Math.random() < cc) crit = true;
     } catch (e) { }
     // attacking breaks stealth: the unseen edge (shadowstep) is single-use —
     // the opening strike keeps its bonus (rolled above), then you are seen.
     try {
-      if (src && src.buffs && src.buffs.unseenUntil && performance.now() < src.buffs.unseenUntil && !opts.isStatus) {
+      if (src && src.buffs && src.buffs.unseenUntil && window.Time.liveMs(src.buffs.unseenUntil, 60000) && !opts.isStatus) {
         src.buffs.unseenUntil = 0;
       }
     } catch (e) { }
     // Fortitude split: spells mitigate with spell defence (sdef), everything
-    // else with physical DEF
-    let def = opts.magic ? combatSdef(tgt) : combatDef(tgt);
-    if (tgt.buffs && tgt.buffs.defUpUntil && performance.now() < tgt.buffs.defUpUntil) def *= 1.8;
+    // else with physical DEF. On a crit, racial hardening counts half
+    // (softRacial): bark stacks count half, doomward's bonus halves.
+    let def = opts.magic ? combatSdef(tgt, crit) : combatDef(tgt, crit);
+    // Quan Shellblitz shell: every landed physical blow hardens the shell —
+    // +83% DEF per stack (6 max = 6x, each its own 5s). Spells pass through.
+    try {
+      if (!opts.magic && !opts.pierce && tgt && window.Races && window.Races.quanDefMult) {
+        const qm = window.Races.quanDefMult(tgt, crit);
+        if (qm && qm !== 1) def *= qm;
+      }
+    } catch (eQ) { }
+    if (tgt.buffs && tgt.buffs.defUpUntil && window.Time.liveMs(tgt.buffs.defUpUntil, 60000)) def *= 1.8;
+    // Crits pierce gear: a critical hit ignores half the DEF/SDEF boost from
+    // worn armor/shells (plate, kasaya, habitus, robes, garb, shields).
+    // Body stats, racial hardening, shieldwall and charm still count fully.
+    if (crit && !(opts && opts.pierce) && tgt) {
+      try {
+        const gb = gearGuardBoost(tgt);
+        const g = gb ? (opts.magic ? gb.sdef : gb.def) : 0;
+        if (g > 0) def = Math.max(0, def - g * 0.5);
+      } catch (eG) { }
+    }
+    // v39 Envy: one blow in ten rides the VICTIM's steel/spellcraft, not hers.
+    try {
+      if (!opts.isStatus && src && (src.sinMistress || src.sinMistressJoin) && src.sin === "envy" && tgt && tgt.hp > 0 && window.Sin) {
+        const bor = window.Sin.envyAmount(src, tgt, !!opts.magic);
+        if (bor != null) amount = bor;
+      }
+    } catch (e) { }
     let dmg = Math.max(1, Math.round(amount - (opts.pierce ? 0 : def * 0.4)));
+    // Bulk is real: DEF/SDEF also blunt by percentage, scaling with the
+    // incoming blow (so god-tier DEF in the millions doesn't break the math).
+    // Glass cannons barely notice; stacked walls halve what would one-shot
+    // them. Skipped for pierce, which ignores defence entirely.
+    try {
+      if (!opts.pierce && def > 0 && dmg > 1 && amount > 0) {
+        const inc = Math.max(1, amount);
+        dmg = Math.max(1, Math.round(dmg * (inc / (inc + def * 1.5))));
+      }
+    } catch (e) { }
     // armor resists: light/heavy plate blunt physical hits, enchanted robes blunt spells
     try {
       if (window.Items && window.Items.armorResist) {
@@ -7660,7 +9869,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
         if (em && em !== 1) dmg = Math.max(1, Math.round(dmg * em));
       }
     } catch (e) { }
-    // Luck: critical hits do +5% damage per point (on top of the 1.8x base)
+    // Luck: critical hits do +1% damage per point (on top of the 1.8x base)
     if (crit) {
       let cm = 1.8;
       try { if (window.Entities && window.Entities.critMult) cm = window.Entities.critMult(src); } catch (e2) { }
@@ -7674,22 +9883,114 @@ function dealDamage(src, tgt, amount, opts = {}) {
         if (vm && vm !== 1) dmg = Math.max(1, Math.round(dmg * vm));
       }
     } catch (e) { }
-    // Grenouille Bog Hunter: +25% damage to slowed targets (all damage).
-    // Spell hits on already-slowed foes also trigger the 3s speed haste.
+    // Grenouille Bog Hunter: +25% damage to slowed/frozen targets (+50% if both),
+    // plus softening bite (+2% of remaining HP slowed, +5% frozen, stacks to 7%).
+    // Hits on already-slowed/frozen foes also trigger the 3s speed haste + 5%
+    // DEF/SDEF shred per stack (3s each, 8 max = 60% floor) via noteGrenouilleHit (any direct damage).
+    // Human Collective Immunity hits back: +20% vs afflicted foes (any status).
+    // Demon/angel heritage voices: infernal fire, dawn holy, scroll spells.
+    // Shin Arcane of the Hated: hated casters deal x(1+0.2n) with spells while alight (3x from 10 stacks).
     try {
       if (!opts.isStatus && src && tgt && window.Races) {
         if (window.Races.grenouilleDmgMult) {
           const gm = window.Races.grenouilleDmgMult(src, tgt);
           if (gm && gm !== 1) dmg = Math.max(1, Math.round(dmg * gm));
         }
+        // Bog Hunter softening bite: hits on slowed/frozen foes add +2%/+5% of remaining HP (stacks).
+        try {
+          if (window.Races.grenouilleRemainingHpBonus) {
+            const gb = window.Races.grenouilleRemainingHpBonus(src, tgt, opts);
+            if (gb > 0) dmg = Math.max(1, dmg + gb);
+          }
+        } catch (eGB) {}
+        if (window.Races.humanDmgMult) {
+          const hm2 = window.Races.humanDmgMult(src, tgt);
+          if (hm2 && hm2 !== 1) dmg = Math.max(1, Math.round(dmg * hm2));
+        }
+        // Werewolf execute: +5% of the foe's missing HP as bonus damage on
+        // every PHYSICAL direct hit only (spells/status excluded; full HP: nothing).
+        try {
+          if (window.Races.werewolfExecuteBonus) {
+            const wb = window.Races.werewolfExecuteBonus(src, tgt, opts);
+            if (wb > 0) dmg = Math.max(1, dmg + wb);
+          }
+        } catch (eWB) {}
+        if (window.Races.heritageDealtMult) {
+          const hm = window.Races.heritageDealtMult(src, opts);
+          if (hm && hm !== 1) dmg = Math.max(1, Math.round(dmg * hm));
+        }
+        if (window.Races.demonDealtMult) {
+          const dm = window.Races.demonDealtMult(src, opts, tgt);
+          if (dm && dm !== 1) dmg = Math.max(1, Math.round(dmg * dm));
+        }
+        if (window.Races.angelDealtMult) {
+          const am = window.Races.angelDealtMult(src, opts, tgt);
+          if (am && am !== 1) dmg = Math.max(1, Math.round(dmg * am));
+        }
+        try {
+          const spellHit = !!(opts && (opts.magic || opts.fam === "spell"));
+          if (spellHit && window.Races.hatedDealtMult) {
+            const sm = window.Races.hatedDealtMult(src);
+            if (sm && sm !== 1) dmg = Math.max(1, Math.round(dmg * sm));
+          }
+        } catch (eS) {}
         if (window.Races.noteGrenouilleHit) window.Races.noteGrenouilleHit(src, tgt, opts);
+      }
+    } catch (e) {}
+    // Wose Old Bark: bark blunts what gets through — −30% while the bark
+    // guard is up, −20% while holding still, −50% when both. All damage
+    // (direct + ticks), skipped only for pierce which ignores defence.
+    // Crits halve the bark's bonus (0.7→0.85, 0.8→0.9, 0.5→0.75), same for
+    // the human guard window (0.8→0.9).
+    try {
+      if (!opts.pierce && tgt && window.Races && window.Races.woseTakenMult) {
+        const wm = window.Races.woseTakenMult(tgt);
+        if (wm && wm !== 1) dmg = Math.max(1, Math.round(dmg * (crit ? (1 + wm) / 2 : wm)));
+      }
+      if (!opts.pierce && tgt && window.Races && window.Races.humanTakenMult) {
+        const hm = window.Races.humanTakenMult(tgt);
+        if (hm && hm !== 1) dmg = Math.max(1, Math.round(dmg * (crit ? (1 + hm) / 2 : hm)));
+      }
+    } catch (e) { }
+    // Heritage guard: beasthide + nearby guard vigils blunt the blow.
+    // Shin Arcane of the Hated: the hated take x(1-0.15n) from spells — 0 at
+    // ~7 stacks (immune but for a scratch), mending past it (down to -0.5x at
+    // 10: hostile spells close their wounds instead of opening them). Steel
+    // kindles a weaker hatred too. hatedMended carries the mend below so the hit still counts.
+    let hatedMended = 0;
+    try {
+      if (!opts.isStatus && src && tgt && window.Races && window.Races.heritageTakenMult) {
+        const tm = window.Races.heritageTakenMult(tgt, opts);
+        if (tm && tm !== 1) dmg = Math.max(1, Math.round(dmg * (crit ? (1 + tm) / 2 : tm)));
+      }
+      if (!opts.isStatus && tgt && window.Races && window.Races.demonTakenMult) {
+        const dtm = window.Races.demonTakenMult(tgt, opts);
+        if (dtm && dtm !== 1) dmg = Math.max(1, Math.round(dmg * (crit ? (1 + dtm) / 2 : dtm)));
+      }
+      if (!opts.isStatus && tgt && window.Races && window.Races.angelTakenMult) {
+        const atm = window.Races.angelTakenMult(tgt, opts);
+        if (atm && atm !== 1) dmg = Math.max(1, Math.round(dmg * (crit ? (1 + atm) / 2 : atm)));
+      }
+      if (!opts.isStatus && tgt && window.Races && window.Races.hatedTakenMult) {
+        const stm = window.Races.hatedTakenMult(tgt, opts, crit);
+        if (typeof stm === "number" && stm !== 1) {
+          if (stm < 0) {
+            hatedMended = Math.max(1, Math.round(dmg * -stm));
+            try {
+              if (tgt.maxHp > 0 && (tgt.hp || 0) < tgt.maxHp) tgt.hp = Math.min(tgt.maxHp, (tgt.hp || 0) + hatedMended);
+            } catch (eH) { }
+            dmg = 0;
+            // Kinnatma Spirit Mend defiance: a mended (negated) spell stirs the spirit
+            try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eKM) { }
+          } else dmg = Math.max(1, Math.round(dmg * stm));
+        }
       }
     } catch (e) { }
     // (Charm damage-taken reduction retired Nov 2026: companions take full damage.)
     // (Level-based shrug retired: pure stats — damage reduction comes only
     // from DEF/SDEF, armor resists and buffs.)
-    // Boss bulwark: warlords no longer shrug off fight-ending blows — any
-    // single hit lands in full. Their thematic weak element still takes ~10%.
+    // Boss bulwark: no ward, no cap — pure stats. Any single hit lands
+    // in full. Their thematic weak element still takes ~10%.
     try {
       const isBossTgt = !!(tgt && (tgt.isBoss || tgt.boss || ((window.CFG.BOSS_KINDS || []).includes(tgt.kind))));
       if (isBossTgt && !opts.isStatus) {
@@ -7699,6 +10000,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
             dmg = Math.max(1, Math.round(dmg * 1.1));
           }
         } catch (e2) { }
+        // No ward — pure stats. Gods survive on honest HP, not a damage cap.
       }
     } catch (e) { }
     // Tricked mimics hunger for percentages: every landed bite chews the
@@ -7720,24 +10022,29 @@ function dealDamage(src, tgt, amount, opts = {}) {
       }
     } catch (e) { }
     // parry answers (player only, real hits — status ticks burn through):
-    // the off-hand guard cuts the final blow, or the mirror takes it all
-    let parryZero = false;
+    // the off-hand guard cuts the final blow, or the mirror takes it all.
+    // Crits punch through any guard for at least 30% of the crit blow.
+    // Wose Old Bark stacks only on parries and taken crits (see the noteWoseHit hook
+    // after the blow lands for crits); parries additionally mend + reflect.
+    let parryZero = false, parriedHit = false;
     try {
-      if (tgt && (tgt === G.player || isBossEnt(tgt)) && !opts.isStatus) {
-        const pr = applyParryToHit(src, tgt, dmg, opts);
+      const woseBearer = (() => { try { return tgt && window.Races && window.Races.raceOf && window.Races.raceOf(tgt) === "wose" && window.Races.bearerOk ? window.Races.bearerOk(tgt) : false; } catch (e2) { return false; } })();
+      if (tgt && (tgt === G.player || isBossEnt(tgt) || woseBearer) && !opts.isStatus) {
+        const pr = applyParryToHit(src, tgt, dmg, opts, crit);
         if (pr) {
           dmg = pr.dmg;
+          parriedHit = !!pr.parried;
           if (pr.dmg <= 0) parryZero = true;
         }
       }
     } catch (e) { }
-    // Ring of Mercy: a lethal blow from the ring's wearer leaves the victim at
+  // Ring of Mercy: a lethal blow from the ring's wearer leaves the victim at
     // 1 HP instead of killing it — False Swipe for tamers (the 1-HP victim
     // then submits via maybeOfferTame below, since 1 HP is always under its
     // submit point). Works on anything, bosses included; status ticks
     // credited to the wearer spare too. Everyone else still kills normally,
     // so the tame window stays missable without the ring.
-    let spared = false;
+    let spared = false, quanAbsorbed = 0, quanImmuned = false;
     try {
       if (tgt && tgt.hp > 0 && tgt.maxHp > 0 && (tgt.hp - dmg) <= 0
         && window.Items && window.Items.mercyWorn && window.Items.mercyWorn(src)) {
@@ -7748,7 +10055,88 @@ function dealDamage(src, tgt, amount, opts = {}) {
         spared = true;
       }
     } catch (e) { }
-    if (!spared) tgt.hp -= dmg;
+    if (!spared) {
+      // Ambush Ward: the opening blow of a fight lands soft (shell skill,
+      // out of combat only — defender hook runs before the attacker's, so a
+      // mutual opening exchange still blunts the incoming half).
+      try {
+        if (tgt && (tgt === G.player || tgt.kind === "player") && dmg > 0 && !opts.isStatus && window.Entities && window.Entities.shellAmbushTaken) {
+          const aw = window.Entities.shellAmbushTaken(tgt, dmg, performance.now() / 1000);
+          if (aw && (aw.dmg | 0) !== dmg) dmg = aw.dmg;
+          if (aw && aw.procced) {
+            try { addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.5, "🌙 ward!", "#9adcff"); } catch (e2) { }
+            try { if (tgt === G.player && window.UI && window.UI.toast) window.UI.toast("🌙 Ambush Ward eats the opening blow!", 2200); } catch (e2) { }
+          }
+        }
+      } catch (e) { }
+      // Quan Shellblitz damage gates: no single physical direct hit takes
+      // more than half max HP (crits included). A physical hit taking >25%
+      // of max HP also raises 3s of physical immunity: ordinary steel deals
+      // 0 while it holds, crits punch through (still capped at half max).
+      try {
+        if (tgt && dmg > 0 && window.Races && window.Races.quanTakenCap) {
+          const pre = dmg;
+          dmg = window.Races.quanTakenCap(tgt, pre, opts, crit);
+          // immunity ate a physical blow: HP takes 0, but the ignored blow
+          // still hardens the shell (counted below from the capped amount).
+          if (dmg === 0 && pre > 0 && !(opts && (opts.isStatus || opts.magic || opts.fam === "spell")) &&
+              window.Races.quanImmuneActive && window.Races.quanImmuneActive(tgt)) {
+            quanImmuned = true;
+            try { quanAbsorbed = window.Races.quanCapPhysical ? window.Races.quanCapPhysical(tgt, pre, opts) : pre; } catch (e2) { quanAbsorbed = pre; }
+            // Kinnatma Spirit Mend defiance: a fully ignored blow stirs the
+            // attacker's spirit, like a dodge, parry or reflection.
+            try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eKQ) { }
+          }
+        }
+      } catch (e) { }
+      tgt.hp -= dmg;
+      // v39 sin-law on landed blows: Sloth yawns herself + all nearby foes
+      // to sleep, Wrath shares immolation with her victim (Gluttony now
+      // feasts passively — see Sin.mistressTick — instead of swapping).
+      try {
+        if (!opts.isStatus && src && tgt && src.hp > 0 && tgt.hp > 0 && window.Sin) {
+          if ((src.sinMistress || src.sinMistressJoin) && src.sin === "sloth") { try { window.Sin.slothNap(src, tgt); } catch (e) {} }
+          if ((src.sinMistress || src.sinMistressJoin) && src.sin === "wrath") { try { window.Sin.wrathShare(src, tgt); } catch (e) {} }
+        }
+      } catch (e) { }
+      // Heavy steel trips 3s of physical immunity (lethal or not — any real
+      // wound over 25% of max; immuned 0s never re-trigger).
+      try {
+        if (dmg > 0 && tgt && window.Races && window.Races.quanNotePhysicalHit) window.Races.quanNotePhysicalHit(tgt, opts, dmg);
+      } catch (e) { }
+    }
+    // Quan Shellblitz shell: every landed physical direct blow hardens the bearer
+    // (+83% DEF per stack, 6 max = 6x, each stack its own 5s — even a parried chip
+    // counts; spells never harden). Immunity-ignored blows harden too.
+    // The triggering blow already mitigated above, so the new stack covers
+    // what comes next.
+    try {
+      if (!opts.isStatus && tgt && window.Races && window.Races.noteQuanShell) {
+        const _sd = (quanImmuned && quanAbsorbed > 0) ? quanAbsorbed : dmg;
+        if (_sd > 0) window.Races.noteQuanShell(tgt, opts, _sd);
+      }
+    } catch (eQ) { }
+    // Shin Arcane of the Hated: every landed direct SPELL hit kindles the
+    // bearer (+2 stacks, 5s each, cap 10 — even a spell that mended
+    // them counts). Physical blows grant no stacks.
+    // The triggering blow already ran its taken-mults above, so the new stack
+    // covers what comes next.
+    try {
+      if (!opts.isStatus && (dmg > 0 || hatedMended > 0) && tgt && window.Races && window.Races.noteHatedHit) {
+        window.Races.noteHatedHit(tgt, opts);
+      }
+    } catch (eSH) { }
+    // Wose Old Bark: only parries and taken crits harden the bark (+1 stack, 5s each,
+    // max 3) — parried blows already stacked via noteWoseParry inside the
+    // parry resolution above, so only push here for non-parried CRITS.
+    // Ordinary hits and status ticks never harden, same as the shell/hatred hooks.
+    // The triggering blow already mitigated above, so the new stack covers
+    // what comes next.
+    try {
+      if (!opts.isStatus && dmg > 0 && !parriedHit && crit && tgt && window.Races && window.Races.noteWoseHit) {
+        window.Races.noteWoseHit(tgt, { isStatus: opts.isStatus, crit });
+      }
+    } catch (eW) { }
     // guard-shell practice: the hero's worn armor/robe learns from every
     // landed direct blow (never status ticks, never negated hits).
     try {
@@ -7756,6 +10144,18 @@ function dealDamage(src, tgt, amount, opts = {}) {
         window.Entities.noteArmorHit(tgt);
       }
     } catch (e) { }
+    // spells crater the built world like physical blows: every LANDED spell
+    // hit chips the victim's tile through the shared melee/bomb path, so
+    // fireballs fell trees and melt walls instead of passing through them.
+    // Status ticks opt out (isStatus) — burns/poisons scorch flesh, not
+    // timber. Runs on the sim only: routed/intent hits returned far above,
+    // and visual replicas never reach dealDamage.
+    try {
+      if (dmg > 0 && !opts.isStatus && (opts.magic || opts.fam === "spell") && src) {
+        const _hx = tgt.x ?? tgt.gx, _hy = tgt.y ?? tgt.gy;
+        if (_hx != null && _hy != null) damageStructuresAt(Math.floor(_hx), Math.floor(_hy), Math.max(1, Math.round(amount)), src);
+      }
+    } catch (eS) {}
     // animation trigger: direct hits flash white + jolt (see src/anim.js).
     // Status ticks pulse in their own element color instead (drawn in
     // drawEntity via _statusFlashUntil), so poison/burn/etc. never layer a
@@ -7812,16 +10212,19 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) { }
     const txx = tgt.x ?? tgt.gx, tyy = tgt.y ?? tgt.gy;
     if (parryZero) addDmgNum(txx, tyy, "🛡️ REFLECT", "#7fc4ff");
+    else if (hatedMended > 0) addDmgNum(txx, tyy, "+" + hatedMended + " 💚", "#5dd68a");
+    else if (quanImmuned) addDmgNum(txx, tyy, "🦐 IMMUNE", "#7ddf6b");
     else addDmgNum(txx, tyy, (crit ? "CRIT " + dmg : dmg), crit ? "#ffe27f" : (opts.color || (src === G.player ? "#ffd93d" : "#ff6b6b")));
-    addParticles(txx, tyy, opts.color || "#ff6b6b", 6);
+    if (hatedMended > 0) addParticles(txx, tyy, "#5dd68a", 6);
+    else addParticles(txx, tyy, opts.color || "#ff6b6b", 6);
     // grave hunger: struck undead (never bosses) sometimes tear another of
-    // themselves out of the dark — 10% per landed direct hit, summoned ones
+    // themselves out of the dark — 5% per landed direct hit, summoned ones
     // included, so a slow kill can become a crowd.
     try {
       if (!opts.isStatus && tgt && tgt !== G.player && tgt.role === "mob"
         && !tgt.isTame && !tgt.inParty && !tgt.isShadowClone && !isBossEnt(tgt)
         && window.Items && window.Items.isUndead && window.Items.isUndead(tgt)
-        && Math.random() < 0.10) {
+        && Math.random() < 0.05) {
         undeadSplit(tgt, src);
       }
     } catch (e) { }
@@ -7852,7 +10255,28 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) { }
     // Never Ending Drive: unarmed lifesteal (killing blows feed it too).
     try { maybeNeverEndingDrive(src, dmg, opts); } catch (e) { }
-    if (tgt.hp <= 0) { tgt.hp = 0; try { trackTechKill(src, tgt, dmg, opts); } catch (eTrack) { } onKill(src, tgt); return dmg; }
+    // Werewolf Blood Fury: tiered physical lifesteal (stacks with the above).
+    try { maybeWerewolfLeech(src, dmg, opts); } catch (e) { }
+    // Quansalbar Shellblitz fighting mend: unarmed hits may restore pools.
+    try { if (window.Races && window.Races.noteQuansalbarMend) window.Races.noteQuansalbarMend(src, dmg, opts); } catch (e) { }
+    // Kinnatma Spirit Mend defiance: landed hits on burned foes stir the spirit
+    // (+10% stack, 10x max, each stack mends 10% max HP via noteKinnaSurge).
+    try { if (window.Races && window.Races.noteKinnaBurnHit) window.Races.noteKinnaBurnHit(src, tgt, opts); } catch (e) { }
+    if (tgt.hp <= 0) {
+      tgt.hp = 0;
+      try { trackTechKill(src, tgt, dmg, opts); } catch (eTrack) { }
+      // A killing blow is a landed weapon hit too. Credit it here before
+      // the early return; ordinary hits continue to creditTreeHit below.
+      try { creditTreeHit(src, opts.fam); } catch (eTree) { }
+      // Killing spell blows are landed spell hits too (one-shots are the
+      // norm for strong spells): feed robe + focus trees here, since the
+      // noteStrikeHit below never runs for kills.
+      try { if (src && src === G.player && dmg > 0 && !opts.isStatus && window.Entities.noteStrikeHit) window.Entities.noteStrikeHit(src, !!opts.magic); } catch (eStrike) { }
+      // Striking first forfeits Ambush Ward (killing blows count as hits by you).
+      try { if (src && src === G.player && dmg > 0 && !opts.isStatus && window.Entities && window.Entities.shellAmbushDealt) window.Entities.shellAmbushDealt(src, performance.now() / 1000); } catch (eAmb) { }
+      onKill(src, tgt);
+      return dmg;
+    }
     // beaten tamable beasts submit at their own random point below 25% HP
     try { maybeOfferTame(src, tgt); } catch (e) { }
     // retaliation: victim + guards remember the attacker (status ticks don't pick fights).
@@ -7939,6 +10363,8 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) { }
     try { creditTreeHit(src, opts.fam); } catch (e) { }
     try { if (src && src === G.player && dmg > 0 && !opts.isStatus && window.Entities.noteStrikeHit) window.Entities.noteStrikeHit(src, !!opts.magic); } catch (e) { }
+    // Every landed hit by you starts/extends the Ambush Ward cooldown.
+    try { if (src && src === G.player && dmg > 0 && !opts.isStatus && window.Entities && window.Entities.shellAmbushDealt) window.Entities.shellAmbushDealt(src, performance.now() / 1000); } catch (eAmb) { }
     return dmg;
   }
     function npcLevelToast(ent) {
@@ -7982,31 +10408,43 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) { return "Slain"; }
   }
   function onKill(src, tgt) {
+    // Coliseum mode: exhibition deaths stay inside the arena — no XP, loot,
+    // quests, toasts, saves or death modals. Delegation first.
+    try { if ((G.mode === "coliseum" || (tgt && tgt._coliseum) || (src && src._coliseum)) && window.Coliseum && window.Coliseum.onKill) return window.Coliseum.onKill(src, tgt); } catch (eC) { }
     // shadow-clone victims simply discorporate: no corpse, no loot, no
     // burial timers, no loyalty fallout — the shadow just lets go.
     try { if (tgt && tgt.isShadowClone) { removeShadowClone(tgt, true); return; } } catch (e) { try { G.shadowClones = (G.shadowClones || []).filter(c => c !== tgt); } catch (e2) { } return; }
     // clone kills are the player's kills: full XP, kill count + quest flow.
     try { if (src && src.isShadowClone && G.player) src = G.player; } catch (e) { }
     try { window.Sfx.death(); } catch (e) { }
-    try { if (window.Quests) window.Quests.onKill(src, tgt); } catch (e) { }
+    // duplicate-kill brake: same id twice within 30s grants rewards once
+    // (revive-loop guard) — corpse/loot/toast/death stamps still run.
+    let _dupKill = false;
+    try { _dupKill = _dupKillCheck(tgt); } catch (eD) { _dupKill = false; }
+    try { if (!_dupKill && window.Quests) window.Quests.onKill(src, tgt); } catch (e) { }
     try {
       if (tgt && tgt._goddessMock && window.Heaven && window.Heaven.onGoddessDown) {
         if (window.Heaven.onGoddessDown(src, tgt)) return;
       }
     } catch (eHv2) {}
-    try { if (window.Guild) window.Guild.onKill(src, tgt); } catch (e) { }
+    // v29 Mirage Dancer: her death ends the saga (hunt over, castle spent).
+    try { if (tgt && tgt.kind === "mirage_dancer" && window.Mirage) window.Mirage.onKillDancer(tgt); } catch (eM) {}
+    // v39 Castles of Sin: a fallen court advances the challenge (defeat ->
+    // the lone Mistress returns; the victor's return pays nothing twice).
+    try { if (tgt && tgt.sinTrio && window.Sin) window.Sin.onKillTrio(src, tgt); } catch (eS) {}
+    try { if (!_dupKill && window.Guild) window.Guild.onKill(src, tgt); } catch (e) { }
     try {
-      if (tgt && tgt.isBoss && !tgt._practice && G.player && G.player.inDungeon && window.MainStory && window.MainStory.onBossKillInDungeon) {
+      if (!_dupKill && tgt && tgt.isBoss && !tgt._practice && G.player && G.player.inDungeon && window.MainStory && window.MainStory.onBossKillInDungeon) {
         let _bid2 = null; try { _bid2 = (G.dungeon && (G.dungeon.baseId || G.dungeon.id)) || G.player.inDungeon; } catch (e2) {}
         window.MainStory.onBossKillInDungeon(_bid2, tgt.kind);
       }
     } catch (e) { }
     // Delve-lord death stamp: per-instance 30s respawn cooldown, enforced in
-    // ensureBoss even across (re)entry. Portal mimics are extra teeth, not
-    // the lord — they never start the cooldown. Siege/overworld bosses carry
-    // no dungeonId and are skipped.
+    // ensureBoss even across (re)entry. Portal mimics and floor extras are
+    // extra teeth, not the lord — they never start the cooldown. Siege/overworld
+    // bosses carry no dungeonId and are skipped.
     try {
-      if (tgt && tgt.isBoss && !tgt._practice && !tgt.isPortalMimic && tgt !== G.player && tgt.kind !== "player" && G.player && G.player.inDungeon) {
+      if (tgt && tgt.isBoss && !tgt._practice && !tgt.isPortalMimic && !tgt._extraBoss && tgt !== G.player && tgt.kind !== "player" && G.player && G.player.inDungeon) {
         const _ddid = tgt.dungeonId ? String(tgt.dungeonId) : null;
         if (_ddid) {
           let _ddim = null; try { _ddim = (G.dungeon && G.dungeon.dim) || playerDim(); } catch (ee) { _ddim = "surf"; }
@@ -8096,7 +10534,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
           cause, at: Date.now(),
           x: Math.round((p.x ?? 0) * 10) / 10, y: Math.round((p.y ?? 0) * 10) / 10,
           inDungeon: !!p.inDungeon, lv: p.lv | 0,
-          def: p.def | 0, sdef: (p.sdef != null ? p.sdef : p.def) | 0, maxHp: p.maxHp | 0,
+          def: p.def | 0, sdef: p.sdef | 0, maxHp: p.maxHp | 0,
           stats: p.stats ? { ...p.stats } : null,
           hits: (p.recentHits || []).slice(-8).map(h => ({ ...h })),
         };
@@ -8116,11 +10554,11 @@ function dealDamage(src, tgt, amount, opts = {}) {
     const srcIsPlayerFaction = src === G.player || !!(src && src.inParty);
     if (victimIsMob) {
       const xp = tgt.xpReward || 10;
-      if (src === G.player) {
+      if (!_dupKill && src === G.player) {
         const r = window.Entities.gainXp(G.player, xp);
         if (r.leveled) onLevelUp(G.player, r.newAbilities, r);
         sharePartyXp(xp);
-      } else if (src && srcIsPlayerFaction) {
+      } else if (!_dupKill && src && srcIsPlayerFaction) {
         let r = null;
         try {
           if (src && src.isTame) r = window.Entities.tameGainXp(src, xp);
@@ -8130,7 +10568,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
         const r2 = window.Entities.gainXp(G.player, Math.round(xp * 0.7));
         if (r2.leveled) onLevelUp(G.player, r2.newAbilities, r2);
         sharePartyXp(xp, src);
-      } else if (src && src.hp > 0 && !src.isRemoteProxy) {
+      } else if (!_dupKill && src && src.hp > 0 && !src.isRemoteProxy) {
         grantKillXp(src, xp);
         if (isNpcEnt(src)) {
           src.gold = Math.max(0, Math.trunc(Number(src.gold)||0) + Math.max(1, Math.round(2 + Math.random() * 6)));
@@ -8156,36 +10594,38 @@ function dealDamage(src, tgt, amount, opts = {}) {
       tgt.deadAt = Date.now(); tgt.deadUntil = Date.now() + MOB_CORPSE_MS; tgt.deadDay = G.dayTime;
       tgt.targetId = null; tgt.targetRef = null; tgt.hostileUntil = 0;
       if (src === G.player || srcIsPlayerFaction) {
-        G.player.kills++;
+        // duplicate-kill brake: counters/bestiary/boss progress run once.
+        if (!_dupKill) G.player.kills++;
         // the bestiary archive remembers every kind the hero's side slays
         try {
-          if (tgt.kind && window.Entities && window.Entities.noteBestiarySlain) {
-            const firstMet = window.Entities.noteBestiarySlain(G.player, tgt.kind);
-            if (firstMet) try { window.UI.toast(`📖 New beast recorded in your Bestiary: ${tgt.name || tgt.kind} — browse it at any 🧬 Beast Lodge.`, 4500); } catch (e2) {}
+          if (!_dupKill && tgt.kind && window.Entities && window.Entities.noteBestiarySlain) {
+            window.Entities.noteBestiarySlain(G.player, tgt.kind);
           }
         } catch (e) {}
        if (tgt.isBoss) {
          try {
-           window.Entities.ensureProgression(G.player);
-           G.player.bossKills = (G.player.bossKills | 0) + 1;
-            // Hell Fragments are no longer boss-kill drops: a delve pays its
-            // one distinct shard only when the hero steps through the FINAL
-            // portal (see exitDungeonViaPortal).
-            // strongest boss slain: rare forge stock unseals in tiers
-            const blv = (tgt.lv | 0) || 0;
-            const prev = (G.player.bestBossLv | 0) || 0;
-            if (blv > prev) {
-              G.player.bestBossLv = blv;
-              const unlocks = [];
-              if (prev < 10 && blv >= 10) unlocks.push("💎 gemstones (ruby/sapphire/emerald)");
-              if (prev < 35 && blv >= 35) unlocks.push("⛏️ mythril ore + elemental hearts (rime/ember/storm/tide/holy)");
-              if (prev < 50 && blv >= 50) unlocks.push("🌿 unicorn hair + yggdrasil branches");
-              if (unlocks.length) {
-                try { window.UI.toast("🔓 New spoils surface in loot and shops: " + unlocks.join(", ") + ".", 6000); } catch (e) { }
-              }
+            if (!_dupKill) {
+            window.Entities.ensureProgression(G.player);
+            G.player.bossKills = (G.player.bossKills | 0) + 1;
+             // Hell Fragments are no longer boss-kill drops: a delve pays its
+             // one distinct shard only when the hero steps through the FINAL
+             // portal (see exitDungeonViaPortal).
+             // strongest boss slain: rare forge stock unseals in tiers
+             const blv = (tgt.lv | 0) || 0;
+             const prev = (G.player.bestBossLv | 0) || 0;
+             if (blv > prev) {
+               G.player.bestBossLv = blv;
+               const unlocks = [];
+               if (prev < 10 && blv >= 10) unlocks.push("💎 gemstones (ruby/sapphire/emerald)");
+               if (prev < 35 && blv >= 35) unlocks.push("⛏️ mythril ore + elemental hearts (rime/ember/storm/tide/holy)");
+               if (prev < 50 && blv >= 50) unlocks.push("🌿 unicorn hair + yggdrasil branches");
+               if (unlocks.length) {
+                 try { window.UI.toast("🔓 New spoils surface in loot and shops: " + unlocks.join(", ") + ".", 6000); } catch (e) { }
+               }
+             }
             }
           } catch (e) { }
-          try { window.UI.toast(`👑 ${tgt.name} slain! +${xp} XP — raid the corpse for the crypt treasure.`, 5000); window.Sfx.level(); } catch (e) { }
+          try { window.UI.toast(_dupKill ? `👑 ${tgt.name} slain! — raid the corpse for the crypt treasure.` : `👑 ${tgt.name} slain! +${xp} XP — raid the corpse for the crypt treasure.`, 5000); window.Sfx.level(); } catch (e) { }
           G.particles.push({ x: tgt.x, y: tgt.y, t: 0, kind: "lootburst" });
           // v19 Supreme Overlord slain: the goddess comes to carry you home.
           // Flags belong to MainStory.onPeterKilled (via peterDefeated below):
@@ -8194,7 +10634,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
           // the sim owner also broadcasts the fall at once, so every connected
           // hero closes the campaign (witnesses in the dungeon get the same
           // epilogue + sphere + teleport; everyone else completes silently).
-          try { if (tgt && tgt.kind === "peter_the_fallen") { let _pdid = null; try { _pdid = (window.MP && window.MP.M && window.MP.M.active && window.MP.myDungeonId) ? window.MP.myDungeonId() : null; } catch (e4) {} try { if (window.MP && window.MP.notifyPeterSlain) window.MP.notifyPeterSlain(_pdid); } catch (e5) {} setTimeout(() => { try { peterDefeated(); } catch (e2) {} }, 900); } } catch (e) {}
+          try { if (!_dupKill && tgt && tgt.kind === "peter_the_fallen") { let _pdid = null; try { _pdid = (window.MP && window.MP.M && window.MP.M.active && window.MP.myDungeonId) ? window.MP.myDungeonId() : null; } catch (e4) {} try { if (window.MP && window.MP.notifyPeterSlain) window.MP.notifyPeterSlain(_pdid); } catch (e5) {} setTimeout(() => { try { peterDefeated(); } catch (e2) {} }, 900); } } catch (e) {}
         }
         try { window.UI.updateHUD(); } catch (e) { }
       } else if (src && isNpcEnt(src)) {
@@ -8227,6 +10667,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
       // teeth never wake on their own: no deadUntil stamp, so the auto-revive tick
       // skips them — they rot on the mob-corpse clock (2 min) unless a Revive
       // spell calls them back hostile first.
+      let _slain = 1; // farmed-townsfolk count for this death (see below)
       if (tgt.isDoppelganger) {
         tgt.deadUntil = null; tgt.deadDay = G.dayTime; tgt.deadAt = Date.now();
         try {
@@ -8234,14 +10675,25 @@ function dealDamage(src, tgt, amount, opts = {}) {
           window.UI.toast(`🦷 Doppelganger slain by ${killerName} — it dies as teeth — Revive spells call it back hostile!`, 4200);
         } catch (e) { }
       } else {
-        tgt.deadUntil = Date.now() + NPC_DEAD_MS; tgt.deadDay = G.dayTime;
+        // farmed-townsfolk brake (see NPC_DEAD_MAX): each player-faction
+        // kill inside the window stretches this wake-up (45s, 90s, ... up
+        // to the max) and shrinks the payout. Mob kills always wake in 45s.
+        _slain = 1;
+        try {
+          if (srcIsPlayerFaction) {
+            const _prev = (tgt.slainAt && (Date.now() - tgt.slainAt) < NPC_FARM_WINDOW) ? (tgt.slainCount | 0) : 0;
+            _slain = Math.max(1, _prev + 1);
+            tgt.slainCount = _slain; tgt.slainAt = Date.now();
+          }
+        } catch (eS) { _slain = 1; }
+        tgt.deadUntil = Date.now() + Math.min(NPC_DEAD_MS * _slain, NPC_DEAD_MAX); tgt.deadDay = G.dayTime; tgt.deadAt = Date.now();
         try {
           const killerName = src ? (src.name || "the wilds") : "the wilds";
-          window.UI.toast(`💀 ${tgt.name} was slain by ${killerName}!`, 4200);
+          window.UI.toast(`💀 ${tgt.name} was slain by ${killerName}!` + (_slain > 1 ? ` (the town buries its dead deeper — ${Math.round(Math.min(NPC_DEAD_MS * _slain, NPC_DEAD_MAX) / 1000)}s)` : ""), 4200);
         } catch (e) { }
       }
-      try { if (src && src.hp > 0) grantKillXp(src, 12 + (tgt.lv || 1) * 8); } catch (e) { }
-      try { if (src === G.player) G.player.kills++; } catch (e) { }
+      try { if (!_dupKill && src && src.hp > 0) grantKillXp(src, Math.max(1, Math.round((12 + (tgt.lv || 1) * 8) / _slain))); } catch (e) { }
+      try { if (!_dupKill && src === G.player && _slain <= 1) G.player.kills++; } catch (e) { }
       try {
         if (src === G.player) {
           for (const n of G.npcs) {
@@ -8274,14 +10726,31 @@ function dealDamage(src, tgt, amount, opts = {}) {
       const r = window.Entities.gainXp(n, Math.round(xp * window.CFG.XP_SHARE * xpMult));
       if (r.leveled) try { window.UI.toast(`${n.name} reached lv ${n.lv}!`); } catch (e) { }
     }
-    // tames learn alongside the party (same share, nearby only)
+    // tames learn alongside the party (same share, nearby only) — except the
+    // beasts being ridden right now. A ridden beast is IN the fight (it just
+    // can't land the blow itself while carrying someone), so it earns the
+    // full kill XP like a fighter, not the 60% share.
+    let riddenIds = null;
+    try {
+      riddenIds = new Set();
+      const rm = activeMount();
+      if (rm) riddenIds.add(rm.id);
+      for (const n of G.npcs) {
+        if (n && n.inParty && n.hp > 0 && n.mountTameId) {
+          const t = (G.player.tames || []).find(t => t && t.id === n.mountTameId && t.riderId === n.id);
+          if (t) riddenIds.add(t.id);
+        }
+      }
+    } catch (e) { riddenIds = null; }
     try {
       const ts = (window.Entities && window.Entities.activeTames) ? window.Entities.activeTames(G.player) : [];
       for (const t of (ts || [])) {
         if (!t || t === except || !(t.hp > 0)) continue;
         const dx = (t.x - G.player.x), dy = (t.y - G.player.y);
         if (dx * dx + dy * dy > 14 * 14) continue;
-        const r = window.Entities.tameGainXp(t, Math.round(xp * window.CFG.XP_SHARE * xpMult));
+        const full = !!(riddenIds && riddenIds.has(t.id));
+        const amt = full ? Math.round(xp * xpMult) : Math.round(xp * window.CFG.XP_SHARE * xpMult);
+        const r = window.Entities.tameGainXp(t, amt);
         if (r && r.leveled) try { window.UI.toast(`💛 ${t.name} reached lv ${t.lv}!`); } catch (e) { }
       }
     } catch (e) {}
@@ -8388,27 +10857,26 @@ function dealDamage(src, tgt, amount, opts = {}) {
   function addParticles(x, y, color, n) { for (let i = 0; i < n; i++) G.particles.push({ x, y, vx: (Math.random() - 0.5) * 4, vy: (Math.random() - 0.5) * 4 - 1, t: 0, life: 0.5 + Math.random() * 0.4, color }); }
 
   // ---------- woodcutting ----------
-  // Species tint for chip/fell particles — CFG.TREE_INFO is the one place that
-  // names every choppable canopy (also used by the interaction hint).
-  function treeLeafColor(t) {
-    try {
-      const info = window.CFG.TREE_INFO && window.CFG.TREE_INFO[t];
-      if (info && info.leaf) return info.leaf;
-    } catch (e) { }
-    return "#5da24a";
-  }
   function treeTileInFront(att) {
-    if (!att || att.inDungeon) return null;
+    if (!att) return null;
+    // delves have trees too (the Hollow is full of them): read dungeon tiles
+    // when the attacker is in this dungeon, surface chunks otherwise.
+    const _tInD = !!(att.inDungeon && G.dungeon && att.inDungeon === G.dungeon.id);
+    if (!_tInD && att.inDungeon) return null;
     const ang = att.faceAng || 0;
     for (const d of [1.1, 0.6]) {
       const gx = Math.floor(att.x + Math.cos(ang) * d), gy = Math.floor(att.y + Math.sin(ang) * d);
-      const t = tileAtGx(gx, gy);
+      let t;
+      if (_tInD) {
+        if (gx < 0 || gy < 0 || gx >= G.dungeon.w || gy >= G.dungeon.h) continue;
+        t = G.dungeon.tiles[gy * G.dungeon.w + gx];
+      } else t = tileAtGx(gx, gy);
       if (window.CFG.TREE_TILES.has(t)) return { gx, gy, t };
     }
     return null;
   }
   // ---------- stamina (Endurance) ----------
-  // maxStamina = 100 + (END−5)×5. Sprint drains, flurry/chop cost a chunk, basic swings are free,
+  // maxStamina = 100 + (END−5)x10. Sprint drains, flurry/chop cost a chunk, basic swings are free,
   // everything regens fast out of effort. Old saves refill on first tick.
   function ensureStamina(p) {
     try {
@@ -8444,11 +10912,11 @@ function dealDamage(src, tgt, amount, opts = {}) {
   function hasStamina(p, n) {
     try { ensureStamina(p); return (p.stamina || 0) >= (n || 0); } catch (e) { return true; }
   }
-  // ---------- ability cost gate (spells = 2x MP, techniques = 1.5x stamina) ----------
-  // Returns "stam" (pay stamina), "mp" (pay mana), or null (can't afford).
-  // Technique casters with a stamina pool pay stamina; stamina-less casters
-  // (allies/NPCs without pools) fall back to the undoubled mana cost so
-  // their arts keep working.
+  // ---------- ability cost gate (spells = MP; arts = MP + stamina) ----------
+  // Returns "shallow"/"tech" (pay MP + stamina), "shallow_mp"/"tech_mp"
+  // (stamina-less caster: pay both halves as MP), "stam"/"mp" (legacy
+  // stamina-only techniques), or null (can't afford). Stamina-less casters
+  // (allies/NPCs without pools) fall back to mana so their arts keep working.
   function abilityAfford(caster, abId) {
     try {
       const ab = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES[abId]) || null;
@@ -8465,14 +10933,21 @@ function dealDamage(src, tgt, amount, opts = {}) {
         return ((caster.mp || 0) >= mp + sc) ? "shallow_mp" : null;
       }
       if (ab.kind === "technique") {
-        let sc = 1.5 * (ab.mp || 0);
+        let mc = ab.mp || 0;
+        try { mc = E.effectiveMpCost ? E.effectiveMpCost(caster, abId) : mc; } catch (e) { }
+        let sc = ab.st ? (ab.st || 0) : 1.5 * (ab.mp || 0);
         try { sc = E.effectiveStamCost ? E.effectiveStamCost(caster, abId) : sc; } catch (e) { }
         try { ensureStamina(caster); } catch (e) { }
+        if (ab.st) {
+          // Deep Art: independent MP + stamina, shallow-style.
+          if (typeof caster.stamina === "number" && typeof caster.maxStamina === "number") {
+            return ((caster.mp || 0) >= mc && (caster.stamina || 0) >= sc) ? "tech" : null;
+          }
+          return ((caster.mp || 0) >= mc + sc) ? "tech_mp" : null;
+        }
         if (typeof caster.stamina === "number" && typeof caster.maxStamina === "number") {
           return (caster.stamina || 0) >= sc ? "stam" : null;
         }
-        let mc = ab.mp || 0;
-        try { mc = E.effectiveMpCost ? E.effectiveMpCost(caster, abId) : mc; } catch (e) { }
         return (caster.mp || 0) >= mc ? "mp" : null;
       }
       let mc = ab.mp || 0;
@@ -8501,6 +10976,21 @@ function dealDamage(src, tgt, amount, opts = {}) {
         caster.mp = (caster.mp || 0) - (mp + sc);
         return mp + sc;
       }
+      if (how === "tech") {
+        let mc = ab.mp || 0, sc = ab.st || 0;
+        try { if (window.Entities.effectiveMpCost) mc = window.Entities.effectiveMpCost(caster, abId); } catch (e) { }
+        try { if (window.Entities.effectiveStamCost) sc = window.Entities.effectiveStamCost(caster, abId); } catch (e) { }
+        caster.mp = (caster.mp || 0) - mc;
+        try { spendStamina(caster, sc); } catch (e) { caster.stamina = Math.max(0, (caster.stamina || 0) - sc); }
+        return mc;
+      }
+      if (how === "tech_mp") {
+        let mc = ab.mp || 0, sc = ab.st || 0;
+        try { if (window.Entities.effectiveMpCost) mc = window.Entities.effectiveMpCost(caster, abId); } catch (e) { }
+        try { if (window.Entities.effectiveStamCost) sc = window.Entities.effectiveStamCost(caster, abId); } catch (e) { }
+        caster.mp = (caster.mp || 0) - (mc + sc);
+        return mc + sc;
+      }
       if (how === "stam") {
         let sc = 1.5 * (ab.mp || 0);
         try { sc = window.Entities.effectiveStamCost ? window.Entities.effectiveStamCost(caster, abId) : sc; } catch (e) { }
@@ -8515,9 +11005,54 @@ function dealDamage(src, tgt, amount, opts = {}) {
   }
   function chopFacing(att) {
     const hit = treeTileInFront(att);
-    if (!hit || att.inDungeon) return false;
+    if (!hit) return false;
+    const _chopInD = !!(att && att.inDungeon && G.dungeon && att.inDungeon === G.dungeon.id);
+    if (!_chopInD && att.inDungeon) return false;
+    // great world-trees are entrances, not lumber (see damageTreeAt).
+    if (!_chopInD) try {
+      const _ch0 = chunkAt(hit.gx, hit.gy);
+      if (_ch0 && _ch0.pois) {
+        for (const _poi of _ch0.pois) {
+          if (_poi && _poi.type === "greattree" && !(_poi.taken) && (_poi.gx | 0) === (hit.gx | 0) && (_poi.gy | 0) === (hit.gy | 0)) {
+            addParticles(hit.gx + 0.5, hit.gy + 0.5, "#7ddf6b", 8);
+            if (att === G.player) try { window.UI.toast("🌳 The great tree only rustles — its roots hold a world. (E to step inside.)", 3000); } catch (e2) {}
+            return true;
+          }
+        }
+      }
+    } catch (eT) {}
     // chopping is effort: costs stamina (never blocks, just tires you)
     try { if (att === G.player) spendStamina(att, 6); } catch (e) { }
+    if (_chopInD) {
+      // delve timber: the same 3-HP pool kept on the dungeon (trees regrow
+      // with each fresh bake), felled to the delve floor. The rock-rib
+      // boundary stays bedrock — only trees (and Hollow hut walls) give.
+      try {
+        const dd = G.dungeon;
+        dd.treeHP = dd.treeHP || {};
+        const key = hit.gx + "," + hit.gy;
+        let dhp = dd.treeHP[key];
+        if (dhp == null) dhp = 3;
+        try { if (practiceOneShotOn(att)) dhp = 999; } catch (e) { }
+        dhp -= 1;
+        try { window.Items.addItem(att, "wood", 1); } catch (e) { }
+        addDmgNum(hit.gx + 0.5, hit.gy + 0.3, "+1 🪵", "#d9c27f");
+        addParticles(hit.gx + 0.5, hit.gy + 0.5, "#5da24a", 8);
+        if (dhp <= 0) {
+          delete dd.treeHP[key];
+          try { if (dd.treeBase) delete dd.treeBase[key]; } catch (eTB) { }
+          dd.tiles[hit.gy * dd.w + hit.gx] = (dd.floorT != null ? dd.floorT : window.CFG.T.ROOT);
+          try { window.Items.addItem(att, "wood", 1); } catch (e) { }
+          addDmgNum(hit.gx + 0.5, hit.gy, "+2 🪵", "#ffd93d");
+          addParticles(hit.gx + 0.5, hit.gy + 0.5, "#8a5a33", 10);
+          if (att === G.player) try { window.UI.toast("🪓 Timber! +2 🪵", 2500); window.UI.updateHUD(); } catch (e) { }
+        } else {
+          dd.treeHP[key] = dhp;
+        }
+        try { window.World.saveDungeon(dd); } catch (e) { }
+      } catch (e) { }
+      return true;
+    }
     const ch = chunkAt(hit.gx, hit.gy);
     if (!ch) return false;
     ch.treeHP = ch.treeHP || {};
@@ -8526,14 +11061,15 @@ function dealDamage(src, tgt, amount, opts = {}) {
     let hp = ch.treeHP[key];
     if (hp == null) hp = 3;
     // Chopping is plain effort now (Strength chop bonus retired, Nov 2026).
+    try { if (practiceOneShotOn(att)) hp = 999; } catch (e) { }
     hp -= 1;
     try { window.Items.addItem(att, "wood", 1); } catch (e) { }
     addDmgNum(hit.gx + 0.5, hit.gy + 0.3, "+1 🪵", "#d9c27f");
-    addParticles(hit.gx + 0.5, hit.gy + 0.5, treeLeafColor(hit.t), 8);
+    addParticles(hit.gx + 0.5, hit.gy + 0.5, "#5da24a", 8);
     // biome bonus logs: the right tree in the right land drops rare stock.
     // Frostwood and yggdrasil NEVER chop on the surface world any more:
-    // frostwood surfaces only from delve floor 4+, yggdrasil only from
-    // floor 11+ (chests/corpses) — nowhere else, even for bosses.
+    // frostwood surfaces only from delve floor 3+, yggdrasil only from
+    // floor 6+ (chests/corpses) — nowhere else, even for bosses.
     try {
       const T = window.CFG.T;
       let biome = ch.biome || null;
@@ -8550,6 +11086,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
       const fellT = overlayBaseTile(hit.gx, hit.gy);
       ch.tiles[ly * CHUNK + lx] = fellT;
       delete ch.treeHP[key];
+      try { if (ch.treeBase) delete ch.treeBase[key]; } catch (eTB) { }
       try { window.Items.addItem(att, "wood", 1); } catch (e) { }
       addDmgNum(hit.gx + 0.5, hit.gy, "+2 🪵", "#ffd93d");
       addParticles(hit.gx + 0.5, hit.gy + 0.5, "#8a5a33", 10);
@@ -8584,7 +11121,21 @@ function dealDamage(src, tgt, amount, opts = {}) {
       const gx = Math.floor(ax + Math.cos(ang) * d), gy = Math.floor(ay + Math.sin(ang) * d);
       if (inD) {
         if (!G.dungeon || gx < 0 || gy < 0 || gx >= G.dungeon.w || gy >= G.dungeon.h) continue;
-        if (G.dungeon.tiles[gy * G.dungeon.w + gx] === dunWallT()) return { gx, gy, t: dunWallT(), dungeon: true };
+        const _dt = G.dungeon.tiles[gy * G.dungeon.w + gx];
+        // Root Hollow foliage band is living canopy — never targetable,
+        // never breakable (renders as the boundary, not a crypt wall).
+        try {
+          if (_dt === T.FOLIAGE) continue;
+        } catch (eF) {}
+        if (_dt === dunWallT()) return { gx, gy, t: _dt, dungeon: true };
+        // Root Hollow hut walls smash like surface walls (the foliage rim
+        // is untargetable solid — dungeon:false so the hint reads as a
+        // normal wall, not a crypt wall).
+        try {
+          if (window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve()) {
+            if (_dt === T.HOUSEWALL || _dt === T.STONEWALL || _dt === T.ROOF || _dt === T.WINDOW || _dt === T.LANTERN) return { gx, gy, t: _dt, dungeon: false };
+          }
+        } catch (eG) {}
       } else {
         if (att.inDungeon) return null;
         const t = tileAtGx(gx, gy);
@@ -8594,6 +11145,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
     return null;
   }
   function meleeWallDamage(att) {
+    try { if (practiceOneShotOn(att)) return 30000000; } catch (e) {}
     try {
       const d = combatDmg(att, "strike", { def: 0 });
       return Math.max(4, Math.round(d));
@@ -8625,10 +11177,50 @@ function dealDamage(src, tgt, amount, opts = {}) {
     } catch (e) {}
     return { broke: false, hpLeft: 0 };
   }
+  // Root Hollow hut walls: overworld HP (window 25, lamp 50, wall 450), kept
+  // in the dungeon's wallHP pool, breaking to walkable rubble. The hollow's
+  // foliage rim is untargetable solid (never enters wallHP) — this is only
+  // for the village timber the huts are built from.
+  function damageGroveWall(d, gx, gy, dmg) {
+    const out = { broke: false, hpLeft: 0 };
+    try {
+      const T = window.CFG.T, B = window.Buildings || {};
+      if (!d || gx < 0 || gy < 0 || gx >= d.w || gy >= d.h) return out;
+      const tile = d.tiles[gy * d.w + gx];
+      if (tile !== T.HOUSEWALL && tile !== T.STONEWALL && tile !== T.ROOF && tile !== T.WINDOW && tile !== T.LANTERN) return out;
+      const maxHP = tile === T.WINDOW ? (B.WINDOW_HP || 25) : tile === T.LANTERN ? (B.LANTERN_HP || 50) : (B.WALL_HP || 450);
+      d.wallHP = d.wallHP || {};
+      const k = gx + "," + gy;
+      let hp = d.wallHP[k];
+      if (hp == null) hp = maxHP;
+      hp -= Math.max(1, Math.round(dmg));
+      if (hp <= 0) {
+        delete d.wallHP[k];
+        d.tiles[gy * d.w + gx] = T.RUBBLE;
+        out.broke = true;
+        try { addParticles(gx + 0.5, gy + 0.5, "#9a9aa2", 14); addDmgNum(gx + 0.5, gy + 0.3, "💥", "#ffd93d"); } catch (e) { }
+        try { window.World.saveDungeon(d); } catch (e) { }
+      } else {
+        d.wallHP[k] = hp;
+        out.hpLeft = hp;
+        try { addParticles(gx + 0.5, gy + 0.5, "#c9c9c9", 4); addDmgNum(gx + 0.5, gy + 0.3, Math.round(dmg), "#e0e0e0"); } catch (e) { }
+        try { window.World.saveDungeon(d); } catch (e) { }
+      }
+    } catch (e) { }
+    return out;
+  }
   function damageWallTileAt(gx, gy, dmg) {
     try { if (window.Heaven && window.Heaven.isMockWall && window.Heaven.isMockWall(gx, gy)) return { broke: false, hpLeft: 1e9 }; } catch (eHv) {}
     try {
       if (G.player && G.player.inDungeon && G.dungeon) {
+        // Root Hollow hut walls break like surface walls (foliage rim untargetable)
+        try {
+          if (window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve()) {
+            const _T = window.CFG.T;
+            const _t = G.dungeon.tiles[gy * G.dungeon.w + gx];
+            if (_t === _T.HOUSEWALL || _t === _T.STONEWALL || _t === _T.ROOF || _t === _T.WINDOW || _t === _T.LANTERN) return damageGroveWall(G.dungeon, gx, gy, dmg);
+          }
+        } catch (eG) {}
         if (window.Buildings) return window.Buildings.damageDungeonWall(G.dungeon, gx, gy, dmg);
         return { broke: false, hpLeft: 0 };
       }
@@ -8690,6 +11282,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
   function smashToward(att, tx, ty, dmgOverride) {
     try {
       if (!att || tx == null) return false;
+      try { if (practiceOneShotOn(att)) dmgOverride = 30000000; } catch (e) {}
       const ax = att.x ?? att.gx, ay = att.y ?? att.gy;
       if (ax == null) return false;
       const ang = Math.atan2(ty - ay, tx - ax);
@@ -8741,10 +11334,56 @@ function dealDamage(src, tgt, amount, opts = {}) {
   // solid hit fells (~dmg/10, min 1). Felled trees drop wood like chopped ones.
   function damageTreeAt(gx, gy, dmg, src) {
     try {
+      try { if (practiceOneShotOn(src)) dmg = 30000000; } catch (e) {}
+      // delve timber (spells/bombs): the same 3-HP pool on the dungeon, so
+      // Hollow trees (and any delve trees) fell like surface ones.
+      const _dmgInD = !!(G.dungeon && G.player && G.player.inDungeon && G.player.inDungeon === G.dungeon.id);
+      if (_dmgInD) {
+        try {
+          if (gx < 0 || gy < 0 || gx >= G.dungeon.w || gy >= G.dungeon.h) return { hit: false };
+          if (!window.CFG.TREE_TILES.has(G.dungeon.tiles[gy * G.dungeon.w + gx])) return { hit: false };
+          const dd2 = G.dungeon;
+          dd2.treeHP = dd2.treeHP || {};
+          const key2 = gx + "," + gy;
+          let hp2 = dd2.treeHP[key2];
+          if (hp2 == null) hp2 = 3;
+          const chip2 = Math.max(1, Math.round((dmg || 10) / 10));
+          hp2 -= chip2;
+          try { if (src && window.Items && window.Items.addItem) window.Items.addItem(src, "wood", 1); } catch (e2) { }
+          addParticles(gx + 0.5, gy + 0.5, "#5da24a", 8);
+          if (hp2 <= 0) {
+            delete dd2.treeHP[key2];
+            try { if (dd2.treeBase) delete dd2.treeBase[key2]; } catch (eTB) { }
+            dd2.tiles[gy * dd2.w + gx] = (dd2.floorT != null ? dd2.floorT : window.CFG.T.ROOT);
+            try { if (src && window.Items && window.Items.addItem) window.Items.addItem(src, "wood", 1); } catch (e2) { }
+            addDmgNum(gx + 0.5, gy, "+2 🪵", "#ffd93d");
+            addParticles(gx + 0.5, gy + 0.5, "#8a5a33", 10);
+            if (src === G.player) try { window.UI.toast("🔥 Timber! +2 🪵", 2500); window.UI.updateHUD(); } catch (e2) { }
+          } else {
+            dd2.treeHP[key2] = hp2;
+            addDmgNum(gx + 0.5, gy + 0.3, "🌲-" + chip2, "#ff9d2e");
+          }
+          try { window.World.saveDungeon(dd2); } catch (e2) { }
+          return { hit: true, broke: hp2 <= 0 };
+        } catch (e2) { return { hit: false }; }
+      }
       if (src && src.inDungeon) return { hit: false };
       if (G.player && G.player.inDungeon) return { hit: false };
-      const treeTile = tileAtGx(gx, gy);
-      if (!window.CFG.TREE_TILES.has(treeTile)) return { hit: false };
+      if (!window.CFG.TREE_TILES.has(tileAtGx(gx, gy))) return { hit: false };
+      // great world-trees are entrances, not lumber: axes, spells and bombs
+      // shake leaves off the Hollow's door but never fell it.
+      try {
+        const _ch0 = chunkAt(gx, gy);
+        if (_ch0 && _ch0.pois) {
+          for (const _poi of _ch0.pois) {
+            if (_poi && _poi.type === "greattree" && !(_poi.taken) && (_poi.gx | 0) === (gx | 0) && (_poi.gy | 0) === (gy | 0)) {
+              addParticles(gx + 0.5, gy + 0.5, "#7ddf6b", 8);
+              if (src === G.player) try { window.UI.toast("🌳 The great tree only rustles — its roots hold a world. (E to step inside.)", 3000); } catch (e2) {}
+              return { hit: true, broke: false };
+            }
+          }
+        }
+      } catch (eT) {}
       const ch = chunkAt(gx, gy);
       if (!ch) return { hit: false };
       ch.treeHP = ch.treeHP || {};
@@ -8755,12 +11394,13 @@ function dealDamage(src, tgt, amount, opts = {}) {
       const chip = Math.max(1, Math.round((dmg || 10) / 10));
       hp -= chip;
       try { if (src && window.Items && window.Items.addItem) window.Items.addItem(src, "wood", 1); } catch (e2) {}
-     addParticles(gx + 0.5, gy + 0.5, treeLeafColor(treeTile), 8);
+     addParticles(gx + 0.5, gy + 0.5, "#5da24a", 8);
      if (hp <= 0) {
         // Same as chopping: reveal the ground underneath, don't stamp grass.
         const fellT2 = overlayBaseTile(gx, gy);
         ch.tiles[ly * CHUNK + lx] = fellT2;
        delete ch.treeHP[key];
+       try { if (ch.treeBase) delete ch.treeBase[key]; } catch (eTB) { }
        try { if (src && window.Items && window.Items.addItem) window.Items.addItem(src, "wood", 1); } catch (e2) {}
         addDmgNum(gx + 0.5, gy, "+2 🪵", "#ffd93d");
         addParticles(gx + 0.5, gy + 0.5, "#8a5a33", 10);
@@ -8783,6 +11423,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
   // melee/bombs), plus furniture and trees. Dungeon bedrock chips like ever.
   function damageStructuresAt(gx, gy, dmg, src) {
     let broke = false;
+    try { if (practiceOneShotOn(src)) dmg = 30000000; } catch (e) {}
     try {
       const r = damageWallTileAt(gx, gy, dmg);
       if (r && r.broke) broke = true;
@@ -8801,6 +11442,19 @@ function dealDamage(src, tgt, amount, opts = {}) {
       if (tr && tr.broke) broke = true;
     } catch (e) {}
     return broke;
+  }
+  // Every tile in a blast radius vs spell damage: one damageStructuresAt per
+  // tile, so novas, lingering spellfields and wavefronts chew walls, trees
+  // and furniture exactly like the single-tile melee/projectile paths.
+  function damageStructuresRadius(cx, cy, r, dmg, src) {
+    try {
+      if (!isFinite(+cx) || !isFinite(+cy) || !(r > 0)) return;
+      const R = Math.max(1, Math.ceil(Math.min(r, 8)));
+      for (let oy = -R; oy <= R; oy++) for (let ox = -R; ox <= R; ox++) {
+        if (ox * ox + oy * oy > r * r) continue;
+        try { damageStructuresAt(Math.floor(cx + ox), Math.floor(cy + oy), dmg, src); } catch (e2) {}
+      }
+    } catch (e) {}
   }
   // ---------- spell clashes: opposing bolts meet mid-air ----------
   // Raw power decides — element never matters (a bigger fireball eats a
@@ -8838,14 +11492,17 @@ function dealDamage(src, tgt, amount, opts = {}) {
       }
     } catch (e) {}
   }
-  function throwBomb(p) {
+  function throwBomb(p, opts) {
     const ang = (p.faceAng || 0);
     const px = p.x ?? p.gx, py = p.y ?? p.gy;
     if (px == null) return;
     const bx = px + Math.cos(ang) * 1.6, by = py + Math.sin(ang) * 1.6;
     const strB = p.stats ? (p.stats.str - 5) * 4 : 0;
     // Pure stats: bombs hit with a flat blast + STR, never with level.
-    const dmg = 50 + strB;
+    // opts.dmg overrides (wild-mob bombs ride ATK instead); opts.breach
+    // false skips wall/tree/furniture breaching (mob bombs harry, not siege).
+    let dmg = (opts && opts.dmg > 0) ? Math.round(opts.dmg) : (50 + strB);
+    try { if (practiceOneShotOn(p)) dmg = 30000000; } catch (e) {}
     G.particles.push({ x: bx, y: by, t: 0, life: 0.35, color: "#ff9d2e", kind: "ring" });
     addParticles(bx, by, "#ff6b2e", 18);
     try { window.Sfx.fire(); } catch (e) { }
@@ -8882,7 +11539,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
       }
     } catch (e) { }
     // bombs also breach walls/windows/dungeon walls in the blast
-    try {
+    if (!opts || opts.breach !== false) try {
       const inD = !!(G.player && G.player.inDungeon && G.dungeon);
       for (let oy = -3; oy <= 3; oy++) for (let ox = -3; ox <= 3; ox++) {
         if (ox * ox + oy * oy > 9) continue;
@@ -9065,7 +11722,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
      let treeBow = 1;
      try { if (window.Entities.weaponBaseMult) treeBow = window.Entities.weaponBaseMult(caster); } catch (e) { }
      const raw = atk * 2.2 * arrowPower * mult * treeBow;
-     // (Charm flat damage retired: Charm now flows through combatAtk above.)
+     // (Charm flat damage retired: Charm now flows through combatAtk above as +1.)
      return window.Entities.finishHit(raw);
    } catch (e) { return 5; }
  }
@@ -9092,31 +11749,35 @@ function dealDamage(src, tgt, amount, opts = {}) {
      slow: !!(arrow && arrow.id === "arrow_frost"), slowMs: 2000,
      status: arrowStatus, pierce: false, magic: false,
    });
-   // enchanted bows carry their own bite (frostfang freezes, etc.)
-   // internal cooldown per bow, like melee procs — stated in the desc
-   try {
-     const bw = equippedBow(caster);
-     if (bw && bw.statusHit && G.projectiles.length) {
-       const last = G.projectiles[G.projectiles.length - 1];
-       const bs = bw.statusHit;
-       let done = false;
-       try {
-         if (bs.procCd) {
-           caster._procCd = caster._procCd || {};
-           const ck = ((bw && (bw.id || bw.name)) || "bow") + ":" + bs.type;
-           const nowS = Date.now() / 1000;
-           if (!(caster._procCd[ck] && nowS < caster._procCd[ck]) && !last.status && Math.random() < (bs.chance || 0.5)) {
-             last.status = { type: bs.type, chance: 1, duration: bs.duration, durationMs: bs.durationMs, dps: bs.dps, pct: bs.pct, potency: bs.potency || 1.1 };
-             caster._procCd[ck] = nowS + bs.procCd;
-           }
-           done = true;
-         }
-       } catch (e2) { }
-       if (!done && !last.status && Math.random() < (bs.chance || 0.5)) {
-         last.status = { type: bs.type, chance: 1, duration: bs.duration, durationMs: bs.durationMs, dps: bs.dps, pct: bs.pct, potency: bs.potency || 1.1 };
-       }
-     }
-   } catch (e) { }
+    // enchanted bows carry their own bite (frostfang freezes, etc.); storied
+    // bows crowned by the circle carry two (innate + circle, statusHit2/3).
+    // internal cooldown per bow, like melee procs — stated in the desc
+    try {
+      const bw = equippedBow(caster);
+      const bowBites = bw ? [bw.statusHit, bw.statusHit2, bw.statusHit3].filter(Boolean) : [];
+      if (bw && bowBites.length && G.projectiles.length) {
+        const last = G.projectiles[G.projectiles.length - 1];
+        for (const bs of bowBites) {
+          if (!bs || !bs.type || last.status) break;
+          let done = false;
+          try {
+            if (bs.procCd) {
+              caster._procCd = caster._procCd || {};
+              const ck = ((bw && (bw.id || bw.name)) || "bow") + ":" + bs.type;
+              const nowS = Date.now() / 1000;
+              if (!(caster._procCd[ck] && nowS < caster._procCd[ck]) && !last.status && Math.random() < (bs.chance || 0.5)) {
+                last.status = { type: bs.type, chance: 1, duration: bs.duration, durationMs: bs.durationMs, dps: bs.dps, pct: bs.pct, potency: bs.potency || 1.1 };
+                caster._procCd[ck] = nowS + bs.procCd;
+              }
+              done = true;
+            }
+          } catch (e2) { }
+          if (!done && !last.status && Math.random() < (bs.chance || 0.5)) {
+            last.status = { type: bs.type, chance: 1, duration: bs.duration, durationMs: bs.durationMs, dps: bs.dps, pct: bs.pct, potency: bs.potency || 1.1 };
+          }
+        }
+      }
+    } catch (e) { }
    try { window.Sfx.fire(); } catch (e) { }
    // multiplayer: a simulated archer's arrow flies on other screens too
    // (visual-only — the hero's own arrows are announced separately)
@@ -9137,7 +11798,7 @@ function dealDamage(src, tgt, amount, opts = {}) {
      let tree = 1;
      try { if (window.Entities && window.Entities.shurikenTreeMult) tree = window.Entities.shurikenTreeMult(caster) || 1; } catch (e) { }
      let raw = combatAtk(caster) * 1.1 * power * tree;
-     // (Charm flat damage retired: Charm now flows through combatAtk above.)
+     // (Charm flat damage retired: Charm now flows through combatAtk above as +1.)
      return window.Entities.finishHit(raw);
    } catch (e) { return 5; }
  }
@@ -9232,6 +11893,156 @@ function mobShootArrow(m, tgt) {
   } catch (e) { return false; }
   return true;
 }
+// template thrown kits (character-fitting ranged physical): bombers lob
+// powder, hurlers throw shurikens, smokers vanish in smoke. Wild mobs and
+// warlords throw from an endless bandolier (no inventory, no stock — MP +
+// probability pace them, same economy as the infinite mobarrow quiver);
+// tames and party members never throw (ally AI keeps their current kit).
+function isMobBomber(m) {
+  try { const tp = window.CFG.MOB_TEMPLATES[m.kind]; return !!(tp && tp.bomber); } catch (e) { return false; }
+}
+function isMobHurler(m) {
+  try { const tp = window.CFG.MOB_TEMPLATES[m.kind]; return !!(tp && tp.hurler); } catch (e) { return false; }
+}
+function isMobSmoker(m) {
+  try { const tp = window.CFG.MOB_TEMPLATES[m.kind]; return !!(tp && tp.smoker); } catch (e) { return false; }
+}
+function mobCanThrow(m) {
+  try { return !!(m && !m.isTame && !m.inParty && (m.role === "mob" || m.role == null)); } catch (e) { return false; }
+}
+// powder bomb at melee scale (combatAtk x1.6, mitigated once in
+// dealDamage) — never breaches walls (harry, not siege).
+function mobThrowBomb(m) {
+  if (!m || m.hp <= 0 || (m.mp || 0) < 6) return false;
+  if (isFrozenEnt(m)) return false;
+  try { m._lastMove = "bomb"; m._lastMoveT = performance.now(); } catch (eLoc) { }
+  try { m.atkUntil = performance.now() + 260; m.atkKind = "shoot"; m.atkDur = 260; } catch (eAn) { }
+  m.mp -= 6;
+  let dmg = 5;
+  try { dmg = Math.max(1, Math.round(combatAtk(m) * 1.6 * (0.9 + Math.random() * 0.2))); } catch (e) { }
+  try { throwBomb(m, { dmg, breach: false }); } catch (e) { return false; }
+  return true;
+}
+// shuriken tier follows spawn level (iron <20, steel <35, silver <50,
+// mythril <65, dragonbone beyond) — same ladder the hero climbs.
+function mobHurlShuriken(m) {
+  if (!m || m.hp <= 0 || (m.mp || 0) < 3) return false;
+  if (isFrozenEnt(m)) return false;
+  let id = "shuriken_iron";
+  try {
+    const lv = (m.lv | 0) || 1;
+    if (lv >= 65) id = "shuriken_dragonbone";
+    else if (lv >= 50) id = "shuriken_mythril";
+    else if (lv >= 35) id = "shuriken_silver";
+    else if (lv >= 20) id = "shuriken_steel";
+  } catch (e) { }
+  let def = null;
+  try { def = window.Items && window.Items.ITEMS[id]; } catch (e) { }
+  if (!def || !def.shuriken) return false;
+  let dmg = 5;
+  try { dmg = shurikenDamage(m, def); } catch (e) { }
+  try { m._lastMove = "shuriken"; m._lastMoveT = performance.now(); } catch (eLoc) { }
+  try { m.atkUntil = performance.now() + 240; m.atkKind = "shoot"; m.atkDur = 240; } catch (eAn) { }
+  m.mp -= 3;
+  try { fireShurikenProjectile(m, def, dmg); } catch (e) { return false; }
+  return true;
+}
+// smoke veil: blinds everyone hostile caught (same as the hero's bomb),
+// paced by a 20s per-mob cooldown on top of MP.
+function mobThrowSmoke(m) {
+  if (!m || m.hp <= 0 || (m.mp || 0) < 6) return false;
+  if (isFrozenEnt(m)) return false;
+  try {
+    const now = performance.now();
+    if ((m._smokeAt || 0) + 20000 > now) return false;
+    m._smokeAt = now;
+  } catch (e) { }
+  try { m._lastMove = "smoke"; m._lastMoveT = performance.now(); } catch (eLoc) { }
+  try { m.atkUntil = performance.now() + 240; m.atkKind = "shoot"; m.atkDur = 240; } catch (eAn) { }
+  m.mp -= 6;
+  try { throwSmoke(m); } catch (e) { return false; }
+  return true;
+}
+// one dispatcher for the brain's thrown pick: faces the target, throws,
+// and reports whether the throw left the hand.
+function looseMobThrow(m, tgt, pick) {
+  try {
+    if (!m || !tgt || tgt.hp <= 0) return false;
+    m.faceAng = Math.atan2((tgt.y ?? tgt.gy) - m.y, (tgt.x ?? tgt.gx) - m.x);
+    if (pick === "throwbomb") return mobThrowBomb(m);
+    if (pick === "shuriken") return mobHurlShuriken(m, tgt);
+    if (pick === "throwsmoke") return mobThrowSmoke(m);
+  } catch (e) { }
+  return false;
+}
+  // Focus lock: a wand/staff in the FOCUS slot bars steel and arrows for a
+  // live player (pinned sims exempt) — unequip it first. Toast is throttled
+  // so a held attack button warns once instead of spamming the banner.
+  function playerFocusBlocks(ent) {
+    try { if (window.Items && window.Items.focusBlocksSteel && window.Items.focusBlocksSteel(ent)) return true; } catch (e) { }
+    return false;
+  }
+  // Names for the focus lock warning: the attempted steel + the equipped
+  // focus (parenthetical subtitles stripped so the overhead line fits).
+  function focusLockNames(ent) {
+    let w = "bare fists", f = "focus";
+    try {
+      const fit = window.Items && window.Items.focusBlocksSteel ? window.Items.focusBlocksSteel(ent) : null;
+      if (fit && fit.name) f = String(fit.name).split(" (")[0];
+    } catch (e) { }
+    try {
+      const bow = equippedBow(ent);
+      if (bow && bow.name) w = String(bow.name).split(" (")[0];
+      else {
+        const mw = window.Items && window.Items.meleeWeapon ? window.Items.meleeWeapon(ent) : null;
+        if (mw && mw.name) w = String(mw.name).split(" (")[0];
+      }
+    } catch (e) { }
+    return { w, f };
+  }
+  function focusSteelToast(ent, what) {
+    try {
+      const now = performance.now();
+      // while the player keeps trying, keep the warning pinned overhead:
+      // refresh the live entry instead of stacking (or dropping) it
+      try {
+        if (G && Array.isArray(G.dmgNums)) {
+          const ex = G.dmgNums.find(d => d && d.big && d.follow === ent);
+          if (ex) ex.t = 0;
+        }
+      } catch (eR) { }
+      try {
+        if (ent && ent._focusWarnT != null) {
+          if (ent._focusWarnT > now) ent._focusWarnT = 0;
+          else if (now - ent._focusWarnT < 1600) return;
+        }
+      } catch (eT) { }
+      if (ent) ent._focusWarnT = now;
+      if (ent === G.player) {
+        let nm = null;
+        try { nm = focusLockNames(ent); } catch (eN) { }
+        const w = (nm && nm.w) || "steel", f = (nm && nm.f) || "focus";
+        const verb = what === "bow" ? "shoot" : "swing";
+        try { window.UI.toast("Can't " + verb + " " + w + " when " + f + " is equipped — unequip the focus first."); } catch (e) { }
+        try { window.Sfx.swing(); } catch (e2) { }
+        // unmissable overhead warning: big bold letters riding above the
+        // player (the banner toast alone is easy to miss mid-fight)
+        try {
+          const px = ent.x ?? ent.gx, py = ent.y ?? ent.gy;
+          if (px != null && py != null && G && Array.isArray(G.dmgNums)) {
+            const line = "Can't " + verb + " " + w + " when " + f + " is equipped!";
+            let dupe = null;
+            try { dupe = G.dmgNums.find(d => d && d.big && d.follow === ent); } catch (eD) { }
+            if (dupe) { dupe.t = 0; dupe.n = line; }
+            else {
+              G.dmgNums.push({ x: px, y: py - 1.4, n: line, color: "#ffd93d", t: 0, big: true, life: 3, follow: ent });
+              if (G.dmgNums.length > 40) G.dmgNums.shift();
+            }
+          }
+        } catch (e3) { }
+      }
+    } catch (e) { }
+  }
 function shootBow(ent, forceRide) {
    if (!ent || ent.hp <= 0) return { ok: false };
    if (ent.techFocus || (ent.waveRide && !forceRide)) return { ok: false, msg: "channeling" };
@@ -9239,6 +12050,7 @@ function shootBow(ent, forceRide) {
      if (ent === G.player) try { window.UI.toast(controlLockMsg(ent) + " Can't shoot!"); } catch (e) { }
      return { ok: false, msg: "frozen" };
    }
+   if (playerFocusBlocks(ent)) { focusSteelToast(ent, "bow"); return { ok: false, msg: "focus" }; }
    const bow = equippedBow(ent);
    if (!bow) return { ok: false };
     if (ent === G.player) {
@@ -9315,7 +12127,7 @@ function shootBow(ent, forceRide) {
     try {
       const w = window.Items && window.Items.meleeWeapon ? window.Items.meleeWeapon(att) : null;
       if (!w || !tgt || tgt.hp <= 0) return;
-      const hits = [w.statusHit, w.statusHit2].filter(Boolean);
+      const hits = [w.statusHit, w.statusHit2, w.statusHit3].filter(Boolean);
       try { att._procCd = att._procCd || {}; } catch (ecd) { }
       const nowS = Date.now() / 1000;
       const wkey = (w && (w.id || w.name)) || "w";
@@ -9360,7 +12172,16 @@ function shootBow(ent, forceRide) {
       } catch (e) { }
     } catch (e) { }
   }
- // weapon skill-tree rider effects on a connected melee hit (player only)
+ // Wose Old Bark, deep roots: stuns inflicted by a wose bearer last 2x.
+// Central choke for attacker-attributed stuns (weapon procs, palm/whip
+// stuns, iron palm, hammer slams, knockback/wrist snaps).
+function woseStunDur(src, secs) {
+  try {
+    if (window.Races && window.Races.woseStunDur) return window.Races.woseStunDur(src, secs);
+  } catch (e) { }
+  return secs;
+}
+// weapon skill-tree rider effects on a connected melee hit (player only)
 function meleeTreeHit(att, tgt) {
   try {
     const E = window.Entities, S = window.Status;
@@ -9373,17 +12194,17 @@ function meleeTreeHit(att, tgt) {
     const su = E.weaponSunderSpec ? E.weaponSunderSpec(att) : null;
     if (su && Math.random() < su.chance && S.apply(tgt, 'sunder', { defDown: su.defDown, durationMs: su.ms, srcName: nm })) note('🔻', 'Sundered');
     const st = E.weaponStunSpec ? E.weaponStunSpec(att) : null;
-    if (st && Math.random() < st.chance && S.apply(tgt, 'stun', { duration: st.dur, srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
+    if (st && Math.random() < st.chance && S.apply(tgt, 'stun', { duration: woseStunDur(att, st.dur), srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
     // Palm Strike: bare fists stop the victim cold (same stun, martial-arts source)
     try {
       const pu = E.weaponUnarmedStunSpec ? E.weaponUnarmedStunSpec(att) : null;
-      if (pu && Math.random() < pu.chance && S.apply(tgt, 'stun', { duration: pu.dur, srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
+      if (pu && Math.random() < pu.chance && S.apply(tgt, 'stun', { duration: woseStunDur(att, pu.dur), srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
     } catch (e) { }
     // Barbed Sting: crackling whips stop the victim cold (tree stun, stacks
     // with the tier's own stun proc from applyWeaponProcs)
     try {
       const ws = E.weaponWhipStunSpec ? E.weaponWhipStunSpec(att) : null;
-      if (ws && Math.random() < ws.chance && S.apply(tgt, 'stun', { duration: ws.dur, srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
+      if (ws && Math.random() < ws.chance && S.apply(tgt, 'stun', { duration: woseStunDur(att, ws.dur), srcName: nm })) { note('💫', 'Stunned'); if (att === G.player) try { window.UI.toast('💫 Stunned!', 1800); } catch (e) { } }
     } catch (e) { }
     const vn = E.weaponVenomSpec ? E.weaponVenomSpec(att) : null;
     if (vn && Math.random() < vn.chance && S.apply(tgt, 'poison', { pct: 0.03, srcName: nm, srcId })) note('🐍', 'Poisoned');
@@ -9408,7 +12229,7 @@ function meleeTreeHit(att, tgt) {
  // Flurry cadence for whoever holds the weapon: lighter families flurry
  // faster (dagger .14 > sword .18 > axe .22 > hammer/bow .26), better
  // tiers shave it (−0.02s per tierMult over 1), Agility quickens every
- // swing (+0.25% weapon speed per point), floored at 0.08s overall
+ // swing (+0.05% weapon speed per point), floored at 0.08s overall
  // (Quansalbar Shellblitz unarmed ignores that floor: 0.02s instead).
  function flurryCadence(p) {
     let cd = 0.18;
@@ -9428,6 +12249,8 @@ function meleeTreeHit(att, tgt) {
       const rawCd = Math.max(0.08, base - (tierMult - 1) * 0.02);
       let hasteM = 1;
       try { if (window.Entities && window.Entities.agiCdMult) hasteM = window.Entities.agiCdMult(p); } catch (e) { }
+      // Kinnatma Spirit Mend defiance: stirred spirit swings faster (+10% per stack, 10x, +100% max)
+      try { if (window.Races && window.Races.kinnaSurgeMult) { const km = window.Races.kinnaSurgeMult(p) || 1; if (km > 1) hasteM /= km; } } catch (eK) { }
       let shellblitz = false;
       try { shellblitz = !!(window.Races && window.Races.quansalbarUnarmed && window.Races.quansalbarUnarmed(p)); } catch (e) { }
       if (shellblitz) cd = Math.max(0.02, rawCd * hasteM * 0.5);
@@ -9457,6 +12280,7 @@ function meleeTreeHit(att, tgt) {
     // tidal-wave riders are busy surfing — they hold them too, unless this
     // is the ride's own held-attack flurry (forceRide).
     if (att.techFocus || (att.waveRide && !forceRide)) return;
+    if (playerFocusBlocks(att)) { focusSteelToast(att, "melee"); return; }
     // basic swings are free: normal weapon/unarmed attacks cost no stamina;
     // flurry swings cost a reduced chunk (never blocked, just tiring)
     try { if (att === G.player && isFlurry) spendStamina(att, 3); } catch (e) { }
@@ -9493,6 +12317,10 @@ function meleeTreeHit(att, tgt) {
     void wCd;
     const targets = [];
     // anyone who isn't an ally is a valid victim (lets players hit NPCs, mobs hit NPCs/mobs, NPCs hit back)
+    // edge-to-edge reach: bigger bodies (bosses) meet steel at their edges,
+    // not their centers — both sides' size extras widen the swing.
+    let meleeBonusA = 0;
+    try { meleeBonusA = fighterHazardExtra(att); } catch (eM) { meleeBonusA = 0; }
     for (const f of allFighters()) {
       if (!f || f === att || f.hp <= 0) continue;
       try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (ee) {}
@@ -9505,14 +12333,16 @@ function meleeTreeHit(att, tgt) {
       if (fx == null) continue;
       const dx = fx - ax, dy = fy - ay;
       const d = Math.hypot(dx, dy);
-      if (d > range) continue;
+      let meleeBonusF = 0;
+      try { meleeBonusF = fighterHazardExtra(f); } catch (eM2) { meleeBonusF = 0; }
+      if (d > range + meleeBonusA + meleeBonusF) continue;
       // maze walls stop blades: no stabbing through dungeon walls
       try { if (segBlocked(ax, ay, fx, fy)) continue; } catch (e) { }
       const ang = Math.atan2(dy, dx);
       let da = Math.abs(ang - (att.faceAng || 0)); if (da > Math.PI) da = 2 * Math.PI - da;
       // whips sweep a far wider arc than blades (mArc: whip 2.0, blades 1.2);
       // spears are the opposite: a narrow thrusting line (mArc 0.35).
-      if (d < 0.7 || da < mArc) targets.push(f);
+      if (d < 0.7 + meleeBonusA + meleeBonusF || da < mArc) targets.push(f);
     }
     let hitAny = false;
     let firstDmg = 0;
@@ -9892,8 +12722,10 @@ function meleeTreeHit(att, tgt) {
       if (window.Status && window.Status.cure(caster, cures)) curedAny = true;
     } catch (e) { }
     // Cleanse/Panacea/Angel heals are FIXED (upgrades refund MP instead of more HP).
-    const amtS = abId === "angel_of_life" ? Math.round(caster.maxHp * 0.75) : abId === "panacea" ? Math.round(caster.maxHp * 0.5) : abId === "cleanse" ? Math.round(caster.maxHp * 0.33) : 0;
-    if (amtS > 0) caster.hp = Math.min(caster.maxHp, caster.hp + amtS);
+    const amtS = abId === "angel_of_life" ? Math.round(caster.maxHp * 0.375) : abId === "panacea" ? Math.round(caster.maxHp * 0.25) : abId === "cleanse" ? Math.round(caster.maxHp * 0.165) : 0;
+    // heritage healing voices: the caster's liturgy bends every share (benediction reads each target)
+    const amtSelf = (() => { try { return (window.Races && window.Races.healDoneMult) ? Math.round(amtS * window.Races.healDoneMult(caster, caster)) : amtS; } catch (e) { return amtS; } })();
+    if (amtSelf > 0) caster.hp = Math.min(caster.maxHp, caster.hp + amtSelf);
    try {
      for (const f of allFighters()) {
        if (!f || f === caster || f.hp <= 0 || !isAlly(caster, f)) continue;
@@ -9901,7 +12733,7 @@ function meleeTreeHit(att, tgt) {
        if (fx == null) continue;
        if (Math.hypot(fx - cx, fy - cy) > (ab.range || 6)) continue;
        if (window.Status && window.Status.cure(f, cures)) curedAny = true;
-       if (amtS > 0 && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + amtS);
+       try { if (window.Races && window.Races.healDoneMult && amtS > 0 && f.hp < f.maxHp) { const a2 = Math.round(amtS * window.Races.healDoneMult(caster, f)); f.hp = Math.min(f.maxHp, f.hp + a2); } else if (amtS > 0 && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + amtS); } catch (e) { if (amtS > 0 && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + amtS); }
      }
    } catch (e) { }
     // Tamed beasts share the AOE: field tames (loose, lent, or otherwise not
@@ -9923,7 +12755,7 @@ function meleeTreeHit(att, tgt) {
           if (tx == null) continue;
           if (Math.hypot(tx - cx, ty - cy) > (ab.range || 6)) continue;
           if (window.Status && window.Status.cure(t, cures)) curedAny = true;
-          if (amtS > 0 && t.hp < t.maxHp) t.hp = Math.min(t.maxHp, t.hp + amtS);
+          try { if (window.Races && window.Races.healDoneMult && amtS > 0 && t.hp < t.maxHp) { const a3 = Math.round(amtS * window.Races.healDoneMult(caster, t)); t.hp = Math.min(t.maxHp, t.hp + a3); } else if (amtS > 0 && t.hp < t.maxHp) t.hp = Math.min(t.maxHp, t.hp + amtS); } catch (e) { if (amtS > 0 && t.hp < t.maxHp) t.hp = Math.min(t.maxHp, t.hp + amtS); }
         }
       }
     } catch (e) { }
@@ -9933,6 +12765,8 @@ function meleeTreeHit(att, tgt) {
        const consider = (a) => {
          if (!a || a === caster || (a.hp || 0) > 0) return;
           // dead teeth answer the angel too — but as hostile teeth, not allies
+                    // v39 Pride: not even resurrection answers another's call.
+          try { if (window.Sin && window.Sin.prideBlocks(a, caster)) return; } catch (eSin) { }
           const isDeadTeeth = !!(a && a.isDoppelganger);
           try { if (!isDeadTeeth && !isAlly(caster, a)) return; } catch (e2) { return; }
           const ax = a.x ?? a.gx, ay = a.y ?? a.gy;
@@ -9992,12 +12826,21 @@ function meleeTreeHit(att, tgt) {
     try { window.Sfx.heal(); } catch (e) { }
     if (caster === G.player && !curedAny && !(amtS > 0)) try { window.UI.toast("No such ailment to cleanse."); } catch (e) { }
     try { if (amtS > 0) mpHealRelay(caster, amtS, (ab.range || 6)); } catch (e) { }
+    // usaghito warren blessing: a usaghito caster's healing spell shares an
+    // extra 20% max HP with the caster + every nearby ally, on top of the
+    // spell itself (living only, never a revive).
+    try { if (window.Races && window.Races.noteUsaghitoBlessing) window.Races.noteUsaghitoBlessing(caster, abId, ab); } catch (e) { }
   }
   // Release a finished channel. Returns true while still gathering.
   function tickSpellChannel(e) {
     try {
       if (!e || !e.techFocus) return false;
-      if (performance.now() < e.techFocus.releaseAt) return true;
+      // Stale session stamps (previous page load) read as still-channeling —
+      // Time heals them (no legitimate channel runs past ~60s) instead of
+      // holding attacks forever. A healed stale channel has nothing to
+      // release, so it just clears.
+      if (window.Time.liveMs(e.techFocus.releaseAt, 60000)) return true;
+      if ((e.techFocus.releaseAt || 0) > window.Time.nowMs()) { e.techFocus = null; return false; }
       const abId = e.techFocus.abId;
       e.techFocus = null;
       if (!e || e.hp <= 0) return false;
@@ -10055,18 +12898,21 @@ function meleeTreeHit(att, tgt) {
     // feint attack: a chained dash — follow-up steps ride free inside the
     // chain window, so the whole branch (gates, MP, cooldown) lives in
     // castFeintAttack instead of the single-cast flow below
-    // Active techniques demand their weapon as the default weapon (Attack
+    // Deep-art techniques demand their weapon as the default weapon (Attack
     // default weapon slot / equipment.weapon; bare fists for Iron Palm). Wrong weapon =
     // no cast, no MP spent, no cooldown. Heroes, equipped allies/NPCs and
     // technique-wielding mobs must hold the steel — bosses alone are exempt
     // (a warlord IS the weapon: claws, fangs, living storm).
-    if (ab && (ab.kind === "technique" || ab.kind === "shallow")) {
+    // Shallow arts need no weapon at all now: any build casts any of them
+    // with anything wielded (or bare fists).
+    if (ab && ab.kind === "technique") {
       try {
         // Bosses need no weapon: they cast bare-handed. Everyone else with a
-        // technique — heroes, allies, tames, and the powerful wild mobs that
+        // deep art — heroes, allies, tames, and the powerful wild mobs that
         // spawn wielding matching tiered steel — must hold its family.
-        // Shallow arts check the same way (Faux Chop accepts axe/sword/dagger).
-        const bossCaster = !!(caster && caster.role === "mob" && !caster.isTame && !caster.inParty && window.Entities.isBossMobKind && window.Entities.isBossMobKind(caster.kind));
+        // Joined Mistresses keep their throne privilege: a Mistress IS the
+        // weapon, party member or not (toggle her arts in her ⚔️ Arts tab).
+        const bossCaster = !!(caster && ((caster.role === "mob" && !caster.isTame && !caster.inParty && window.Entities.isBossMobKind && window.Entities.isBossMobKind(caster.kind)) || caster.sinMistress || caster.sinMistressJoin));
         if (!bossCaster) {
         let fams = [];
         try {
@@ -10106,6 +12952,22 @@ function meleeTreeHit(att, tgt) {
       } catch (e) { }
     }
     if (abId === "feint_attack") return castFeintAttack(caster, ab);
+    // Storm casts bend the nearby trees + meadow flora: record a short
+    // wind field around the caster so the sway pass whips even outside
+    // the region's breeze windows (dragons bring their own weather).
+    // Cosmetic only — a fizzled cast may still stir the leaves briefly.
+    try {
+      const SWR = { hurricane: [8, 4000], tornado: [5, 3000], whirlwind: [3.5, 1800], storm_of_blades: [4, 4000], whiteout: [7, 3500], tidal_wave: [6, 3000], whirlpool: [4, 3000], primordial_sea: [5, 3000] }[abId];
+      if (SWR) {
+        const sx = caster ? (caster.x ?? caster.gx) : null, sy = caster ? (caster.y ?? caster.gy) : null;
+        if (sx != null && sy != null && isFinite(sx) && isFinite(sy)) {
+          const nowSW = performance.now();
+          G._stormWinds = (G._stormWinds || []).filter(w => w && w.until > nowSW);
+          G._stormWinds.push({ x: sx, y: sy, r: SWR[0], until: nowSW + SWR[1] });
+          if (G._stormWinds.length > 8) G._stormWinds.splice(0, G._stormWinds.length - 8);
+        }
+      }
+    } catch (e) { }
     // Disciples of Shadow, second casting: while clones walk, aiming at
     // one and recasting trades places with it — free, no MP, no cooldown.
     // (No live clones: fall through and split below in castTechnique.)
@@ -10126,13 +12988,14 @@ function meleeTreeHit(att, tgt) {
       }
       return false;
     }
-    // techniques run on stamina (1.5x their mana requirement); spells pay
-    // their listed base MP. Stamina-less casters fall back to mana (see
-    // abilityAfford) so ally arts keep working.
+    // Deep Arts pay their listed MP plus their listed stamina, independently
+    // (shallow-style); spells pay their listed base MP. Stamina-less casters
+    // fall back to mana for both halves (see abilityAfford) so ally arts
+    // keep working.
     const afford = abilityAfford(caster, abId);
     if (!afford) {
       if (caster === G.player) {
-        try { window.UI.toast(ab && ab.kind === "shallow" ? "Not enough MP/stamina." : (ab && ab.kind === "technique" && typeof caster.stamina === "number" ? "Not enough stamina." : "Not enough MP.")); } catch (e) { }
+        try { window.UI.toast(ab && (ab.kind === "shallow" || (ab.kind === "technique" && ab.st)) ? "Not enough MP/stamina." : (ab && ab.kind === "technique" && typeof caster.stamina === "number" ? "Not enough stamina." : "Not enough MP.")); } catch (e) { }
       }
       return false;
     }
@@ -10151,18 +13014,26 @@ function meleeTreeHit(att, tgt) {
     // last-move stamp: dealDamage attributes landed blows to this move when
     // the call site doesn't name one explicitly (see mobMoveOf)
     try { caster._lastMove = abId; caster._lastMoveT = performance.now(); } catch (eLoc) { }
-    // animation trigger: cast rear-up pose (channeled casts hold it below)
-    try { caster.atkUntil = performance.now() + 340; caster.atkKind = (ab && ab.kind === "melee") ? "melee" : "cast"; caster.atkDur = 340; } catch (eAn) { }
+    // animation trigger: cast rear-up pose (channeled casts hold it below).
+    // Shallow weapon arts lunge like strikes (bow/thrown shallows draw like
+    // shots) so they read as weapon hits, not spells.
+    try {
+      let _pose = "cast", _dur = 340;
+      if (ab && ab.kind === "melee") _pose = "melee";
+      else if (ab && ab.kind === "shallow") {
+        if (abId === "twin_nock" || abId === "palm_star") _pose = "shoot";
+        else if (abId === "one_armed_guard") _pose = "cast";
+        else _pose = "melee";
+        _dur = _pose === "shoot" ? 240 : (_pose === "melee" ? 280 : 340);
+      }
+      caster.atkUntil = performance.now() + _dur; caster.atkKind = _pose; caster.atkDur = _dur;
+    } catch (eAn) { }
     // per-tree skill points: the cast feeds its own tree (spell, active
-    // technique or cataclysm — noteTreeUse ignores ids with no tree), and a
-    // wielded focus (wand/staff) drinks from the casting too.
+    // technique or cataclysm — noteTreeUse ignores ids with no tree). Focus
+    // trees (wand/staff) earn on spell HITS, not casts (see noteStrikeHit).
     try {
       if (caster === G.player && window.Entities.noteTreeUse) {
         window.Entities.noteTreeUse(caster, abId);
-        if (ab.kind !== "melee" && ab.kind !== "technique" && ab.kind !== "shallow") {
-          const wf = window.Entities.wieldedFamily ? window.Entities.wieldedFamily(caster) : null;
-          if (wf === "wand" || wf === "staff") window.Entities.noteTreeUse(caster, wf);
-        }
       }
     } catch (e) { }
     if (caster === G.player && ab.kind !== "melee") { try { if (window.Quests && window.Quests.onTutorialEvent) window.Quests.onTutorialEvent("spell"); } catch (e) { } }
@@ -10184,7 +13055,7 @@ function meleeTreeHit(att, tgt) {
     // techniques are instantaneous. MP/cooldown are already paid — the
     // release fires in the main-loop tick (tickSpellChannel).
     try {
-      const chanSecs = window.Entities.spellChannelTime ? window.Entities.spellChannelTime(abId) : 0;
+      const chanSecs = window.Entities.effectiveChannelTime ? window.Entities.effectiveChannelTime(caster, abId) : (window.Entities.spellChannelTime ? window.Entities.spellChannelTime(abId) : 0);
       if (chanSecs > 0 && (ab.kind === "projectile" || ab.kind === "support") && !caster.techFocus) {
         return startSpellChannel(caster, abId, ab, chanSecs);
       }
@@ -10194,7 +13065,15 @@ function meleeTreeHit(att, tgt) {
     else if (ab.kind === "support") { applySupportSpell(caster, abId, ab); }
     else if (ab.kind === "heal") {
       const mult = (() => { try { return window.Entities.spellPowerMult(caster, abId); } catch (e) { return 1; } })();
-      const amt = Math.round(caster.maxHp * 0.25 * mult);
+      let amt = Math.round(caster.maxHp * 0.125 * mult);
+      // heritage healing voices (choir liturgy, hell rites, last-light plea)
+      try { if (window.Races && window.Races.healDoneMult) amt = Math.round(amt * window.Races.healDoneMult(caster, caster)); } catch (e) { }
+      try {
+        if (window.Races && window.Races.choirCleanses && window.Races.choirCleanses(caster) && window.Status && window.Status.cureAll) {
+          window.Status.cureAll(caster);
+          caster.slowUntil = 0; try { delete caster.slowFactor; } catch (e2) {}
+        }
+      } catch (e) { }
       caster.hp = Math.min(caster.maxHp, caster.hp + amt);
       if (mastery) caster.mp = Math.min(caster.maxMp, caster.mp + Math.round(caster.maxMp * 0.25));
      addDmgNum(cx, cy, "+" + amt, "#5dd68a");
@@ -10206,6 +13085,8 @@ function meleeTreeHit(att, tgt) {
       } catch (e) { }
       try { window.Sfx.heal(); } catch (e) { }
       try { mpHealRelay(caster, amt, 6); } catch (e) { }
+      // usaghito warren blessing: +20% max HP to the caster + nearby allies
+      try { if (window.Races && window.Races.noteUsaghitoBlessing) window.Races.noteUsaghitoBlessing(caster, abId, ab); } catch (e) { }
     }
     else if (abId === "tamisra") { releaseTamisra(caster, ab, mastery); }
     else if (ab.kind === "aoe") {
@@ -10301,7 +13182,20 @@ function meleeTreeHit(att, tgt) {
        if (!a || a.hp > 0 || a === caster) return;
         // teeth DO answer revive spells — but they come back as hostile teeth
         // (see doppelReviveHostile below). Auto-wake / inn / triage stay blocked.
-       if (!anyTarget && (isMobEnt(a) || a === G.player || !!a.inParty)) return;
+       if (!anyTarget && (isMobEnt(a) || a === G.player || !!a.inParty)) {
+        // bone dragons raise their own allied dead: a mob corpse stamped to
+        // the same team (skeleton attendants share the dragon's bossTeam).
+        // Nobody else gets this privilege.
+        let necroOk = false;
+        try {
+          if (isMobEnt(caster) && caster.kind === "bone_dragon" && isMobEnt(a)) {
+            const ct = caster.bossTeam || caster.peterTeam || caster.id;
+            const at = a.bossTeam || a.peterTeam;
+            necroOk = !!(ct && at && ct === at);
+          }
+        } catch (e) { necroOk = false; }
+        if (!necroOk) return;
+      }
        if (!anyTarget && isMobEnt(caster) && !a.corpse) return;
        const ax = a.x ?? a.gx, ay = a.y ?? a.gy;
        if (ax == null) return;
@@ -10362,13 +13256,13 @@ function meleeTreeHit(att, tgt) {
   }
  // ---- war-spells + weapon techniques (deeds, not tomes) ----
   // nearest foe within range tiles (no allies, no corpses, no divers)
-  function nearestFoeOf(caster, cx, cy, range) {
+  function nearestFoeOf(caster, cx, cy, range, moveId) {
     let best = null, bd = range;
     try {
       for (const f of allFighters()) {
         if (!f || f === caster || f.hp <= 0) continue;
         try { if (isAlly(caster, f)) continue; } catch (e) { continue; }
-        try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
+        try { if (f.submerged && !f.corpse && !canHitSubmerged(moveId || "", f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
         // AI holds fire on submits: shadowstep/techniques never auto-target an
         // offer (the hero's own swings/shots can still kill it)
         try { if (f.tameOffer) continue; } catch (e) { }
@@ -10395,6 +13289,14 @@ function meleeTreeHit(att, tgt) {
           if (typeof caster.stamina === "number" && typeof caster.maxStamina === "number") caster.stamina = Math.min(caster.maxStamina, (caster.stamina || 0) + sc);
           else caster.mp = (caster.mp || 0) + sc;
         } catch (e2) { caster.mp += cost; }
+      } else if (ab && ab.kind === "technique" && ab.st) {
+        // Independent MP + stamina (shallow-style): refund both halves.
+        let mc = ab.mp || 0, sc = ab.st || 0;
+        try { if (window.Entities.effectiveMpCost) mc = window.Entities.effectiveMpCost(caster, abId); } catch (e) { }
+        try { if (window.Entities.effectiveStamCost) sc = window.Entities.effectiveStamCost(caster, abId); } catch (e) { }
+        caster.mp = Math.min(caster.maxMp == null ? (caster.mp || 0) + mc : caster.maxMp, (caster.mp || 0) + mc);
+        if (typeof caster.stamina === "number" && typeof caster.maxStamina === "number") caster.stamina = Math.min(caster.maxStamina, (caster.stamina || 0) + sc);
+        else caster.mp = (caster.mp || 0) + sc;
       } else if (ab && ab.kind === "technique" && typeof caster.stamina === "number" && typeof caster.maxStamina === "number") {
         let sc = 1.5 * (ab.mp || 0);
         try { sc = window.Entities.effectiveStamCost ? window.Entities.effectiveStamCost(caster, abId) : sc; } catch (e) { }
@@ -10416,6 +13318,8 @@ function meleeTreeHit(att, tgt) {
     try {
       for (const f of allFighters()) {
         if (!f || f === caster || f.hp <= 0 || !isAlly(caster, f)) continue;
+        // v39 Pride: her allies' wash runs off her (she keeps her own counsel).
+        try { if (window.Sin && window.Sin.prideBlocks(f, caster)) continue; } catch (e) { }
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
         if (Math.hypot(fx - cx, fy - cy) <= range) affected.push(f);
@@ -10440,7 +13344,7 @@ function meleeTreeHit(att, tgt) {
         holyMotes(cx, cy, "#ff9d2e", 8);
       } catch (e) { }
       try { window.Sfx.heal(); } catch (e) { }
-      if (caster === G.player) try { window.UI.toast("Ember Weapon! Strikes ignite + count as fire (15s).", 3500); } catch (e) { }
+      if (caster === G.player) try { window.UI.toast("Ember Weapon! Strikes deal +25%, ignite + count as fire (15s).", 3500); } catch (e) { }
     } else if (abId === "blessed_weapon") {
       try { caster.buffs = caster.buffs || {}; caster.buffs.blessedUntil = now + 15000; } catch (e) { }
       addDmgNum(cx, cy, "BLESSED!", "#ffe27f");
@@ -10450,7 +13354,7 @@ function meleeTreeHit(att, tgt) {
         holyMotes(cx, cy, "#fffbe8", 8);
       } catch (e) { }
       try { window.Sfx.heal(); } catch (e) { }
-      if (caster === G.player) try { window.UI.toast("Blessed Weapon! Strikes +25% + count as holy (15s).", 3500); } catch (e) { }
+      if (caster === G.player) try { window.UI.toast("Blessed Weapon! Strikes +40% + count as holy (15s).", 3500); } catch (e) { }
     }
     if (caster === G.player) { try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e) { } }
     return true;
@@ -10599,6 +13503,11 @@ function meleeTreeHit(att, tgt) {
     if (lx == null) return refundCast(caster, "grapple", cost, "No room in front of you.");
     foe.x = lx; foe.y = ly;
     try { setHostile(foe, caster, 15); } catch (e) { }
+    // the hook bites: heavy spell damage (power 40) on the yank
+    try {
+      const gd = Math.max(1, combatDmg(caster, "grapple", foe));
+      dealDamage(caster, foe, gd, { color: "#c98a4a", magic: true, el: "physical", fam: "spell", move: "grapple" });
+    } catch (e) { }
     try {
       G.particles.push({ x: cx, y: cy, x2: lx, y2: ly, t: 0, life: 0.3, color: "#c98a4a", kind: "beam", lw: 3 });
       addParticles(lx, ly, "#c98a4a", 10);
@@ -10625,9 +13534,9 @@ function meleeTreeHit(att, tgt) {
       return true;
     }
     if (abId === "stalwart_reflector") {
-      // mirror guard: every attack rebounds for 2s (Mastery: 3s). The bearer
+      // mirror guard: every attack rebounds for 5s (Mastery: 7s). The bearer
       // takes nothing; each blow hurls half its ruin back at its sender.
-      const dur = masteryT ? 3 : 2;
+      const dur = masteryT ? 7 : 5;
       try { caster.reflectUntil = (performance.now() / 1000) + dur; } catch (e) { }
       note(cx, cy - 1, "REFLECTOR!", "#7fc4ff");
       try {
@@ -10653,14 +13562,14 @@ function meleeTreeHit(att, tgt) {
     }
     if (abId === "cinder_edge" || abId === "skullsplitter" || abId === "avalanche" || abId === "viper_flurry" || abId === "iron_palm") {
       const reach = abId === "avalanche" ? (masteryT ? 3.6 : 3) : (abId === "cinder_edge" && masteryT ? 3.2 : 2.6);
-      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchor) return refundCast(caster, abId, cost, "No foe in reach.");
       const victims = [];
       try {
         for (const f of allFighters()) {
           if (!f || f === caster || f.hp <= 0) continue;
           try { if (isAlly(caster, f)) continue; } catch (e) { continue; }
-          try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
+          try { if (f.submerged && !f.corpse && !canHitSubmerged(abId, f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
           const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
           if (fx == null) continue;
           const d = Math.hypot(fx - cx, fy - cy);
@@ -10674,7 +13583,7 @@ function meleeTreeHit(att, tgt) {
         }
       } catch (e) { }
       if (!victims.length) return refundCast(caster, abId, cost, "No foe in reach.");
-      const mult = abId === "cinder_edge" ? 10 : abId === "skullsplitter" ? 8 : abId === "avalanche" ? 6 : abId === "viper_flurry" ? 1.2 : (masteryT ? 12 : 10);
+      const mult = abId === "cinder_edge" ? 30 : abId === "skullsplitter" ? 24 : abId === "avalanche" ? 30 : abId === "viper_flurry" ? 5 : (masteryT ? 66 : 55);
       const elMap = { cinder_edge: "fire", skullsplitter: "physical", avalanche: "ice", viper_flurry: "nature", iron_palm: "physical" };
       const famMap = { cinder_edge: "sword", skullsplitter: "axe", avalanche: "hammer", viper_flurry: "dagger", iron_palm: "unarmed" };
       const colMap = { cinder_edge: "#ff5e7a", skullsplitter: "#ffd93d", avalanche: "#bfe9ff", viper_flurry: "#7ddf6b", iron_palm: "#fff3b0" };
@@ -10715,7 +13624,7 @@ function meleeTreeHit(att, tgt) {
             } else if (abId === "avalanche") {
               if (window.Status.apply(f, "freeze", { duration: masteryT ? 3.5 : 2, potency: 1.2, srcName, srcId })) note(fx, fy - 0.5, "Frozen", "#bfe9ff");
             } else if (abId === "iron_palm") {
-              if (window.Status.apply(f, "stun", { duration: masteryT ? 3 : 2, srcName, srcId })) note(fx, fy - 0.5, "Stunned", "#ffe27f");
+              if (window.Status.apply(f, "stun", { duration: woseStunDur(caster, masteryT ? 3 : 2), srcName, srcId })) note(fx, fy - 0.5, "Stunned", "#ffe27f");
             }
           } catch (e) { }
         }
@@ -10795,17 +13704,17 @@ function meleeTreeHit(att, tgt) {
       return true;
     }
     if (abId === "spiral_pike") {
-      // whirling guard sweep: everything around takes 5x, then you plant
+      // whirling guard sweep: everything around takes 25x, then you plant
       // your haft and hold a 10s guard stance (shieldwall-grade: 1.8x DEF).
       const reach = masteryT ? 3.2 : 2.8;
-      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchor) return refundCast(caster, abId, cost, "No foe in reach.");
-      const mult = (masteryT ? 6 : 5) * techArtMult(caster, abId);
+      const mult = (masteryT ? 30 : 25) * techArtMult(caster, abId);
       let smote = 0;
       for (const f of allFighters()) {
         if (!f || f === caster || f.hp <= 0) continue;
         try { if (isAlly(caster, f)) continue; } catch (e) { continue; }
-        try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
+        try { if (f.submerged && !f.corpse && !canHitSubmerged(abId, f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
         if (Math.hypot(fx - cx, fy - cy) > reach) continue;
@@ -10848,12 +13757,12 @@ function meleeTreeHit(att, tgt) {
       return true;
     }
     if (abId === "hammerfell_impact") {
-      // the earth answers: a huge shockwave ring, 7x physical/hammer to
+      // the earth answers: a huge shockwave ring, 35x physical/hammer to
       // everything caught + stunned. Mastery: wider ring, harder hit.
       const reach = masteryT ? 5 : 4;
-      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchor = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchor) return refundCast(caster, abId, cost, "No foe in reach.");
-      const mult = (masteryT ? 8 : 7) * techArtMult(caster, abId);
+      const mult = (masteryT ? 40 : 35) * techArtMult(caster, abId);
       const stunDur = masteryT ? 2.5 : 1.5;
       let smote = 0;
       for (const f of allFighters()) {
@@ -10864,12 +13773,12 @@ function meleeTreeHit(att, tgt) {
         if (fx == null) continue;
         if (Math.hypot(fx - cx, fy - cy) > reach) continue;
         const d2 = Math.max(1, Math.round(combatDmg(caster, "strike", f) * mult));
-        dealDamage(caster, f, d2, { color: "#ffb52e", el: "physical", fam: "hammer", move: abId });
+        dealDamage(caster, f, d2, { color: "#ffb52e", el: "physical", fam: "hammer", move: abId }); // hammerfell cracks burrowers (see submerged gate above)
         try { if (typeof meleeTreeHit === "function") meleeTreeHit(caster, f); } catch (e) { }
         smote++;
         try {
           if (f.hp > 0 && window.Status) {
-            if (window.Status.apply(f, "stun", { duration: stunDur, srcName, srcId })) note(fx, fy - 0.5, "Stunned", "#ffe27f");
+            if (window.Status.apply(f, "stun", { duration: woseStunDur(caster, stunDur), srcName, srcId })) note(fx, fy - 0.5, "Stunned", "#ffe27f");
           }
         } catch (e) { }
       }
@@ -10920,7 +13829,7 @@ function meleeTreeHit(att, tgt) {
       return true;
     }
     if (abId === "dragon_coil") {
-      // coil-then-surge: a long piercing dash that skewers the line for 7x
+      // coil-then-surge: a long piercing dash that skewers the line for 28x
       // nature/spear + venom. Mastery: longer surge, harder venom.
       const anchor = nearestFoeOf(caster, cx, cy, 5);
       if (!anchor) return refundCast(caster, abId, cost, "No foe in reach to coil toward.");
@@ -10934,7 +13843,7 @@ function meleeTreeHit(att, tgt) {
       caster.faceAng = ang;
       const dx = Math.cos(ang), dy = Math.sin(ang);
       const hit = [];
-      const pwMult = (masteryT ? 8.5 : 7) * pw;
+      const pwMult = (masteryT ? 34 : 28) * pw;
       const ox = cx, oy = cy;
       // the coil gathers first: emerald motes stream in as you surge
       try {
@@ -11025,7 +13934,7 @@ function meleeTreeHit(att, tgt) {
       if (isThorn) {
         const n = masteryT ? 9 : 7;
         const spread = 0.38;
-        const mult = 2.2 * pw;
+        const mult = 4 * pw;
         for (let i = 0; i < n; i++) {
           const off = n === 1 ? 0 : -spread + (2 * spread * i) / (n - 1);
           const a = ang + off;
@@ -11066,7 +13975,7 @@ function meleeTreeHit(att, tgt) {
         return true;
       }
       // comet shot: one huge piercing fire arrow down the facing line
-      const mult = (masteryT ? 11 : 9) * pw;
+      const mult = (masteryT ? 45 : 37) * pw;
       const dmg = Math.max(1, Math.round(base * mult));
       // the sky inhales first: embers converge on the bow-arm
       try {
@@ -11138,7 +14047,7 @@ function meleeTreeHit(att, tgt) {
       window.Items.removeItem(caster, sid, 1);
       const pw = techArtMult(caster, abId);
       const base = shurikenDamage(caster, sdef);
-      const mult = (isBlast ? (masteryT ? 7 : 6) : (masteryT ? 4 : 3)) * pw;
+      const mult = (isBlast ? (masteryT ? 35 : 30) : (masteryT ? 10 : 8)) * pw;
       const dmg = Math.max(1, Math.round(base * mult));
       const ang = caster.faceAng || 0;
       const from = caster === G.player ? "player" : (caster.inParty ? "ally" : "enemy");
@@ -11204,7 +14113,7 @@ function meleeTreeHit(att, tgt) {
   }
   // ---- shallow arts: light dual-cost arts (a little MP + a little stamina) ----
   // Less power than deep arts, usable far more often. Each art earns its own
-  // skill tree by casting (5 casts = 1 point). Fizzled casts refund both costs.
+  // skill tree by casting (first point: 5 casts — each further point needs more). Fizzled casts refund both costs.
   function castShallow(caster, abId, ab, cost) {
     const cx = caster.x ?? caster.gx, cy = caster.y ?? caster.gy;
     const masteryT = (() => { try { return window.Entities.hasMastery(caster, abId); } catch (e) { return false; } })();
@@ -11230,17 +14139,27 @@ function meleeTreeHit(att, tgt) {
     // ---- Flowing Strikes: watery flurry + slow ----
     if (abId === "flowing_strikes") {
       const reach = (ab && ab.range) || 2.6;
-      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchorF) return refundCast(caster, abId, cost, "No foe in reach.");
       const fx = anchorF.x ?? anchorF.gx, fy = anchorF.y ?? anchorF.gy;
-      const n = masteryT ? 5 : 4, mult = 1.5;
+      const n = masteryT ? 5 : 4, mult = 4.5;
       for (let i = 0; i < n; i++) {
         if (anchorF.hp <= 0) break;
         hitFoe(anchorF, mult, { color: "#4fc3ef", el: "water", fam: "unarmed", move: abId, slow: true, slowMs: masteryT ? 4000 : 3000 });
       }
       try {
-        for (let i = 0; i < n; i++) G.particles.push({ x: fx, y: fy, t: 0, life: 0.16, color: "#4fc3ef", kind: "thrust", ang: (caster.faceAng || 0) + (Math.random() - 0.5), dist: 1.2 });
+        const a0 = caster.faceAng || 0;
+        // caster snaps through the form: twin water arcs + gathering ring
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#4fc3ef", kind: "arc", ang: a0, lw: 7, r: 2.0 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.25, color: "#e8fbff", kind: "arc", ang: a0, lw: 4, r: 1.5 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#4fc3ef", kind: "ring" });
+        // every punch lands as its own thrust on the victim, staggered
+        for (let i = 0; i < n; i++) G.particles.push({ x: fx, y: fy, t: 0, life: 0.18, delay: i * 0.03, color: i % 2 ? "#e8fbff" : "#4fc3ef", kind: "thrust", ang: a0 + (Math.random() - 0.5) * 0.7, dist: 1.4 });
         G.particles.push({ x: fx, y: fy, t: 0, life: 0.35, color: "#4fc3ef", kind: "ring" });
+        G.particles.push({ x: fx, y: fy, t: 0, life: 0.4, delay: 0.08, color: "#e8fbff", kind: "ring" });
+        // spray + rising spray-motes: the water hangs in the air
+        for (let i = 0; i < 6; i++) G.particles.push({ x: fx + (Math.random() - 0.5) * 0.8, y: fy + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 2, vy: -1 - Math.random() * 1.5, t: 0, life: 0.6, color: Math.random() < 0.5 ? "#4fc3ef" : "#d8f4ff", kind: "puff", r0: 0.16, grow: 1.6 });
+        try { holyMotes(fx, fy, "#bfe9ff", 5); } catch (e2) { }
         addParticles(fx, fy, "#4fc3ef", 8);
       } catch (e) { }
       note(fx, fy, "flowing!", "#4fc3ef");
@@ -11250,11 +14169,11 @@ function meleeTreeHit(att, tgt) {
     // ---- Faux Chop: rough cut + bleed (axe/sword/dagger) ----
     if (abId === "faux_chop") {
       const reach = (ab && ab.range) || 2.6;
-      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchorF) return refundCast(caster, abId, cost, "No foe in reach.");
       const fx = anchorF.x ?? anchorF.gx, fy = anchorF.y ?? anchorF.gy;
       const fam = famOf(0, "axe");
-      hitFoe(anchorF, 3, { color: "#ff5e7a", el: "physical", fam, move: abId });
+      hitFoe(anchorF, 10.5, { color: "#ff5e7a", el: "physical", fam, move: abId });
       try {
         if (anchorF.hp > 0 && window.Status) {
           if (window.Status.apply(anchorF, "bleed", { pct: masteryT ? 0.03 : 0.02, durationMs: masteryT ? 12000 : 8000, srcName, srcId })) note(fx, fy - 0.5, "Bleeding", "#ff5e7a");
@@ -11262,7 +14181,15 @@ function meleeTreeHit(att, tgt) {
       } catch (e) { }
       try {
         const a0 = caster.faceAng || 0;
-        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#ff5e7a", kind: "arc", ang: a0, lw: 6, r: 1.8 });
+        // heavy overhead chop: broad arc + white inner edge + gathering ring
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.32, color: "#ff5e7a", kind: "arc", ang: a0, lw: 8, r: 2.4 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.25, color: "#ffffff", kind: "arc", ang: a0, lw: 4, r: 1.9 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#ff5e7a", kind: "ring" });
+        // the cut fans across the victim: three thrusts + blood spray
+        for (let i = -1; i <= 1; i++) G.particles.push({ x: fx, y: fy, t: 0, life: 0.2, color: i ? "#ff5e7a" : "#ffffff", kind: "thrust", ang: a0 + i * 0.35, dist: 1.8 });
+        G.particles.push({ x: fx, y: fy, t: 0, life: 0.35, color: "#ff5e7a", kind: "ring" });
+        G.particles.push({ x: fx, y: fy, t: 0, life: 0.4, delay: 0.08, color: "#c93b3b", kind: "ring" });
+        for (let i = 0; i < 6; i++) G.particles.push({ x: fx, y: fy, vx: (Math.random() - 0.5) * 5, vy: -1 - Math.random() * 2, t: 0, life: 0.55, color: Math.random() < 0.5 ? "#ff5e7a" : "#c93b3b" });
         addParticles(fx, fy, "#ff5e7a", 8);
       } catch (e) { }
       note(fx, fy, "CHOP!", "#ff5e7a");
@@ -11277,8 +14204,12 @@ function meleeTreeHit(att, tgt) {
         caster.shallowGuardPool = 0;
       } catch (e) { }
       try {
-        G.particles.push({ x: cx, y: cy, t: 0, life: 0.4, color: "#bfe9ff", kind: "ring" });
+        // guard stance drops in: triple interlocking arcs + shell + shimmer
+        for (let i = 0; i < 3; i++) G.particles.push({ x: cx, y: cy, t: 0, life: 0.5, color: "#bfe9ff", kind: "arc", ang: (caster.faceAng || 0) + i * 2.1, lw: 4, r: 1.2 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.4, color: "#ffffff", kind: "ring" });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.5, delay: 0.1, color: "#bfe9ff", kind: "ring" });
         G.particles.push({ x: cx, y: cy, t: 0, life: dur, color: "#bfe9ff", kind: "bubble", r: 1.3 });
+        try { holyMotes(cx, cy, "#e8f7ff", 6); } catch (e2) { }
         addParticles(cx, cy, "#bfe9ff", 10);
       } catch (e) { }
       note(cx, cy - 1, "GUARD!", "#bfe9ff");
@@ -11296,10 +14227,20 @@ function meleeTreeHit(att, tgt) {
             if (!(pool > 0)) { note(sx, sy - 1, "unanswered", "#9aa4ae"); return; }
             const foe = nearestFoeOf(self, sx, sy, 3.4);
             if (!foe || foe.hp <= 0) { note(sx, sy - 1, "+" + pool + " caught, no foe", "#bfe9ff"); return; }
+            // the answer: stored blows burst out of the guard in one palm
+            try {
+              const fa = Math.atan2((foe.y ?? foe.gy) - sy, (foe.x ?? foe.gx) - sx) || 0;
+              G.particles.push({ x: sx, y: sy, t: 0, life: 0.3, color: "#ffe27f", kind: "arc", ang: fa, lw: 8, r: 2.0 });
+              G.particles.push({ x: sx, y: sy, t: 0, life: 0.3, color: "#ffffff", kind: "ring" });
+              const fvx = foe.x ?? foe.gx, fvy = foe.y ?? foe.gy;
+              G.particles.push({ x: fvx, y: fvy, t: 0, life: 0.35, color: "#ffe27f", kind: "ring" });
+              G.particles.push({ x: fvx, y: fvy, t: 0, life: 0.2, color: "#ffffff", kind: "thrust", ang: fa, dist: 1.8 });
+              addParticles(fvx, fvy, "#ffe27f", 10);
+            } catch (eFx) { }
             dealDamage(self, foe, pool, { color: "#ffe27f", el: "physical", fam: "unarmed", move: "one_armed_guard" });
             try { if (typeof meleeTreeHit === "function") meleeTreeHit(self, foe); } catch (e2) { }
             note(sx, sy - 1, "ANSWER " + pool + "!", "#ffe27f");
-            try { window.Sfx.swing(); } catch (e2) { }
+            try { window.Sfx.swing(); if (window.Sfx.hit) window.Sfx.hit(); } catch (e2) { }
           } catch (e2) { }
         }, dur * 1000);
       } catch (e) { }
@@ -11308,10 +14249,10 @@ function meleeTreeHit(att, tgt) {
     // ---- weapon-family shallow arts (arc / sunder bashes) ----
     if (abId === "glancing_arc" || abId === "splinter_hewn" || abId === "brace_bash") {
       const reach = (ab && ab.range) || 2.6;
-      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchorF) return refundCast(caster, abId, cost, "No foe in reach.");
       const fam = abId === "glancing_arc" ? "sword" : abId === "splinter_hewn" ? "axe" : "shield";
-      const mult = abId === "splinter_hewn" && masteryT ? 3.5 : 2.5;
+      const mult = abId === "splinter_hewn" && masteryT ? 12 : 9;
       const col = abId === "glancing_arc" ? "#bfe9ff" : abId === "splinter_hewn" ? "#ffb52e" : "#d8f4ff";
       let smote = 0;
       for (const f of allFighters()) {
@@ -11338,20 +14279,50 @@ function meleeTreeHit(att, tgt) {
       if (!smote) return refundCast(caster, abId, cost, "No foe in reach.");
       try {
         const a0 = caster.faceAng || 0;
-        G.particles.push({ x: cx, y: cy, t: 0, life: 0.35, color: col, kind: "arc", ang: a0, lw: 7, r: 2 });
+        // broad sweeping arc + white cutting edge + shock ring
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.35, color: col, kind: "arc", ang: a0, lw: 8, r: 2.4 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.28, color: "#ffffff", kind: "arc", ang: a0, lw: 4, r: 1.9 });
         G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: col, kind: "ring" });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.35, delay: 0.08, color: "#ffffff", kind: "ring" });
+        if (abId === "glancing_arc") {
+          // frontal fan: three thrusts where the edge sweeps, no behind-spray
+          for (let i = -1; i <= 1; i++) G.particles.push({ x: cx + Math.cos(a0 + i * 0.4) * 1.6, y: cy + Math.sin(a0 + i * 0.4) * 1.6, t: 0, life: 0.2, color: i ? col : "#ffffff", kind: "thrust", ang: a0 + i * 0.4, dist: 1.6 });
+        } else {
+          // radial arts land all around: each victim takes its own thrust + spray
+          for (const f of allFighters()) {
+            try {
+              if (!f || f === caster || f.hp <= 0) continue;
+              const vfx = f.x ?? f.gx, vfy = f.y ?? f.gy;
+              if (vfx == null) continue;
+              if (Math.hypot(vfx - cx, vfy - cy) > ((ab && ab.range) || 2.6) + 0.6) continue;
+              G.particles.push({ x: vfx, y: vfy, t: 0, life: 0.2, color: col, kind: "thrust", ang: a0 + (Math.random() - 0.5) * 0.5, dist: 1.6 });
+              addParticles(vfx, vfy, col, 4);
+            } catch (eV) { }
+          }
+        }
+        if (abId === "splinter_hewn") {
+          // splinters fly: wood-chip spray + a shudder of impact
+          for (let i = 0; i < 6; i++) G.particles.push({ x: cx + Math.cos(a0) * 1.4, y: cy + Math.sin(a0) * 1.4, vx: (Math.random() - 0.5) * 5, vy: -1 - Math.random() * 2.5, t: 0, life: 0.6, color: Math.random() < 0.5 ? "#d9a05f" : col });
+          try { if (typeof addShake === "function") addShake(3, 180); } catch (eS) { }
+        }
+        if (abId === "brace_bash") {
+          // shield meets meat: white flash + shudder + lingering shell echo
+          try { if (typeof addShake === "function") addShake(4, 200); } catch (eS) { }
+          G.particles.push({ x: cx, y: cy, t: 0, life: 0.5, color: col, kind: "bubble", r: 1.4 });
+        }
+        addParticles(cx + Math.cos(a0) * 1.5, cy + Math.sin(a0) * 1.5, col, 8);
       } catch (e) { }
       note(cx, cy - 1, abId === "glancing_arc" ? "ARC!" : abId === "splinter_hewn" ? "HEWN!" : "BASH!", col);
-      try { window.Sfx.swing(); } catch (e) { }
+      try { window.Sfx.swing(); if (abId !== "glancing_arc" && window.Sfx.hit) window.Sfx.hit(); } catch (e) { }
       return true;
     }
     if (abId === "wasp_sting" || abId === "knockback_tap" || abId === "short_lunge" || abId === "wrist_snap") {
       const reach = (ab && ab.range) || 2.6;
-      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4);
+      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
       if (!anchorF) return refundCast(caster, abId, cost, "No foe in reach.");
       const fx = anchorF.x ?? anchorF.gx, fy = anchorF.y ?? anchorF.gy;
       const fam = abId === "wasp_sting" ? "dagger" : abId === "knockback_tap" ? "hammer" : abId === "short_lunge" ? "spear" : "whip";
-      const mult = abId === "wasp_sting" ? 2 : abId === "knockback_tap" ? 3.5 : abId === "short_lunge" ? 3 : 2.5;
+      const mult = abId === "wasp_sting" ? 9 : abId === "knockback_tap" ? 10.5 : abId === "short_lunge" ? 10.5 : 9;
       const col = abId === "wasp_sting" ? "#7ddf6b" : abId === "knockback_tap" ? "#ffb52e" : abId === "short_lunge" ? "#7fd6ff" : "#e8d9a0";
       hitFoe(anchorF, mult, { color: col, el: abId === "wasp_sting" ? "nature" : "physical", fam, move: abId });
       try {
@@ -11359,25 +14330,52 @@ function meleeTreeHit(att, tgt) {
           if (abId === "wasp_sting") {
             if (window.Status.apply(anchorF, "poison", { pct: masteryT ? 0.04 : 0.03, potency: 1, srcName, srcId })) note(fx, fy - 0.5, "Envenomed", col);
           } else if (abId === "knockback_tap") {
-            if (window.Status.apply(anchorF, "stun", { duration: masteryT ? 1.5 : 1, srcName, srcId })) note(fx, fy - 0.5, "Stunned", col);
+            if (window.Status.apply(anchorF, "stun", { duration: woseStunDur(caster, masteryT ? 1.5 : 1), srcName, srcId })) note(fx, fy - 0.5, "Stunned", col);
           } else if (abId === "wrist_snap") {
-            if (window.Status.apply(anchorF, "stun", { duration: masteryT ? 1 : 0.5, srcName, srcId })) note(fx, fy - 0.5, "Stunned", col);
+            if (window.Status.apply(anchorF, "stun", { duration: woseStunDur(caster, masteryT ? 1 : 0.5), srcName, srcId })) note(fx, fy - 0.5, "Stunned", col);
           }
         }
       } catch (e) { }
       try {
+        const a0 = caster.faceAng || 0;
+        // caster snaps into the strike: arc + gathering ring
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: col, kind: "arc", ang: a0, lw: 7, r: 2.0 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.25, color: "#ffffff", kind: "arc", ang: a0, lw: 4, r: 1.5 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: col, kind: "ring" });
+        // the hit lands on the victim: ring + thrust + spray
         G.particles.push({ x: fx, y: fy, t: 0, life: 0.3, color: col, kind: "ring" });
-        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: col, kind: "arc", ang: caster.faceAng || 0, lw: 6, r: 1.6 });
+        G.particles.push({ x: fx, y: fy, t: 0, life: 0.35, delay: 0.06, color: "#ffffff", kind: "ring" });
+        if (abId === "short_lunge") {
+          // spear runs clean through: long piercing thrust + trailing spray
+          G.particles.push({ x: fx, y: fy, t: 0, life: 0.2, color: col, kind: "thrust", ang: a0, dist: 2.4 });
+          G.particles.push({ x: fx, y: fy, t: 0, life: 0.18, color: "#ffffff", kind: "thrust", ang: a0, dist: 2.0 });
+        } else if (abId === "wasp_sting") {
+          // needle fans + venom hangs: green thrusts + drifting poison
+          for (let i = -1; i <= 1; i++) G.particles.push({ x: fx, y: fy, t: 0, life: 0.2, color: i ? col : "#eaffea", kind: "thrust", ang: a0 + i * 0.3, dist: 1.6 });
+          for (let i = 0; i < 5; i++) G.particles.push({ x: fx + (Math.random() - 0.5) * 0.7, y: fy + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5), vy: -0.8 - Math.random(), t: 0, life: 0.9, color: Math.random() < 0.5 ? col : "#3fa34d", kind: "puff", r0: 0.14, grow: 1.6 });
+          try { holyMotes(fx, fy, "#7ddf6b", 4); } catch (e2) { }
+        } else if (abId === "knockback_tap") {
+          // the tap lands like a hammer: white flash, shudder, dust
+          try { if (typeof addFlash === "function") addFlash("#ffffff", 90); } catch (eF) { }
+          try { if (typeof addShake === "function") addShake(5, 220); } catch (eS) { }
+          G.particles.push({ x: fx, y: fy - 2, x2: fx, y2: fy + 0.4, t: 0, life: 0.3, color: "#ffffff", kind: "beam", lw: 8 });
+          for (let i = 0; i < 5; i++) G.particles.push({ x: fx + (Math.random() - 0.5) * 1.2, y: fy + 0.2, vx: (Math.random() - 0.5) * 3, vy: -0.5 - Math.random(), t: 0, life: 0.8, color: "#c9b8a0", kind: "puff", r0: 0.22, grow: 1.5 });
+        } else if (abId === "wrist_snap") {
+          // the lash curls twice + crack-motes where it kisses
+          G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: col, kind: "arc", ang: a0 + 0.5, lw: 5, r: 1.7 });
+          G.particles.push({ x: fx, y: fy, t: 0, life: 0.2, color: "#ffffff", kind: "thrust", ang: a0, dist: 1.8 });
+          try { holyMotes(fx, fy, "#fff7ae", 4); } catch (e2) { }
+        }
         addParticles(fx, fy, col, 8);
       } catch (e) { }
       note(fx, fy, abId === "wasp_sting" ? "sting!" : abId === "knockback_tap" ? "TAP!" : abId === "short_lunge" ? "LUNGE!" : "SNAP!", col);
-      try { window.Sfx.swing(); } catch (e) { }
+      try { window.Sfx.swing(); if ((abId === "knockback_tap" || abId === "short_lunge") && window.Sfx.hit) window.Sfx.hit(); } catch (e) { }
       return true;
     }
     // ---- Twin Nock: two piercing arrows, none spent ----
     if (abId === "twin_nock") {
       const base = Math.max(1, Math.round(combatDmg(caster, "strike", null) * wScale));
-      const mult = 2 * pw;
+      const mult = 7.5 * pw;
       const ang = caster.faceAng || 0;
       const n = masteryT ? 3 : 2;
       const from = caster === G.player ? "player" : (caster.inParty ? "ally" : "enemy");
@@ -11395,7 +14393,11 @@ function meleeTreeHit(att, tgt) {
         });
       }
       try {
+        // bowstring snaps: triple-thrust fan + white arc + ring on the loose
+        for (let i = -1; i <= 1; i++) G.particles.push({ x: cx, y: cy - 0.2, t: 0, life: 0.25, color: i ? "#d8f4ff" : "#ffffff", kind: "thrust", ang: ang + i * 0.3, dist: 2.2 });
+        G.particles.push({ x: cx, y: cy - 0.2, t: 0, life: 0.35, color: "#d8f4ff", kind: "arc", ang, lw: 6, r: 1.6 });
         G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#d8f4ff", kind: "ring" });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, delay: 0.06, color: "#ffffff", kind: "ring" });
         addParticles(cx + Math.cos(ang), cy + Math.sin(ang), "#d8f4ff", 8);
       } catch (e) { }
       note(cx, cy - 1, "TWIN NOCK!", "#d8f4ff");
@@ -11410,7 +14412,7 @@ function meleeTreeHit(att, tgt) {
       const sdef = window.Items.ITEMS[sid];
       try { window.Items.removeItem(caster, sid, 1); } catch (e) { }
       const base = (() => { try { return shurikenDamage(caster, sdef); } catch (e) { return 8; } })();
-      const dmg = Math.max(1, Math.round(base * 2 * pw));
+      const dmg = Math.max(1, Math.round(base * 7.5 * pw));
       const ang = caster.faceAng || 0;
       const n = masteryT ? 3 : 2;
       const from = caster === G.player ? "player" : (caster.inParty ? "ally" : "enemy");
@@ -11427,11 +14429,260 @@ function meleeTreeHit(att, tgt) {
         });
       }
       try {
+        // palm snaps open: white flash arc + twin thrusts + ring
+        for (let i = -1; i <= 1; i += 2) G.particles.push({ x: cx, y: cy - 0.2, t: 0, life: 0.25, color: i > 0 ? "#d7dee8" : "#ffffff", kind: "thrust", ang: ang + i * 0.2, dist: 2.0 });
+        G.particles.push({ x: cx, y: cy - 0.2, t: 0, life: 0.3, color: "#ffffff", kind: "arc", ang, lw: 5, r: 1.4 });
         G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, color: "#d7dee8", kind: "ring" });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.3, delay: 0.06, color: "#ffffff", kind: "ring" });
         addParticles(cx + Math.cos(ang), cy + Math.sin(ang), "#d7dee8", 8);
       } catch (e) { }
       note(cx, cy - 1, "STARS!", "#d7dee8");
       try { if (window.Sfx.fire) window.Sfx.fire(); else window.Sfx.swing(); } catch (e) { }
+      return true;
+    }
+    // ---- Drive Kick: a blazing straight kick that drags its victims ----
+    if (abId === "drive_kick") {
+      const LEN = masteryT ? 5.5 : 4.5;
+      let ang = caster.faceAng || 0;
+      let anchor = null;
+      try {
+        anchor = nearestFoeOf(caster, cx, cy, LEN + 1);
+        if (anchor) {
+          const fx0 = anchor.x ?? anchor.gx, fy0 = anchor.y ?? anchor.gy;
+          if (fx0 != null) ang = Math.atan2(fy0 - cy, fx0 - cx);
+        }
+      } catch (e) { }
+      if (!anchor) return refundCast(caster, abId, cost, "No foe in reach to kick toward.");
+      caster.faceAng = ang;
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const dragged = [];
+      const mult = (masteryT ? 10.5 : 9) * pw * wScale;
+      try {
+        const steps = 16, sx = dx * LEN / steps, sy = dy * LEN / steps;
+        for (let i = 0; i < steps; i++) {
+          try { slideMove(caster, sx, sy, 0.22); } catch (e) { break; }
+          try {
+            for (const f of allFighters()) {
+              if (!f || f === caster || f.hp <= 0 || dragged.includes(f)) continue;
+              try { if (isAlly(caster, f)) continue; } catch (err) { continue; }
+              try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (err) { }
+              const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+              if (fx == null) continue;
+              if (Math.hypot(fx - caster.x, fy - caster.y) < 1.4) {
+                dragged.push(f);
+                const d2 = Math.max(1, Math.round(combatDmg(caster, "strike", f) * mult));
+                dealDamage(caster, f, d2, { color: "#ff7b2e", el: "fire", fam: "unarmed", move: abId });
+                try { if (typeof meleeTreeHit === "function") meleeTreeHit(caster, f); } catch (ee2) { }
+                try {
+                  if (f.hp > 0 && window.Status) {
+                    if (window.Status.apply(f, "burn", { dps: masteryT ? 10 : 6, potency: 1.2, srcName, srcId })) note(fx, fy - 0.5, "Burning", "#ff9d2e");
+                  }
+                } catch (ee) { }
+              }
+            }
+          } catch (err) { }
+          // the kicked victims ride the boot: haul them along each step
+          try {
+            for (const f of dragged) {
+              if (!f || f.hp <= 0) continue;
+              try { slideMove(f, sx, sy, 0.24); } catch (ee) { }
+            }
+          } catch (err) { }
+          if (i % 2 === 0) {
+            try {
+              G.particles.push({ x: caster.x, y: caster.y, t: 0, life: 0.25, color: "#ff7b2e", kind: "thrust", ang: ang + Math.PI, dist: 1.1 });
+              addParticles(caster.x, caster.y, "#ff5e7a", 2);
+            } catch (err) { }
+          }
+        }
+      } catch (e) { }
+      if (!dragged.length) {
+        note(caster.x, caster.y - 1, "whiff...", "#ff7b2e");
+        try { window.Sfx.swing(); } catch (e) { }
+        return true;
+      }
+      try {
+        for (let k = 0; k < 6; k++) G.particles.push({ x: caster.x + (Math.random() - 0.5), y: caster.y + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 3, vy: -1 - Math.random(), t: 0, life: 0.6, color: k % 2 ? "#ff7b2e" : "#c9b8a0", kind: "puff", r0: 0.2, grow: 1.5 });
+        G.particles.push({ x: caster.x, y: caster.y, t: 0, life: 0.3, color: "#ff7b2e", kind: "ring" });
+        addParticles(caster.x, caster.y, "#ff7b2e", 10);
+      } catch (e) { }
+      note(caster.x, caster.y - 1, "DRIVE KICK x" + dragged.length + "!", "#ff7b2e");
+      try { heldAttackFollowThrough(caster); } catch (e) { }
+      try { if (window.Sfx.hit) window.Sfx.hit(); else window.Sfx.swing(); } catch (e) { }
+      return true;
+    }
+    // ---- Diving Punch: dive to a foe, stun them, pummel them in place ----
+    if (abId === "diving_punch") {
+      const RANGE = (ab && ab.range) || 8;
+      let foe = null;
+      try {
+        // dive where the caster aims: the mouse for heroes, the nearest foe for mobs
+        const ap = aimPoint(caster, RANGE, (typeof abId !== "undefined" ? abId : ""));
+        let best = null, bd = 2.2;
+        for (const f of allFighters()) {
+          if (!f || f === caster || f.hp <= 0) continue;
+          try { if (isAlly(caster, f)) continue; } catch (err) { continue; }
+          try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (err) { }
+          const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+          if (fx == null) continue;
+          const d = Math.hypot(fx - ap.x, fy - ap.y);
+          if (d < bd) { bd = d; best = f; }
+        }
+        foe = best;
+        if (!foe) foe = nearestFoeOf(caster, cx, cy, RANGE);
+      } catch (e) { }
+      if (!foe || foe.hp <= 0) return refundCast(caster, abId, cost, "No foe in reach to dive to.");
+      let ang = caster.faceAng || 0;
+      try {
+        const fx0 = foe.x ?? foe.gx, fy0 = foe.y ?? foe.gy;
+        if (fx0 != null) ang = Math.atan2(fy0 - cy, fx0 - cx);
+      } catch (e) { }
+      caster.faceAng = ang;
+      // the dive: surge to the victim's side in one rush
+      try {
+        const tx = (foe.x ?? foe.gx), ty = (foe.y ?? foe.gy);
+        const dx = tx - cx, dy = ty - cy, d = Math.hypot(dx, dy) || 1;
+        const LEN = Math.max(0, Math.min(d - 1.1, RANGE));
+        const steps = Math.max(1, Math.round(LEN / 0.3)), sx = dx / d * LEN / steps, sy = dy / d * LEN / steps;
+        for (let i = 0; i < steps; i++) {
+          try { slideMove(caster, sx, sy, 0.22); } catch (e) { break; }
+          try { G.particles.push({ x: caster.x, y: caster.y, t: 0, life: 0.2, color: "#ffd93d", kind: "thrust", ang: ang + Math.PI, dist: 1.0 }); } catch (e) { }
+          try {
+            const fx1 = foe.x ?? foe.gx, fy1 = foe.y ?? foe.gy;
+            if (fx1 != null && Math.hypot(fx1 - caster.x, fy1 - caster.y) < 1.5) break;
+          } catch (e) { }
+        }
+      } catch (e) { }
+      try {
+        const fx2 = foe.x ?? foe.gx, fy2 = foe.y ?? foe.gy;
+        if (fx2 == null || Math.hypot(fx2 - caster.x, fy2 - caster.y) > 2.6) return refundCast(caster, abId, cost, "Can't reach them.");
+      } catch (e) { return refundCast(caster, abId, cost, "Can't reach them."); }
+      // stun them where they stand, then pummel them senseless
+      let stunDur = masteryT ? 2 : 1.5;
+      try { if (typeof woseStunDur === "function") stunDur = woseStunDur(caster, stunDur); } catch (e) { }
+      const fx = foe.x ?? foe.gx, fy = foe.y ?? foe.gy;
+      const mult = (masteryT ? 3.5 : 3);
+      const hits = masteryT ? 5 : 4;
+      try {
+        if (window.Status && foe.hp > 0) {
+          if (window.Status.apply(foe, "stun", { duration: stunDur, srcName, srcId })) note(fx, fy - 0.5, "Stunned", "#ffe27f");
+        }
+      } catch (e) { }
+      // rooted mid-pummel: the flurry lands over ~1.5s, fists only
+      try {
+        caster.shallowRootUntil = performance.now() / 1000 + (masteryT ? 2 : 1.6);
+      } catch (e) { }
+      try {
+        for (let i = 0; i < hits; i++) {
+          ((k) => {
+            setTimeout(() => {
+              try {
+                if (!caster || caster.hp <= 0 || !foe || foe.hp <= 0) return;
+                const px = foe.x ?? foe.gx, py = foe.y ?? foe.gy;
+                if (px == null) return;
+                if (Math.hypot(px - caster.x, py - caster.y) > 3) { note(caster.x, caster.y - 1, "slipped away", "#9aa4ae"); return; }
+                const d2 = Math.max(1, Math.round(combatDmg(caster, "strike", foe) * mult * pw * wScale));
+                dealDamage(caster, foe, d2, { color: "#ffd93d", el: "physical", fam: "unarmed", move: abId });
+                try { if (typeof meleeTreeHit === "function") meleeTreeHit(caster, foe); } catch (e2) { }
+                try {
+                  G.particles.push({ x: px, y: py, t: 0, life: 0.18, color: k % 2 ? "#ffffff" : "#ffd93d", kind: "thrust", ang: (caster.faceAng || 0) + (Math.random() - 0.5) * 0.7, dist: 1.4 });
+                  if (k === hits - 1) G.particles.push({ x: px, y: py, t: 0, life: 0.3, color: "#ffd93d", kind: "ring" });
+                } catch (e2) { }
+                if (k === hits - 1) note(px, py - 0.5, "PUMMELED!", "#ffd93d");
+              } catch (e2) { }
+            }, 150 + k * 350);
+          })(i);
+        }
+      } catch (e) { }
+      note(fx, fy - 1, "DIVE!", "#ffd93d");
+      try { window.Sfx.swing(); } catch (e) { }
+      return true;
+    }
+    // ---- Gut Rake: rip the belly open; finish the nearly-dead outright ----
+    if (abId === "gut_rake") {
+      const reach = (ab && ab.range) || 2.6;
+      const anchorF = nearestFoeOf(caster, cx, cy, reach + 0.4, abId);
+      if (!anchorF) return refundCast(caster, abId, cost, "No foe in reach.");
+      let ok = true;
+      try {
+        if (anchorF.submerged && !anchorF.corpse) ok = false;
+        try { if (isVoidHidden(anchorF)) ok = false; } catch (e9) { }
+      } catch (e) { }
+      if (!ok) return refundCast(caster, abId, cost, "No foe in reach.");
+      const fx = anchorF.x ?? anchorF.gx, fy = anchorF.y ?? anchorF.gy;
+      const mult = (masteryT ? 9 : 8);
+      hitFoe(anchorF, mult, { color: "#c93b3b", el: "physical", fam: "dagger", move: abId });
+      try {
+        if (anchorF.hp > 0 && window.Status) {
+          if (window.Status.apply(anchorF, "bleed", { pct: masteryT ? 0.03 : 0.02, durationMs: masteryT ? 12000 : 8000, srcName, srcId })) note(fx, fy - 0.5, "Bleeding", "#ff5e7a");
+        }
+      } catch (e) { }
+      // the merciless part: a foe already under 15% HP is gutted outright
+      try {
+        if (anchorF.hp > 0 && anchorF.maxHp > 0 && anchorF.hp < anchorF.maxHp * 0.15) {
+          const fin = Math.max(anchorF.hp * 2 + 5, 1);
+          dealDamage(caster, anchorF, Math.round(fin), { color: "#c93b3b", el: "physical", fam: "dagger", move: abId });
+          if (anchorF.hp <= 0) note(fx, fy - 0.5, "EXECUTED!", "#c93b3b");
+        }
+      } catch (e) { }
+      try {
+        const a0 = caster.faceAng || 0;
+        for (let i = -1; i <= 1; i++) G.particles.push({ x: fx, y: fy, t: 0, life: 0.2, color: i ? "#c93b3b" : "#ffffff", kind: "thrust", ang: a0 + i * 0.35, dist: 1.8 });
+        for (let i = 0; i < 5; i++) G.particles.push({ x: fx + (Math.random() - 0.5) * 0.8, y: fy - Math.random() * 0.6, vx: (Math.random() - 0.5) * 2, vy: -1 - Math.random(), t: 0, life: 0.5, color: "#c93b3b" });
+        addParticles(fx, fy, "#c93b3b", 8);
+      } catch (e) { }
+      note(fx, fy, "RAKE!", "#c93b3b");
+      try { window.Sfx.swing(); if (window.Sfx.hit) window.Sfx.hit(); } catch (e) { }
+      return true;
+    }
+    // ---- Shuriken Flux: water-made stars hurled for 2s, slowing all they touch ----
+    if (abId === "shuriken_flux") {
+      const RANGE = (ab && ab.range) || 9;
+      let foe0 = null;
+      try { foe0 = nearestFoeOf(caster, cx, cy, RANGE + 2); } catch (e) { }
+      if (!foe0) return refundCast(caster, abId, cost, "No foe in reach.");
+      const ticks = masteryT ? 10 : 8;
+      const mult = (masteryT ? 3 : 2.5) * pw;
+      const base = Math.max(1, Math.round(combatDmg(caster, "strike", null) * wScale));
+      if (caster === G.player) try { window.UI.toast("Shuriken Flux! Two seconds of living water.", 2500); } catch (e) { }
+      try {
+        for (let i = 0; i < ticks; i++) {
+          ((k) => {
+            setTimeout(() => {
+              try {
+                if (!caster || caster.hp <= 0) return;
+                const sx = caster.x ?? caster.gx, sy = caster.y ?? caster.gy;
+                if (sx == null) return;
+                let tgt = (foe0 && foe0.hp > 0) ? foe0 : null;
+                try {
+                  if (tgt) {
+                    const tx0 = tgt.x ?? tgt.gx, ty0 = tgt.y ?? tgt.gy;
+                    if (tx0 == null || Math.hypot(tx0 - sx, ty0 - sy) > RANGE + 3) tgt = nearestFoeOf(caster, sx, sy, RANGE + 2);
+                  } else tgt = nearestFoeOf(caster, sx, sy, RANGE + 2);
+                } catch (e2) { }
+                if (!tgt || tgt.hp <= 0) return;
+                const tx = tgt.x ?? tgt.gx, ty = tgt.y ?? tgt.gy;
+                if (tx == null) return;
+                const a = Math.atan2(ty - sy, tx - sx) + (Math.random() - 0.5) * 0.12;
+                const from = caster === G.player ? "player" : (caster.inParty ? "ally" : "enemy");
+                G.projectiles.push({
+                  x: sx + Math.cos(a), y: sy + Math.sin(a) - 0.2,
+                  vx: Math.cos(a) * 13, vy: Math.sin(a) * 13,
+                  life: 9 / 13, from, src: caster,
+                  dmg: Math.max(1, Math.round(base * mult)), abId: "shuriken_flux", mastery: masteryT, magic: true,
+                  color: "#4fc3ef", shape: "dart", size: 1.2, core: "#e8fbff", glow: "#1e6f9e",
+                  trail: ["#4fc3ef", "#1e6f9e", "#e8fbff"], trailAcc: 0, pass: true, hit: [],
+                  waveR: 0, splash: null, boom: { ring: "#4fc3ef", n: 6 },
+                  slow: true, slowMs: masteryT ? 3000 : 2000,
+                  el: "water", fam: "thrown",
+                });
+                try { if (window.Sfx.fire) window.Sfx.fire(); else window.Sfx.swing(); } catch (e2) { }
+              } catch (e2) { }
+            }, k * 250);
+          })(i);
+        }
+      } catch (e) { }
+      note(cx, cy - 1, "FLUX!", "#4fc3ef");
       return true;
     }
     return refundCast(caster, abId, cost, "That Shallow Art fizzles.");
@@ -11582,7 +14833,7 @@ function meleeTreeHit(att, tgt) {
     if (!anchor) return refundCast(caster, "thundering_crack", cost, "No foe in reach.");
     const wScale = (() => { try { return window.Entities.techWeaponScale ? window.Entities.techWeaponScale(caster, "thundering_crack") : 1; } catch (e) { return 1; } })();
     const pw = techArtMult(caster, "thundering_crack");
-    const mult = (masteryT ? 5 : 4) * wScale * pw;
+    const mult = (masteryT ? 31 : 25) * wScale * pw;
     let smote = 0;
     for (const f of allFighters()) {
       if (!f || f === caster || f.hp <= 0) continue;
@@ -11642,7 +14893,7 @@ function meleeTreeHit(att, tgt) {
   }
   // ---- Whirlwind Slinger: the long whip spins into a battering spiral ----
   // A 5s whirling spiral (Mastery: 7s, wider) around the caster: every 0.4s
-  // everything touching the spiral takes 1.5x and is batted outward.
+  // everything touching the spiral takes 4x and is batted outward.
   function castWhirlwindSlinger(caster, ab, cost, masteryT) {
     const cx = caster.x ?? caster.gx, cy = caster.y ?? caster.gy;
     if (cx == null) return refundCast(caster, "whirlwind_slinger", cost, "No footing for the spiral.");
@@ -11706,7 +14957,7 @@ function meleeTreeHit(att, tgt) {
         try { art = window.Entities.techArtMult ? window.Entities.techArtMult(c, "whirlwind_slinger") : 1; } catch (e) { }
         let wScale = 1;
         try { wScale = window.Entities.techWeaponScale ? window.Entities.techWeaponScale(c, "whirlwind_slinger") : 1; } catch (e) { }
-        const mult = 1.5 * wScale * art * (masteryS ? 1.3 : 1);
+        const mult = 4 * wScale * art * (masteryS ? 1.3 : 1);
         s.hit = s.hit || {};
         for (const f of allFighters()) {
           if (!f || f === c || f.hp <= 0) continue;
@@ -11738,7 +14989,7 @@ function meleeTreeHit(att, tgt) {
       } catch (e) { }
     }
   }
-  // holy-sword release: instant 50x strike in a frontal cone + a pillar of dawn
+  // holy-sword release: instant 36x strike in a long frontal cone + a pillar of dawn
   function releaseHolySword(p) {
     try {
       if (!p || p.hp <= 0) return;
@@ -11754,7 +15005,7 @@ function meleeTreeHit(att, tgt) {
       const masteryH = (() => { try { return window.Entities.hasMastery(p, "holy_sword"); } catch (e) { return false; } })();
       const cx = p.x ?? p.gx, cy = p.y ?? p.gy;
       const ang0 = p.faceAng || 0;
-      const hRange = masteryH ? 4 : 3.2, hMult = masteryH ? 60 : 50;
+      const hRange = masteryH ? 6 : 5, hMult = masteryH ? 45 : 36;
       let smote = 0;
       for (const f of allFighters()) {
         if (!f || f === p || f.hp <= 0) continue;
@@ -11773,10 +15024,10 @@ function meleeTreeHit(att, tgt) {
         smote++;
       }
       try {
-        const bx = cx + Math.cos(ang0) * 1.8, by = cy + Math.sin(ang0) * 1.8;
+        const bx = cx + Math.cos(ang0) * hRange * 0.55, by = cy + Math.sin(ang0) * hRange * 0.55;
         G.particles.push({ x: bx, y: by - 4, x2: bx, y2: by + 0.5, t: 0, life: 0.7, color: "#ffe27f", kind: "beam", lw: 12 });
         G.particles.push({ x: cx, y: cy, t: 0, life: 0.5, color: "#ffe27f", kind: "ring" });
-        G.particles.push({ x: cx, y: cy, t: 0, life: 0.45, color: "#fffbe8", kind: "arc", ang: ang0, lw: 8, r: 2.6 });
+        G.particles.push({ x: cx, y: cy, t: 0, life: 0.45, color: "#fffbe8", kind: "arc", ang: ang0, lw: 8, r: hRange * 0.8 });
         addParticles(bx, by, "#fffbe8", 20);
         holyMotes(cx, cy, "#fffbe8", 12);
         addDmgNum(cx, cy - 1.2, smote ? ("HOLY x" + hMult + " (" + smote + ")") : "HOLY!", "#ffe27f");
@@ -12057,7 +15308,7 @@ function meleeTreeHit(att, tgt) {
   // inside the window dashes again for free. The cooldown only starts once
   // the last dash lands (or the window lapses with steps unspent).
   function feintDashes(caster) {
-    let n = 3;
+    let n = 2;
     try { if (window.Entities.hasMastery(caster, "feint_attack")) n += 1; } catch (e) { }
     return n;
   }
@@ -12067,6 +15318,8 @@ function meleeTreeHit(att, tgt) {
     caster.cooldowns = caster.cooldowns || {};
     let st = caster.feint;
     if (st && (nowMs >= st.until || (st.left | 0) <= 0)) { st = null; try { caster.feint = null; } catch (e) { } }
+    // only the first dash of each chain can crit — follow-ups carve clean
+    let isFirstDash = !st;
     if (!st) {
       // fresh chain: the normal cooldown gate + a single MP cost
       if ((caster.cooldowns[abId] || 0) > now) {
@@ -12079,7 +15332,7 @@ function meleeTreeHit(att, tgt) {
         return false;
       }
       const afford = abilityAfford(caster, abId);
-      if (!afford) { if (caster === G.player) try { window.UI.toast(typeof caster.stamina === "number" ? "Not enough stamina." : "Not enough MP."); } catch (e) { } return false; }
+      if (!afford) { if (caster === G.player) try { window.UI.toast("Not enough MP/stamina."); } catch (e) { } return false; }
       abilityPay(caster, abId, afford);
       const total = feintDashes(caster);
       st = caster.feint = { left: total, until: nowMs + 5000 };
@@ -12096,7 +15349,7 @@ function meleeTreeHit(att, tgt) {
       if (caster === G.player && window.MP && window.MP.sendAct) window.MP.sendAct(fevt);
       else if (caster && caster !== G.player) mpSendAct(fevt);
     } catch (eF) { }
-    doFeintDash(caster);
+    doFeintDash(caster, isFirstDash);
     if ((st.left | 0) <= 0) {
       // last dash spent: the cooldown starts NOW
       try { caster.feint = null; } catch (e) { }
@@ -12113,8 +15366,10 @@ function meleeTreeHit(att, tgt) {
     return true;
   }
   // one feint step: lunge ~3.5 tiles (veering onto a foe ahead when there is
-  // one), carving everyone in the way once for 8x physical/dagger damage
-  function doFeintDash(caster) {
+  // one), carving everyone in the way once for 7x physical/dagger damage.
+  // Only the first dash of a chain can crit (isFirstDash) — follow-up dashes
+  // carve clean via noCrit.
+  function doFeintDash(caster, isFirstDash) {
     const cx = caster.x ?? caster.gx, cy = caster.y ?? caster.gy;
     if (cx == null) return;
     let ang = caster.faceAng || 0;
@@ -12147,8 +15402,8 @@ function meleeTreeHit(att, tgt) {
             if (fx == null) continue;
             if (Math.hypot(fx - caster.x, fy - caster.y) < 1.25) {
               hit.push(f);
-              const d2 = Math.max(1, Math.round(combatDmg(caster, "strike", f) * 8 * pw));
-              dealDamage(caster, f, d2, { color: col, el: "physical", fam: "dagger", move: "feint_attack" });
+              const d2 = Math.max(1, Math.round(combatDmg(caster, "strike", f) * 7 * pw));
+              dealDamage(caster, f, d2, { color: col, el: "physical", fam: "dagger", move: "feint_attack", noCrit: !isFirstDash });
               try { if (typeof meleeTreeHit === "function") meleeTreeHit(caster, f); } catch (err2) { }
             }
           }
@@ -12175,9 +15430,9 @@ function meleeTreeHit(att, tgt) {
     const cx = caster.x ?? caster.gx, cy = caster.y ?? caster.gy;
     // no point gathering the storm with nobody to spend it on
     try {
-      if (!nearestFoeOf(caster, cx, cy, 8)) return refundCast(caster, abId, cost, "No foe in reach to spend it on.");
+      if (!nearestFoeOf(caster, cx, cy, 8, abId)) return refundCast(caster, abId, cost, "No foe in reach to spend it on.");
     } catch (e) { }
-    const chanMs = (() => { try { const s = window.Entities.spellChannelTime ? window.Entities.spellChannelTime(abId) : 0; if (s > 0) return Math.round(s * 1000); } catch (e) { } return abId === "energy_beam" ? 2000 : 1500; })();
+    const chanMs = (() => { try { const s = window.Entities.effectiveChannelTime ? window.Entities.effectiveChannelTime(caster, abId) : (window.Entities.spellChannelTime ? window.Entities.spellChannelTime(abId) : 0); if (s > 0) return Math.round(s * 1000); } catch (e) { } return abId === "energy_beam" ? 2000 : 1500; })();
     caster.techFocus = { releaseAt: performance.now() + chanMs, abId };
     const col = { tidal_wave: "#4fc3ef", energy_beam: "#fff7ae", meteorfall: "#ff7b2e", whiteout: "#e8f7ff", hurricane: "#d8f0e4", storm_of_blades: "#bfe3ff", primordial_sea: "#4fc3ef", raging_volcano: "#ff7b2e", crystal_prison: "#bfe9ff", burning_light: "#ffe27f", barbed_plague: "#7ddf6b", void_hole: "#c9a7ff", blood_hole: "#ff5e7a" }[abId] || "#ffffff";
     const verb = { tidal_wave: "Gathering the tide...", energy_beam: "Gathering the storm...", meteorfall: "Calling the skyfire...", whiteout: "Breathing in winter...", hurricane: "Becoming the storm...", storm_of_blades: "Becoming the storm...", primordial_sea: "Calling the deep...", raging_volcano: "Waking the mountain...", crystal_prison: "Breathing winter...", burning_light: "Kindling the dawn...", barbed_plague: "Sowing the plague...", void_hole: "Opening the void...", blood_hole: "Bleeding the deep red..." }[abId] || "Gathering power...";
@@ -12212,7 +15467,7 @@ function meleeTreeHit(att, tgt) {
           for (const f of allFighters()) {
             if (!f || f === p || f.hp <= 0) continue;
             try { if (isAlly(p, f)) continue; } catch (e) { continue; }
-            try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
+            try { if (f.submerged && !f.corpse && !canHitSubmerged(abId, f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (e) { }
             const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
             if (fx == null) continue;
             if (Math.hypot(fx - cx, fy - cy) <= r) out.push(f);
@@ -12248,25 +15503,15 @@ function meleeTreeHit(att, tgt) {
         note(cx, cy - 1.2, "TIDAL WAVE!", "#4fc3ef");
         try { window.Sfx.fire(); window.Sfx.level(); } catch (e) { }
       } else if (abId === "energy_beam") {
-        // everything down the line eats the storm (paralyzed victims take double)
+        // a raking beam: 3 pulses over 1s at 1.0x/1.25x/1.5x down the line
+        // (paralyzed victims take double). The aim freezes at release but the
+        // caster stays free — tickBeamSweep fires the follow-up pulses.
         const len = mastery ? 13 : 10, halfW = 1.4;
         const dx = Math.cos(ang0), dy = Math.sin(ang0);
         cataR = len;
         const dmg = Math.max(1, combatDmg(p, abId, { def: 0 }));
-        let struck = 0;
-        for (const f of foesNear(len + 1)) {
-          const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
-          const rx = fx - cx, ry = fy - cy;
-          const along = rx * dx + ry * dy, perp = Math.abs(rx * dy - ry * dx);
-          if (along < 0.5 || along > len || perp > halfW) continue;
-          let bdmg = dmg;
-          try { if (isParalyzedNow(f)) bdmg = Math.max(1, Math.round(dmg * 2)); } catch (e) { }
-          dealDamage(p, f, bdmg, { color: "#fff7ae", magic: true, el: "electric", fam: "spell" });
-          if (mastery && f.hp > 0) {
-            try { if (window.Status && window.Status.apply(f, "blind", { durationMs: 3000, potency: 1, srcName, srcId })) note(fx, fy - 0.5, "blind", "#c9a7ff"); } catch (e) { }
-          }
-          struck++;
-        }
+        p.beamSweep = { dx, dy, len, halfW, dmg, srcName, srcId, mastery, t0: performance.now(), step: 0 };
+        const struck = fireBeamPulse(p);
         try {
           const ex = cx + dx * len, ey = cy + dy * len;
           G.particles.push({ x: cx + dx, y: cy + dy, x2: ex, y2: ey, t: 0, life: 0.55, color: "#8a4ae0", kind: "beam", lw: 8 });
@@ -12295,7 +15540,7 @@ function meleeTreeHit(att, tgt) {
         for (const f of rain) {
           const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
           // skyfire falls from above: walls don't stop it
-          dealDamage(p, f, dmg, { color: "#ff7b2e", magic: true, el: "fire", fam: "spell", allowThroughWall: true });
+          dealDamage(p, f, dmg, { color: "#ff7b2e", magic: true, el: "fire", fam: "spell", allowThroughWall: true, move: abId });
           if (f.hp > 0) {
             try { if (window.Status && window.Status.apply(f, "burn", { dps: mastery ? 8 : 5, potency: 1.2, srcName, srcId })) note(fx, fy - 0.5, "Burning", "#ff9d2e"); } catch (e) { }
           }
@@ -12328,7 +15573,7 @@ function meleeTreeHit(att, tgt) {
         let caught = 0;
         for (const f of foesNear(r)) {
           const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
-          dealDamage(p, f, dmg, { color: "#e8f7ff", magic: true, el: "ice", fam: "spell" });
+          dealDamage(p, f, dmg, { color: "#e8f7ff", magic: true, el: "ice", fam: "spell", move: abId });
           if (f.hp > 0) {
             try {
               if (window.Status && window.Status.apply(f, "freeze", { duration: mastery ? 4.5 : 3, potency: 1.2, srcName })) note(fx, fy - 0.5, "Frozen", "#bfe9ff");
@@ -12362,7 +15607,7 @@ function meleeTreeHit(att, tgt) {
         let caught = 0;
         for (const f of foesNear(r)) {
           const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
-          dealDamage(p, f, dmg, { color: "#d8f0e4", magic: true, el: "physical", fam: "spell", slow: true, slowMs: 3000 });
+          dealDamage(p, f, dmg, { color: "#d8f0e4", magic: true, el: "physical", fam: "spell", slow: true, slowMs: 3000, move: abId });
           caught++;
           // the gale picks survivors up and throws them outward
           try {
@@ -12464,7 +15709,7 @@ function meleeTreeHit(att, tgt) {
       } else if (abId === "raging_volcano") {
         // the mountain answers: a volcano that spouts lava at nearby foes
         const abR = (((window.CFG || {}).ABILITIES || {})[abId] || {}).range || 6.5;
-        const ap = aimPoint(p, abR);
+        const ap = aimPoint(p, abR, abId);
         cataX = ap.x; cataY = ap.y; cataR = 3;
         const dmg = Math.max(1, combatDmg(p, abId, { def: 0 }));
         spawnHazard({ x: ap.x, y: ap.y, r: 1.4, pulseR: 3.0, until: performance.now() + 8000, tick: 0.8, src: p, abId, dmg, el: "fire", fam: "spell", color: "#ff7b2e" });
@@ -12560,6 +15805,12 @@ function meleeTreeHit(att, tgt) {
         const dmg = Math.max(1, combatDmg(p, abId, { def: 0 }));
         p.plagueSpikes = { until: performance.now() + 8000, dmg };
         cataR = 2.4;
+        // the wreath bursts outward on casting: nearby timber and walls
+        // splinter like under any other nova (touch-spread keeps chipping
+        // victim tiles through the landed-spell hook in dealDamage).
+        try {
+          if (isFinite(+cx) && isFinite(+cy)) damageStructuresRadius(cx, cy, 2.4, dmg, p);
+        } catch (eS) { }
         try {
           try { addFlash("#7ddf6b", 120); addShake(7, 350); } catch (e2) { }
           G.particles.push({ x: cx, y: cy, t: 0, life: 0.9, color: "#7ddf6b", kind: "bubble", r: 1.6 });
@@ -12576,7 +15827,7 @@ function meleeTreeHit(att, tgt) {
       } else if (abId === "void_hole") {
         // a dark star is born: it zips around its master, wounding the blind
         const dmg = Math.max(1, combatDmg(p, abId, { def: 0 }));
-        spawnOrb({ x: cx + 2.2, y: cy, mode: "orbit", ang: ang0, angSpd: 3.2, radius: 2.2, trail: ["#c9a7ff", "#5a2b9a"], src: p, abId, dmg, el: "holy", color: "#c9a7ff", until: performance.now() + 5000 });
+        spawnOrb({ x: cx + 2.2, y: cy, mode: "orbit", ang: ang0, angSpd: 5.2, radius: 2.2, trail: ["#c9a7ff", "#5a2b9a"], src: p, abId, dmg, el: "holy", color: "#c9a7ff", until: performance.now() + 15000 });
         cataR = 3.4;
         try {
           try { addFlash("#2a1b3d", 160); addShake(9, 450); } catch (e2) { }
@@ -12653,13 +15904,13 @@ function meleeTreeHit(att, tgt) {
       for (const f of allFighters()) {
         if (!f || f === e || f.hp <= 0 || w.hit.includes(f)) continue;
         try { if (isAlly(e, f)) continue; } catch (err) { continue; }
-        try { if (f.submerged && !f.corpse) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (err) { }
+        try { if (f.submerged && !f.corpse && !canHitSubmerged("tidal_wave", f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) {} } catch (err) { }
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
-        if (Math.hypot(fx - e.x, fy - e.y) < (w.radius || 1.8) + 0.35) {
+        if (Math.hypot(fx - e.x, fy - e.y) < (w.radius || 1.8) + 0.35 + fighterHazardExtra(f)) {
           w.hit.push(f);
           dealDamage(e, f, w.dmg, {
-            color: "#4fc3ef", magic: true, el: w.el || "water", fam: w.fam || "spell",
+            color: "#4fc3ef", magic: true, el: w.el || "water", fam: w.fam || "spell", move: "tidal_wave",
             status: { type: "freeze", chance: 1, duration: w.freezeDur || 1.5, potency: 0.8 },
           });
           // the wave doesn't just crush — it hurls survivors down the line
@@ -12730,6 +15981,64 @@ function meleeTreeHit(att, tgt) {
       if (e === G.player) { try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (err) { } }
     } catch (err) { }
   }
+  // ---- raking energy beam: 3 pulses over 1s, rising 1.0x/1.25x/1.5x ----
+  // releaseCataclysm plants e.beamSweep (aim frozen at release) and fires
+  // pulse 0; tickBeamSweep fires pulses 1-2 on schedule, then clears. The
+  // caster is NOT rooted — only the beam's line is fixed. Fire-and-forget:
+  // stopping attacks, channeling something else, or walking away won't stop
+  // the rake. Returns the pulse's victim count (release notes the opener).
+  var BEAM_MULTS = [1.0, 1.25, 1.5];
+  function fireBeamPulse(e) {
+    const b = e && e.beamSweep;
+    if (!b || !e || e.hp <= 0) return 0;
+    const mult = BEAM_MULTS[Math.min(b.step | 0, 2)];
+    const cx = e.x ?? e.gx, cy = e.y ?? e.gy;
+    if (cx == null || cy == null) return 0;
+    let struck = 0;
+    try {
+      for (const f of allFighters()) {
+        if (!f || f === e || f.hp <= 0) continue;
+        try { if (isAlly(e, f)) continue; } catch (err) { continue; }
+        try { if (f.submerged && !f.corpse && !canHitSubmerged("energy_beam", f)) continue; try { if (isVoidHidden(f)) continue; } catch (e9) { } } catch (err) { }
+        const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+        if (fx == null || fy == null) continue;
+        const rx = fx - cx, ry = fy - cy;
+        const along = rx * b.dx + ry * b.dy, perp = Math.abs(rx * b.dy - ry * b.dx);
+        if (along < 0.5 || along > b.len || perp > (b.halfW || 1.4)) continue;
+        let bd = Math.max(1, Math.round((b.dmg || 10) * mult));
+        try { if (isParalyzedNow(f)) bd = Math.max(1, Math.round(bd * 2)); } catch (err) { }
+        dealDamage(e, f, bd, { color: "#fff7ae", magic: true, el: "electric", fam: "spell", move: "energy_beam" });
+        if (b.mastery && f.hp > 0) {
+          try { if (window.Status && window.Status.apply(f, "blind", { durationMs: 3000, potency: 1, srcName: b.srcName, srcId: b.srcId })) addDmgNum(fx, fy - 0.5, "blind", "#c9a7ff"); } catch (err) { }
+        }
+        struck++;
+      }
+    } catch (err) { }
+    try {
+      const ex = cx + b.dx * b.len, ey = cy + b.dy * b.len;
+      G.particles.push({ x: cx + b.dx, y: cy + b.dy, x2: ex, y2: ey, t: 0, life: 0.55, color: "#8a4ae0", kind: "beam", lw: 8 });
+      G.particles.push({ x: cx + b.dx, y: cy + b.dy, x2: ex, y2: ey, t: 0, life: 0.55, color: "#fff7ae", kind: "beam", lw: 20 });
+      G.particles.push({ x: cx + b.dx, y: cy + b.dy, x2: ex, y2: ey, t: 0, life: 0.4, color: "#ffffff", kind: "beam", lw: 7 });
+      for (let i = 1; i <= 4; i++) G.particles.push({ x: cx + b.dx * b.len * i / 4, y: cy + b.dy * b.len * i / 4, t: 0, life: 0.35, color: "#fff7ae", kind: "ring" });
+    } catch (err) { }
+    return struck;
+  }
+  function tickBeamSweep(e) {
+    const b = e && e.beamSweep;
+    if (!b) return false;
+    try {
+      if (!e || e.hp <= 0) { e.beamSweep = null; return false; }
+      const el = performance.now() - (b.t0 || 0);
+      const due = Math.min(2, Math.floor(el / 500));
+      while ((b.step | 0) < due) {
+        b.step = (b.step | 0) + 1;
+        fireBeamPulse(e);
+        if (!e.beamSweep) return false;
+      }
+      if (el >= 1000 && (b.step | 0) >= 2) { e.beamSweep = null; return false; }
+    } catch (err) { }
+    return true;
+  }
 
   // ---- lingering spellfields, hunting orbs, contagious spikes ----
   // G.hazards: ticking zones {x,y,r,until,tick,acc,src,abId,dmg,...}
@@ -12769,7 +16078,7 @@ function meleeTreeHit(att, tgt) {
       try {
         if (o && !o.visual && o.abId) {
           let lifeS = 0;
-          try { lifeS = Math.max(0.5, Math.min(9, ((o.until || 0) - performance.now()) / 1000)); } catch (eL) { lifeS = 0; }
+          try { lifeS = Math.max(0.5, Math.min(20, ((o.until || 0) - performance.now()) / 1000)); } catch (eL) { lifeS = 0; }
           if (lifeS > 0 && isFinite(+o.x) && isFinite(+o.y)) {
             const oevt = { kind: "orb", abId: o.abId, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, mode: o.mode || "homing", color: o.color || "#ffffff", trail: o.trail || null, life: lifeS };
             if (o.mode === "orbit") {
@@ -12795,11 +16104,86 @@ function meleeTreeHit(att, tgt) {
     try { if (f.submerged && !f.corpse) return false; try { if (isVoidHidden(f)) return false; } catch (e9) { } } catch (e) { }
     return true;
   }
-  function nearestFoeTo(src, x, y, r) {
+  // visual hit size: bosses render at lore body size (see BOSS_SCALE in
+  // config.js, read by drawEntity below), but projectile/hazard/orb
+  // collision used a fixed 0.55 point radius — edge hits on a big sprite
+  // read as misses and the bolt flew past. Scale the hit radius with the
+  // same visual scale so what overlaps on screen hits in logic.
+  // Boss body multiplier (CFG.BOSS_SIZE_MULT): every boss renders and hits
+  // 1.2x its table size. Gated on boss-hood (flag or boss-kind list), so
+  // mounts and other non-boss kinds sharing BOSS_SCALE are never touched.
+  // drawEntity applies the same gate — visuals and hit logic cannot drift.
+  function bossSizeMult(f) {
+    try {
+      const mult = (window.CFG && window.CFG.BOSS_SIZE_MULT) || 1;
+      if (!mult || mult === 1 || !f) return 1;
+      if (f.isBoss || f.boss) return mult;
+      const C = window.CFG || {};
+      const lists = [C.BOSS_KINDS, C.HELL_BOSS_KINDS, C.HEAVEN_BOSS_KINDS, C.ANCIENT_KINDS];
+      for (let i = 0; i < lists.length; i++) {
+        const L = lists[i];
+        if (L && L.indexOf(f.kind) >= 0) return mult;
+      }
+    } catch (e) {}
+    return 1;
+  }
+  function bossVisualScale(f) {
+    try {
+      // Mistresses of Sin stand 1.5x player size in EVERY form — enthroned
+      // boss or walking party member. Single return (no BOSS_SIZE_MULT on
+      // top) so visuals and every hit test agree exactly.
+      try { if (f && (f.sinMistress || f.sinMistressJoin)) return 1.5; } catch (eM) {}
+      let s = 1;
+      const k = f && f.kind;
+      if (k) {
+        // lore sizes first — one table shared with drawEntity.
+        try {
+          const bs = (window.CFG && window.CFG.BOSS_SCALE) || {};
+          if (bs[k] != null) s = bs[k];
+          else if (k === "peak_dragon" || k === "frostwyrm" || k === "umbral_wyrm" || k === "black_dragon" || k === "bone_dragon" || k === "void_dragon" || k === "cloud_dragon" || k === "ground_dragon" || k === "lindworm") s = 2.9;
+          else if (k === "lesser_wyvern") s = 2.0;
+          else if (k === "wyvern_fledgling") s = 1.3;
+          else if (k === "mire_hydra") s = 2.5;
+          else if (f.isBoss) s = 2.3;
+          else if (k === "tempest_roc" || k === "prism_colossus") s = 2.3;
+          else if (k === "phoenix") s = 1.6;
+        } catch (eB) {}
+      }
+      return s * bossSizeMult(f);
+    } catch (e) {}
+    return 1;
+  }
+  function fighterProjHitR(f, pr) {
+    try {
+      const s = bossVisualScale(f);
+      const psz = (pr && pr.size) || 1;
+      return 0.55 * s + Math.max(0, psz - 1) * 0.5;
+    } catch (e) { return 0.55; }
+  }
+  function fighterHazardExtra(f) {
+    try { return 0.55 * (bossVisualScale(f) - 1); } catch (e) { return 0; }
+  }
+  // swept point-segment distance: fast bolts at low FPS move up to ~0.9
+  // tiles/frame — a pure endpoint check can straddle a small target.
+  // Measure the target against the whole step instead.
+  function segDist(px, py, qx, qy, fx, fy) {
+    try {
+      const dx = qx - px, dy = qy - py;
+      const l2 = dx*dx + dy*dy;
+      if (!(l2 > 0.000001)) return Math.hypot(fx - qx, fy - qy);
+      let t = ((fx - px)*dx + (fy - py)*dy) / l2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      return Math.hypot(fx - (px + dx*t), fy - (py + dy*t));
+    } catch (e) { return Math.hypot(fx - qx, fy - qy); }
+  }
+  function nearestFoeTo(src, x, y, r, moveId) {
     let best = null, bd = r;
     try {
       for (const f of allFighters()) {
-        if (!foeOf(src, f)) continue;
+        if (!f || f === src || f.hp <= 0) continue;
+        try { if (isAlly(src, f)) continue; } catch (e) { continue; }
+        try { if (f.submerged && !f.corpse && !canHitSubmerged(moveId || "", f)) continue; } catch (e) {}
+        try { if (isVoidHidden(f)) continue; } catch (e) {}
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
         const d = Math.hypot(fx - x, fy - y);
@@ -12816,12 +16200,12 @@ function meleeTreeHit(att, tgt) {
     } catch (e) { }
   }
   function isPushed(f) { try { return performance.now() < (f.pushedUntil || 0); } catch (e) { return false; } }
-  function isSlowedEnt(f) { try { return performance.now() < (f.slowUntil || 0); } catch (e) { return false; } }
+  function isSlowedEnt(f) { try { return window.Time.liveMs(f.slowUntil, 60000); } catch (e) { return false; } }
   function isFrozenNow(f) { try { return (window.Status && (window.Status.isFrozen(f) || window.Status.has(f, "freeze"))); } catch (e) { return false; } }
   function isBurningNow(f) { try { return (window.Status && window.Status.has(f, "burn")); } catch (e) { return false; } }
   function isBlindNow(f) { try { return (window.Status && window.Status.isBlinded(f)); } catch (e) { return false; } }
   function isParalyzedNow(f) { try { return !!(f && f.status && f.status.paralyze && performance.now() < (f.status.paralyze.until || 0)); } catch (e) { return false; } }
-  function aimPoint(caster, range) {
+  function aimPoint(caster, range, moveId) {
     try {
       if (caster === G.player && typeof mouseTile === "function") {
         const mt = mouseTile();
@@ -12835,7 +16219,7 @@ function meleeTreeHit(att, tgt) {
       }
     } catch (e) { }
     try {
-      const foe = nearestFoeOf(caster, caster.x ?? 0, caster.y ?? 0, (range || 6) + 2);
+      const foe = nearestFoeOf(caster, caster.x ?? 0, caster.y ?? 0, (range || 6) + 2, moveId || "");
       if (foe) return { x: foe.x ?? 0, y: foe.y ?? 0 };
     } catch (e) { }
     const a = caster.faceAng || 0;
@@ -12844,14 +16228,21 @@ function meleeTreeHit(att, tgt) {
   function hazardFoes(src, h, rr) {
     const out = [];
     try {
+      const mvH = (h && h.abId) || "";
       for (const f of allFighters()) {
-        if (!foeOf(src, f)) continue;
+        if (!f || f === src || f.hp <= 0) continue;
+        try { if (isAlly(src, f)) continue; } catch (e) { continue; }
+        try { if (isVoidHidden(f)) continue; } catch (e) {}
+        // submerged hiders: only their counter-element reaches them —
+        // earth-crackers for burrowers, flood for divers (then they breach).
+        try { if (f.submerged && !f.corpse && !canHitSubmerged(mvH, f)) continue; } catch (e) {}
         // the sky is its own cover: airborne drakes ride above ground
-        // hazards (waterspouts still catch them — spray reaches up).
-        try { if (f && f.airborne && !f.corpse && h && h.abId !== "whirlpool" && h.abId !== "primordial_sea") continue; } catch (e) { }
+        // hazards (waterspouts still catch them — spray reaches up; gales
+        // hurl them down).
+        try { if (f && f.airborne && !f.corpse && h && h.abId !== "whirlpool" && h.abId !== "primordial_sea" && !isAirForcer(h.abId)) continue; } catch (e) { }
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
-        if (Math.hypot(fx - h.x, fy - h.y) < rr) out.push(f);
+        if (Math.hypot(fx - h.x, fy - h.y) < rr + fighterHazardExtra(f)) out.push(f);
       }
     } catch (e) { }
     return out;
@@ -12876,7 +16267,7 @@ function meleeTreeHit(att, tgt) {
       try {
         if (h.followCaster && src && src.hp > 0) { h.x = src.x ?? h.x; h.y = src.y ?? h.y; }
         else if (h.followFoe) {
-          const tgt = nearestFoeTo(src, h.x, h.y, 9);
+          const tgt = nearestFoeTo(src, h.x, h.y, 9, (h && h.abId) || "");
           if (tgt) {
             const tx = tgt.x ?? h.x, ty = tgt.y ?? h.y;
             const dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy) || 1;
@@ -13057,6 +16448,16 @@ function meleeTreeHit(att, tgt) {
             }
           } catch (e2) { }
         }
+        // lingering spellfields chew the built world each pulse too, just like
+        // the blast that laid them: fire-lines crack walls, whirlpools fell
+        // trees, volcanoes crater timber. Visual replicas (src null) only
+        // shimmer — the sim owns all breaching.
+        try {
+          if (!h.visual && src && src.hp > 0 && (h.dmg || 0) > 0 && isFinite(+h.x) && isFinite(+h.y)) {
+            const _hr2 = Math.max(1, Math.min(6.5, h.pulseR || h.r || 1.6));
+            damageStructuresRadius(h.x, h.y, _hr2, Math.max(1, Math.round(h.dmg || 10)), src);
+          }
+        } catch (eS) { }
       } catch (e) { }
     }
     try { G.hazards = G.hazards.filter(h => h && !h.dead && performance.now() < h.until); } catch (e) { }
@@ -13072,14 +16473,15 @@ function meleeTreeHit(att, tgt) {
       if (o.visual) {
         try {
           if (o.mode === "orbit") {
-            o.ang = (o.ang || 0) + (o.angSpd || 3.2) * dt;
+            o.ang = (o.ang || 0) + (o.angSpd || 5.2) * dt;
             const ocx = (o.ox != null && isFinite(+o.ox)) ? +o.ox : o.x;
             const ocy = (o.oy != null && isFinite(+o.oy)) ? +o.oy : o.y;
             o.x = ocx + Math.cos(o.ang) * (o.radius || 2.2);
             o.y = ocy + Math.sin(o.ang) * (o.radius || 2.2);
             if (Math.random() < dt * 20) G.particles.push({ x: o.x + (Math.random() - 0.5) * 1.2, y: o.y + (Math.random() - 0.5) * 1.2, t: 0, life: 0.3, color: Math.random() < 0.6 ? (o.color || "#ffffff") : "#0a0614" });
           } else {
-            o.x += (o.vx || 0) * dt; o.y += (o.vy || 0) * dt;
+            o._px = o.x; o._py = o.y;
+        o.x += (o.vx || 0) * dt; o.y += (o.vy || 0) * dt;
             try { if (typeof projBlocked === "function" && projBlocked(o.x, o.y)) { o.dead = true; continue; } } catch (e) { }
             o.acc = (o.acc || 0) + dt * 42;
             while (o.acc >= 1) { o.acc -= 1; G.particles.push({ x: o.x, y: o.y, t: 0, life: 0.25, color: (o.trail && o.trail[0]) || o.color || "#ffffff" }); }
@@ -13091,7 +16493,7 @@ function meleeTreeHit(att, tgt) {
       if (!src || src.hp <= 0) { o.dead = true; continue; }
       if (o.mode === "orbit") {
         const cx = src.x ?? o.x, cy = src.y ?? o.y;
-        o.ang = (o.ang || 0) + (o.angSpd || 3.2) * dt;
+        o.ang = (o.ang || 0) + (o.angSpd || 5.2) * dt;
         o.x = cx + Math.cos(o.ang) * (o.radius || 2.2);
         o.y = cy + Math.sin(o.ang) * (o.radius || 2.2);
         try {
@@ -13111,13 +16513,38 @@ function meleeTreeHit(att, tgt) {
           while (o.acc >= 1) { o.acc -= 1; G.particles.push({ x: o.x, y: o.y, t: 0, life: 0.25, color: (o.trail && o.trail[0]) || o.color || "#ffffff" }); }
         } catch (e) { }
       }
+      // hunting bodies grind through the built world as they fly: storm blades
+      // and void holes splinter trees and crack walls along their path,
+      // throttled so a pass chips like one melee swing, not sixty per second.
+      try {
+        if (!o.visual && src && src.hp > 0 && (o.dmg || 0) > 0 && isFinite(+o.x) && isFinite(+o.y)) {
+          o._structAcc = (o._structAcc || 0) + dt;
+          if (o._structAcc >= 0.4) {
+            o._structAcc = 0;
+            damageStructuresAt(Math.floor(o.x), Math.floor(o.y), Math.max(1, Math.round(o.dmg || 10)), src);
+          }
+        }
+      } catch (eS) { }
       try {
         for (const f of allFighters()) {
           if (!foeOf(src, f)) continue;
-          if (now < (f._orbHurt || 0)) continue;
           const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
           if (fx == null) continue;
-          if (Math.hypot(fx - o.x, fy - o.y) > 0.7) continue;
+          // void hole gravity: every tick (no damage cooldown) foes near the
+          // hole get dragged toward it, so the zipping orb carries victims
+          // along its orbit. Walls still hold via slideMove.
+          if (o.abId === "void_hole") {
+            try {
+              const dx = o.x - fx, dy = o.y - fy, d = Math.hypot(dx, dy);
+              const dragR = 2.4 + fighterHazardExtra(f);
+              if (d < dragR && d > 0.05) {
+                const step = Math.min(d, 5.0 * dt);
+                slideMove(f, dx / d * step, dy / d * step, 0.24);
+              }
+            } catch (eD) { }
+          }
+          if (now < (f._orbHurt || 0)) continue;
+          if (segDist((o._px != null ? o._px : o.x), (o._py != null ? o._py : o.y), o.x, o.y, fx, fy) > 0.7 * bossVisualScale(f)) continue;
           f._orbHurt = now + 400;
           let pd = Math.max(1, Math.round(o.dmg || 10));
           if (o.abId === "storm_of_blades" && isPushed(f)) pd = Math.max(1, Math.round(pd * 1.5));
@@ -13235,6 +16662,13 @@ function meleeTreeHit(att, tgt) {
         }
         caught++;
       }
+      // the dark blooms outward: walls, furniture and trees in the bloom
+      // crater like under every other nova.
+      try {
+        if (isFinite(+cx) && isFinite(+cy)) {
+          damageStructuresRadius(cx, cy, Math.max(1, range), Math.max(1, combatDmg(caster, "tamisra", { def: 0 })), caster);
+        }
+      } catch (eS) { }
       try {
         try { addFlash("#2a1b3d", 140); addShake(6, 300); } catch (e2) { }
         G.particles.push({ x: cx, y: cy, t: 0, life: 1.6, color: "#5a2b9a", kind: "bubble", r: range });
@@ -13279,6 +16713,8 @@ function meleeTreeHit(att, tgt) {
   // live teeth get no bedside manner — but dead teeth DO answer revive magic,
   // and disguised (unrevealed) teeth take heals like the face they wear
   try { if (target && target.isDoppelganger && target.doppelRevealed && (target.hp || 0) > 0) return false; } catch (e) { return false; }
+  // v39 Pride: no bedside manner from anyone but herself (self-casts pass).
+  try { if (window.Sin && window.Sin.prideBlocks(target, caster)) return false; } catch (e) { }
   if (isFrozenEnt(caster)) return false;
    const now = performance.now() / 1000;
    caster.cooldowns = caster.cooldowns || {};
@@ -13291,7 +16727,14 @@ function meleeTreeHit(att, tgt) {
    const tx = target.x ?? target.gx, ty = target.y ?? target.gy;
    if (ab.kind === "heal") {
      const mult = (() => { try { return window.Entities.spellPowerMult(caster, abId); } catch (e) { return 1; } })();
-     const amt = Math.round(target.maxHp * 0.25 * mult);
+     let amt = Math.round(target.maxHp * 0.125 * mult);
+     try { if (window.Races && window.Races.healDoneMult) amt = Math.round(amt * window.Races.healDoneMult(caster, target)); } catch (e) { }
+     try {
+       if (window.Races && window.Races.choirCleanses && window.Races.choirCleanses(caster) && window.Status && window.Status.cureAll) {
+         window.Status.cureAll(target);
+         target.slowUntil = 0; try { delete target.slowFactor; } catch (e2) { }
+       }
+     } catch (e) { }
      target.hp = Math.min(target.maxHp, target.hp + amt);
      try { if (window.Status && abId === "heal") { } } catch (e) { }
      addDmgNum(tx, ty, "+" + amt, "#5dd68a");
@@ -13299,7 +16742,8 @@ function meleeTreeHit(att, tgt) {
    } else {
      let cured = false;
      try { if (window.Status && window.Status.cure(target, ab.cures)) cured = true; } catch (e) { }
-     const amt = (abId === "angel_of_life") ? Math.round(target.maxHp * 0.75) : (abId === "panacea") ? Math.round(target.maxHp * 0.5) : Math.round(target.maxHp * 0.33);
+     let amt = (abId === "angel_of_life") ? Math.round(target.maxHp * 0.375) : (abId === "panacea") ? Math.round(target.maxHp * 0.25) : Math.round(target.maxHp * 0.165);
+     try { if (window.Races && window.Races.healDoneMult) amt = Math.round(amt * window.Races.healDoneMult(caster, target)); } catch (e) { }
       let _wasRevive = false;
      if ((target.hp || 0) <= 0) {
        if (target.isDoppelganger) {
@@ -13324,6 +16768,9 @@ function meleeTreeHit(att, tgt) {
        if (refund > 0) caster.mp = Math.min(caster.maxMp, (caster.mp || 0) + refund);
      } catch (e) { }
     }
+    // usaghito warren blessing: +20% max HP to the caster + nearby allies
+    // on top, for casts through this path too (party triage, NPCs, mobs)
+    try { if (window.Races && window.Races.noteUsaghitoBlessing) window.Races.noteUsaghitoBlessing(caster, abId, ab); } catch (e) { }
     try { window.Sfx.heal(); } catch (e) { }
     // shared NPC/mob heal: the host applies it authoritatively (snapshots
     // otherwise adopt the lower hp back). Party + tames stay personal.
@@ -13341,8 +16788,8 @@ function meleeTreeHit(att, tgt) {
     try {
       if (target && target.isRemotePlayer && caster === G.player) {
         const amt2 = ab.kind === "heal"
-          ? Math.round(target.maxHp * 0.25)
-          : ((abId === "angel_of_life") ? Math.round(target.maxHp * 0.75) : (abId === "panacea") ? Math.round(target.maxHp * 0.5) : Math.round(target.maxHp * 0.33));
+          ? Math.round(target.maxHp * 0.125)
+          : ((abId === "angel_of_life") ? Math.round(target.maxHp * 0.375) : (abId === "panacea") ? Math.round(target.maxHp * 0.25) : Math.round(target.maxHp * 0.165));
         if (amt2 > 0) window.MP.healPlayer(target.remoteHash, amt2);
       }
     } catch (e) { }
@@ -13537,6 +16984,65 @@ function meleeTreeHit(att, tgt) {
         if (castSupportOn(n, "panacea", n)) return true;
       }
     } catch (e) { }
+    // fallen friends first: a medic who knows Revive stands a dead
+    // companion back up (same level gate + payout as a cast Revive, but
+    // targeted at allies only — never a nearby enemy corpse). Without
+    // this the medic watched a fallen friend lie there forever: the
+    // combat cast only fires in melee range, and triage below skips the
+    // dead entirely.
+    try {
+      const revId = "revive";
+      const revAb = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES[revId]) || null;
+      if (revAb && abs.includes(revId) && !dis.includes(revId) && (n.cooldowns[revId] || 0) < performance.now() / 1000 && (n.mp || 0) >= ((revAb.mp) || 0)) {
+        let fallen = null, fd = 6;
+        const considerFallen = (e) => {
+          if (!e || e === n || (e.hp || 0) > 0) return;
+          // teeth stay down (a cast Revive would wake them hostile)
+          try { if (e.isDoppelganger) return; } catch (err) { }
+          const ex = e.x ?? e.gx, ey = e.y ?? e.gy;
+          if (ex == null) return;
+          const d = Math.hypot(ex - n.x, ey - n.y);
+          if (d < fd && (n.lv || 1) >= (e.lv || 1)) { fd = d; fallen = e; }
+        };
+        for (const o of G.npcs) { if (o.inParty && o !== n) considerFallen(o); }
+        if (fallen) {
+          const nowR = performance.now() / 1000;
+          const cdR = (() => { try { return window.Entities.effectiveCooldown(n, revId); } catch (e) { return revAb.cd; } })();
+          const costR = (() => { try { return window.Entities.effectiveMpCost(n, revId); } catch (e) { return revAb.mp; } })();
+          if ((n.mp || 0) >= costR) {
+            n.mp -= costR;
+            n.cooldowns = n.cooldowns || {};
+            n.cooldowns[revId] = nowR + cdR;
+            const masteryR = (() => { try { return window.Entities.hasMastery(n, revId); } catch (e) { return false; } })();
+            fallen.hp = Math.round(fallen.maxHp * (masteryR ? 1 : 0.5));
+            fallen.mp = Math.round((fallen.maxMp || 0) * 0.5);
+            fallen.corpse = false; fallen.looted = true; fallen.deadUntil = null; fallen.deadAt = null; fallen.deadDay = null;
+            fallen.targetId = null; fallen.targetRef = null; fallen.hostileUntil = 0; fallen.aggro = false;
+            try { fallen.tameOffer = false; fallen.tameOfferUntil = 0; } catch (e) { }
+            try { if (window.World && window.World.saveNpc) window.World.saveNpc(fallen); } catch (e) { }
+            n.faceAng = Math.atan2((fallen.y ?? fallen.gy) - n.y, (fallen.x ?? fallen.gx) - n.x);
+            try {
+              if (window.MP && window.MP.M && window.MP.M.active && window.MP.sendRevive && fallen.id) {
+                const _didR = (G.player && G.player.inDungeon && G.dungeon && G.dungeon.id) ? String(G.dungeon.id) : null;
+                let _exR = null;
+                try { _exR = packReviveExtra(fallen); } catch (e) { _exR = null; }
+                window.MP.sendRevive(fallen.id, Math.round(fallen.hp), true, _didR, _exR);
+              }
+            } catch (e) { }
+            try {
+              const bx = fallen.x ?? fallen.gx, by = fallen.y ?? fallen.gy;
+              addDmgNum(bx, by, "revived!", "#fff7ae");
+              addParticles(bx, by, "#fff7ae", 16);
+              G.particles.push({ x: bx, y: by - 3, x2: bx, y2: by + 0.5, t: 0, life: 0.8, color: "#fff7ae", kind: "beam", lw: 14 });
+              G.particles.push({ x: bx, y: by, t: 0, life: 0.4, color: "#fff7ae", kind: "ring" });
+              holyMotes(bx, by, "#fffbe8", 10);
+            } catch (e) { }
+            try { window.Sfx.heal(); } catch (e) { }
+            return true;
+          }
+        }
+      }
+    } catch (e) { }
     const needy = [];
     const consider = (e) => {
       if (!e || e === n || e.hp <= 0) return;
@@ -13626,7 +17132,24 @@ function meleeTreeHit(att, tgt) {
   // herb gatherable at an explicit tile (mouse-pointed or facing) — cooldown-aware
   function herbTileAt(gx, gy) {
     const p = G.player;
-    if (!p || p.inDungeon) return null;
+    if (!p) return null;
+    if (p.inDungeon) {
+      // Root Hollow meadows gather like surface flower fields (per-delve
+      // cooldowns on the dungeon). Other delves: nothing to gather.
+      try {
+        if (!(window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve())) return null;
+        const dd = G.dungeon;
+        if (!dd || p.inDungeon !== dd.id) return null;
+        if (gx < 0 || gy < 0 || gx >= dd.w || gy >= dd.h) return null;
+        const _T = window.CFG.T;
+        const _t = dd.tiles[gy * dd.w + gx];
+        if (_t !== _T.FLOWER && _t !== _T.TALLGRASS) return null;
+        dd.herbCD = dd.herbCD || {};
+        const key = gx + "," + gy;
+        if (dd.herbCD[key] && Date.now() < dd.herbCD[key]) return null;
+        return { gx, gy, dun: true, key };
+      } catch (e) { return null; }
+    }
     const t = tileAtGx(gx, gy);
     if (t !== T.FLOWER && t !== T.TALLGRASS) return null;
     const ch = chunkAt(gx, gy);
@@ -13637,7 +17160,8 @@ function meleeTreeHit(att, tgt) {
     return { gx, gy, ch, key };
   }
   function herbTileInFront(att) {
-    if (!att || att.inDungeon) return null;
+    if (!att) return null;
+    if (att.inDungeon && !(G.dungeon && att.inDungeon === G.dungeon.id)) return null;
     const ang = att.faceAng || 0;
     for (const d of [1.1, 0.6]) {
       const h = herbTileAt(Math.floor(att.x + Math.cos(ang) * d), Math.floor(att.y + Math.sin(ang) * d));
@@ -13648,6 +17172,25 @@ function meleeTreeHit(att, tgt) {
   function gatherHerbAt(hit) {
     const att = G.player;
     if (!hit || !att) return false;
+    if (hit.dun) {
+      // Hollow flowers: plain herbs on a per-delve cooldown.
+      try {
+        const dd = G.dungeon;
+        if (!dd) return false;
+        try { window.Items.addItem(att, "herb", 1); } catch (e) { return false; }
+        dd.herbCD = dd.herbCD || {};
+        dd.herbCD[hit.key] = Date.now() + (3 + Math.random() * 4) * 60 * 1000;
+        try { window.World.saveDungeon(dd); } catch (e) { }
+        const it = window.Items.ITEMS["herb"];
+        addDmgNum(hit.gx + 0.5, hit.gy + 0.3, "+1 " + (it ? it.name : "herb"), "#5dd68a");
+        addParticles(hit.gx + 0.5, hit.gy + 0.5, "#5dd68a", 8);
+        try {
+          window.UI.toast((it ? it.name : "Herb") + " gathered.", 2500);
+          window.UI.updateHUD(); window.UI.updateHotbar();
+        } catch (e) { }
+        return true;
+      } catch (e) { return false; }
+    }
     const curative = curativeForChunk(hit.ch);
     const id = Math.random() < 0.45 ? "herb" : curative;
     try { window.Items.addItem(att, id, 1); } catch (e) { return false; }
@@ -13744,6 +17287,49 @@ function meleeTreeHit(att, tgt) {
   function partyMemberById(id) {
     try { return window.World._mem.npcs.get(id) || null; } catch (e) { return null; }
   }
+  // roster heal: the follow AI, inn filing, and presence all key off the
+  // n.inParty FLAG, while the profile panel / summon / Party menu key off the
+  // p.party ID ROSTER. If the two disagree (legacy save, interrupted write),
+  // companions follow you around invisibly — no panel icons, no summon.
+  // Re-link flagged companions into the roster, and prune roster ids whose
+  // NPC exists nowhere (truly gone). Returns number repaired.
+  function healPartyRoster() {
+    try {
+      const p = G.player;
+      if (!p) return 0;
+      if (!Array.isArray(p.party)) p.party = [];
+      let fixed = 0;
+      const have = new Set(p.party);
+      const live = G.npcs || [];
+      const link = (n) => {
+        try {
+          if (!n || !n.inParty || n.inInn || n.isTame) return;
+          if (typeof n.id !== "string" || !n.id) return;
+          if (!have.has(n.id)) { p.party.push(n.id); have.add(n.id); fixed++; }
+        } catch (e) { }
+      };
+      for (const n of live) link(n);
+      // flagged companions that didn't make the cache slice (over the cap,
+      // in a delve) via the persisted mem map
+      try {
+        const mem = window.World && window.World._mem && window.World._mem.npcs;
+        if (mem) for (const n of mem.values()) link(n);
+      } catch (e) { }
+      try {
+        const mem = window.World && window.World._mem && window.World._mem.npcs;
+        const kept = [];
+        for (const id of p.party) {
+          let ok = false;
+          try { ok = !!(mem && mem.get(id)); } catch (e) { }
+          if (!ok) { try { ok = live.some(n => n && n.id === id); } catch (e) { } }
+          if (ok) kept.push(id);
+          else fixed++;
+        }
+        p.party = kept;
+      } catch (e) { }
+      return fixed;
+    } catch (e) { return 0; }
+  }
   // gather living party members + tames to the player (dungeon exits, respawn, summon).
   // Clears stale combat targets (e.g. dungeon mobs that no longer exist) so the
   // follower AI regroups instead of chasing phantoms. Returns number moved.
@@ -13802,7 +17388,7 @@ function meleeTreeHit(att, tgt) {
   // can cover the center tile. Far-target walkable() checks are ALSO bogus
   // before the target chunks stream in (tileAtGx reports GRASS for unloaded
   // chunks, so a wall reads as open ground). So this:
-  //   1) loads the 3x3 chunks around the target into G.chunks first,
+  //   1) loads the 5x5 chunks around the target into G.chunks first,
   //   2) prefers the hearth portal tile (portalSpot: walkable + outside any
   //      building footprint + no other POI on it) nearest the target,
   //   3) else spirals for walkable ground, preferring outdoors (not inside a
@@ -13886,7 +17472,7 @@ function meleeTreeHit(att, tgt) {
     try {
       const ldim = syncWorldDim();
       const tcx = Math.floor(tx / CHUNK), tcy = Math.floor(ty / CHUNK);
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const key = (tcx + dx) + "," + (tcy + dy);
         if (!G.chunks.has(key)) {
           try {
@@ -14194,14 +17780,26 @@ function meleeTreeHit(att, tgt) {
     } else if (slot.kind === "item") {
       const it = window.Items && window.Items.ITEMS[slot.id];
       if (it && it.type === "ammo") {
-        if (equippedBow(p)) { if (!swingGate()) return; shootBow(p); try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e2) { } return; }
+        if (equippedBow(p)) { if (playerFocusBlocks(p)) { focusSteelToast(p, "bow"); return; } if (!swingGate()) return; shootBow(p); try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e2) { } return; }
         try { window.UI.toast('Equip a bow first, then fire.'); } catch (e2) { }
         return;
       }
       // Weapons: pressing a weapon hotkey makes that slot the default weapon,
       // then it swings like the default slot always did — wielded swings at
-      // once, first press equips. Armor/trinket keeps the old equip-then-swing path.
-     if (it && it.type === "equipment" && it.slot === "weapon") {
+      // once, first press equips. Armor/trinket keeps the old equip-then-swing
+      // path (foci take the branch just below — equip to the FOCUS slot, never
+      // the default, never a swing).
+      // Foci (wands/staves) never touch the default slot — pressing the bind
+      // equips the focus and stops there (no swing; foci work from the slot).
+      if (it && it.type === "equipment" && (it.slot === "focus" || it.wand || it.staff)) {
+        let r = null;
+        try { r = window.Items.useItem(p, slot.id, slot); } catch (e) { r = { ok: false, msg: "Nothing happens." }; }
+        if (r && r.msg) try { window.UI.toast(r.msg, 2500); } catch (e) { }
+        try { window.UI.updateHUD(); window.UI.updateHotbar(); window.Game.saveGame(true); } catch (e) { }
+        try { const m = document.querySelector("#invModal"); if (m && !m.hidden && window.UI.renderInv) window.UI.renderInv(); } catch (e2) { }
+        return;
+      }
+      if (it && it.type === "equipment" && it.slot === "weapon") {
        // pressing a weapon hotkey makes that slot the default (quietly, so a
        // first press only selects + equips instead of forcing a swing)
         // unless the pressed key IS the off-hand weapon's slot: then the two
@@ -14221,12 +17819,14 @@ function meleeTreeHit(att, tgt) {
         try { if (window.UI && window.UI.updateHotbar) window.UI.updateHotbar(); } catch (e) { }
         // binds carry their copy (bench-work + name); the worn blade follows
         if (window.Items.isEquipped(p, slot.id, slot)) {
+          if (playerFocusBlocks(p)) { let bowHere = null; try { bowHere = equippedBow(p); } catch (eB) { } focusSteelToast(p, bowHere ? "bow" : "melee"); return; }
           if (!swingGate()) return;
           if (equippedBow(p)) { shootBow(p); return; }
           tryMelee(p); return;
         }
         // first press equips (falls through to useItem below)
       } else if (it && it.type === "equipment" && window.Items.isEquipped(p, slot.id, slot)) {
+        if (playerFocusBlocks(p)) { focusSteelToast(p, "melee"); return; }
         if (!swingGate()) return;
         if (equippedBow(p)) { shootBow(p); return; }
         tryMelee(p); return;
@@ -14311,11 +17911,14 @@ function meleeTreeHit(att, tgt) {
   const PARRY_STAMINA = 25;
   function tryParry(p) {
     if (!p || p.hp <= 0) return false;
-    const now = performance.now() / 1000;
+    const now = window.Time.nowSec();
     let win = 0.15;
     try {
       const cd = window.Entities.parryCooldownSecs ? window.Entities.parryCooldownSecs(p) : 1.0;
-      if ((p.parryCdUntil || 0) > now) return false;
+      // Stale session stamps (previous page load) read as still cooling —
+      // heal them (no legitimate parry cooldown runs past ~30s) instead of
+      // bricking Q with zero feedback.
+      if (window.Time.leftSec(p, "parryCdUntil", 30) > 0) return false;
       // charged only when a window actually opens — cooldown-rejected
       // mashing pays nothing, so 60fps key repeats can't insta-drain.
       let rested = true;
@@ -14410,30 +18013,65 @@ function meleeTreeHit(att, tgt) {
   // Manual parries (Q window open) always count; Fighter's Instinct sometimes
   // answers on its own. Stalwart Reflector mirrors everything back.
   // Returns {dmg, parried, ...} or null when no parry applies.
-  function applyParryToHit(src, tgt, dmg, opts) {
+  // Crits punch through the guard: a parried crit always deals at least 30%
+  // of the crit's would-be damage (mirror + shallow-catch included).
+  function applyParryToHit(src, tgt, dmg, opts, critIn) {
     try {
       if (!tgt || !(tgt.hp > 0) || !(dmg > 0)) return null;
+      let isCrit = !!critIn;
+      try { if (!isCrit && opts && opts.crit) isCrit = true; } catch (eC) { }
       const tgtIsPlayer = (tgt === G.player);
-      if (!tgtIsPlayer && !isBossEnt(tgt)) return null;
-      const now = performance.now() / 1000;
-      // mirror guard: everything rebounds, the bearer takes nothing
-      if ((tgt.reflectUntil || 0) > now) {
-        reflectHit(tgt, src, dmg, opts, 0.5, true);
+      const tgtIsBoss = isBossEnt(tgt);
+      let tgtIsWose = false;
+      try {
+        tgtIsWose = !!(tgt && window.Races && window.Races.raceOf && window.Races.raceOf(tgt) === "wose" &&
+          window.Races.bearerOk && window.Races.bearerOk(tgt));
+      } catch (eW) { tgtIsWose = false; }
+      let tgtIsQuan = false;
+      try {
+        tgtIsQuan = !!(tgt && window.Races && window.Races.raceOf && window.Races.raceOf(tgt) === "quansalbar" &&
+          window.Races.bearerOk && window.Races.bearerOk(tgt));
+      } catch (eQ) { tgtIsQuan = false; }
+      if (!tgtIsPlayer && !tgtIsBoss && !tgtIsWose && !tgtIsQuan) return null;
+      const now = window.Time.nowSec();
+      // mirror guard: everything rebounds; non-crits are fully negated,
+      // but a crit still punches 30% of its blow through the mirror.
+      // Stale session stamps (previous page load) read as an eternal mirror
+      // / catch / guard — Time heals them instead of negating every blow.
+      if (window.Time.leftSec(tgt, "reflectUntil", 30) > 0) {
+        let mirrorPw = 0.5;
+        try { if (window.Races && window.Races.woseReflectFrac) mirrorPw += window.Races.woseReflectFrac(tgt) || 0; } catch (eWm) { }
+        reflectHit(tgt, src, dmg, opts, mirrorPw, true);
         try { parryClashFX(tgt, src, "shield", opts); } catch (e) { }
         try { if (window.Sfx.clang) window.Sfx.clang(); else window.Sfx.hit(); } catch (e) { }
+        try { if (window.Races && window.Races.noteWoseParry) window.Races.noteWoseParry(tgt); } catch (eW2) { }
+        // Kinnatma Spirit Mend defiance: a reflected move stirs the spirit
+        try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eK) { }
+        if (isCrit) {
+          const floor = Math.max(1, Math.round(dmg * 0.3));
+          return { dmg: floor, parried: true, reflected: true, mirror: true, critGuard: true };
+        }
         return { dmg: 0, parried: true, reflected: true, mirror: true };
       }
       // One-Armed Guard: the shallow guard catches everything and banks it
       // for the riposte (castShallow releases the pool when the window ends).
+      // A crit still punches 30% through the catch (the full blow is banked).
       try {
-        if ((tgt.shallowGuardUntil || 0) > now && tgt.hp > 0 && dmg > 0) {
+        if (window.Time.leftSec(tgt, "shallowGuardUntil", 10) > 0 && tgt.hp > 0 && dmg > 0) {
           tgt.shallowGuardPool = (tgt.shallowGuardPool || 0) + Math.max(1, Math.round(dmg));
           try { parryClashFX(tgt, src, "weapon", opts); } catch (e2) { }
           try { if (window.Sfx.clang) window.Sfx.clang(); else window.Sfx.hit(); } catch (e2) { }
+          try { if (window.Races && window.Races.noteWoseParry) window.Races.noteWoseParry(tgt); } catch (eW3) { }
+          // Kinnatma Spirit Mend defiance: a guarded move stirs the spirit
+          try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eK) { }
+          if (isCrit) {
+            const floor = Math.max(1, Math.round(dmg * 0.3));
+            return { dmg: floor, parried: true, guarded: true, shallow: true, critGuard: true };
+          }
           return { dmg: 0, parried: true, guarded: true, shallow: true };
         }
       } catch (eHook) { }
-      const manual = (tgt.parryUntil || 0) > now;
+      const manual = window.Time.leftSec(tgt, "parryUntil", 5) > 0;
       let auto = false;
       if (!manual) {
         if (tgtIsPlayer) {
@@ -14446,12 +18084,22 @@ function meleeTreeHit(att, tgt) {
               if (rested) auto = true;
             }
           } catch (e) { }
-        } else {
+        } else if (tgtIsBoss) {
           // warlord guard: no Q — sometimes the boss just meets the blow
           // with its own blade, if it has the breath for it.
           try {
             const ch = bossParryChance(tgt);
             if (ch > 0 && Math.random() < ch) {
+              let rested = true;
+              try { rested = hasStamina(tgt, PARRY_STAMINA); } catch (e2) { rested = true; }
+              if (rested) auto = true;
+            }
+          } catch (e) { }
+        } else if (tgtIsWose) {
+          // Old Bark answers on its own: wose bearers (party/NPCs, no Q)
+          // meet blows with the bark 12% of the time, if they have breath.
+          try {
+            if (Math.random() < 0.12) {
               let rested = true;
               try { rested = hasStamina(tgt, PARRY_STAMINA); } catch (e2) { rested = true; }
               if (rested) auto = true;
@@ -14478,18 +18126,53 @@ function meleeTreeHit(att, tgt) {
           }
         }
       } catch (e) { }
-      // warlords meet the blow with their own blade (no off-hand slot to read)
-      const kind = tgtIsPlayer ? offhandParryKind(tgt) : "weapon";
+      // warlords meet the blow with their own blade (no off-hand slot to read).
+      // Quan bearers guard with a worn shield at its tier cut when they wear
+      // one (bare-handed ones catch blows at 1/5, armed ones at 1/10).
+      let kind;
+      if (tgtIsPlayer) {
+        kind = offhandParryKind(tgt);
+        // a quan hero wearing a shield but parrying empty-handed guards with
+        // the steel, not the palm — same as the coliseum kits below.
+        try {
+          if (tgtIsQuan && kind === "fists" && window.Entities && window.Entities.shieldEquipped && window.Entities.shieldEquipped(tgt)) kind = "shield";
+        } catch (eQk) { }
+      } else if (tgtIsQuan) {
+        let qShield = false, qUnarmed = true;
+        try { qShield = !!(window.Entities && window.Entities.shieldEquipped && window.Entities.shieldEquipped(tgt)); } catch (eQs) { }
+        try { qUnarmed = !!(window.Races && window.Races.quansalbarUnarmed && window.Races.quansalbarUnarmed(tgt)); } catch (eQu) { }
+        kind = qShield ? "shield" : (qUnarmed ? "fists" : "weapon");
+      } else kind = "weapon";
       let frac = kind === "shield" ? 1 / 20 : kind === "weapon" ? 1 / 10 : 1 / 5;
       if (kind === "shield") {
         try {
-          const o = offhandItem(tgt);
-          frac *= ((o.item && o.item.parryMult) || 1);
-          if (window.Entities.shieldParryCutMult) frac *= window.Entities.shieldParryCutMult(tgt);
+          if (tgtIsPlayer) {
+            const o = offhandItem(tgt);
+            if (o.item && window.Items && window.Items.isShieldItem && window.Items.isShieldItem(o.item.id)) {
+              frac *= ((o.item && o.item.parryMult) || 1);
+            } else if (tgtIsQuan && window.Entities && window.Entities.shieldEquipped && window.Entities.shieldEquipped(tgt)) {
+              // quan hero parrying with worn steel (empty off-hand slot):
+              // the worn shield guards at its tier cut, same as the NPC
+              // branch below.
+              const wid = tgt.equipment && tgt.equipment.shield;
+              const witem = (wid && window.Items && window.Items.ITEMS) ? window.Items.ITEMS[wid] : null;
+              if (witem && witem.parryMult) frac *= witem.parryMult;
+            }
+            if (window.Entities.shieldParryCutMult) frac *= window.Entities.shieldParryCutMult(tgt);
+          } else {
+            // worn steel guards at its tier cut (Bulwark is hero-only).
+            const wid = tgt.equipment && tgt.equipment.shield;
+            const witem = (wid && window.Items && window.Items.ITEMS) ? window.Items.ITEMS[wid] : null;
+            if (witem && witem.parryMult) frac *= witem.parryMult;
+          }
         } catch (e) { }
       }
       try { if (window.Entities.perfectParryMult) frac *= window.Entities.perfectParryMult(tgt); } catch (e) { }
-      const reduced = Math.max(1, Math.round(dmg * frac));
+      let reduced = Math.max(1, Math.round(dmg * frac));
+      // Crits punch through the guard: never less than 30% of the crit blow
+      // (even a Perfect Guard + mythril shield still eats the 30% floor).
+      if (isCrit) reduced = Math.max(reduced, Math.max(1, Math.round(dmg * 0.3)));
+      // (Kinnatma parry floor retired.)
       // the guard learns: blocked ruin feeds the shield deed (Stalwart Reflector)
       try {
         // heroes study the guard; warlords just survive it (no deed ledgers on mobs)
@@ -14504,17 +18187,30 @@ function meleeTreeHit(att, tgt) {
       // successful parry feeds Parrying, shield parries feed Shieldwork too
       try { if (tgtIsPlayer && window.Entities.noteTreeUse) window.Entities.noteTreeUse(tgt, "parry"); } catch (e) { }
       try { if (tgtIsPlayer && kind === "shield" && window.Entities.noteTreeUse) window.Entities.noteTreeUse(tgt, "shield"); } catch (e) { }
-      // Rebound: shield parries sometimes throw the blow straight back
+      // Rebound: shield parries sometimes throw the blow straight back.
+      // Wose bark splinters on EVERY parry (any guard kind, no ranks needed):
+      // 20% of the blow goes back, and skilled rebounds hit +20% harder.
       let reflected = false;
+      let woseFrac = 0;
+      try { if (window.Races && window.Races.woseReflectFrac) woseFrac = window.Races.woseReflectFrac(tgt) || 0; } catch (eW) { woseFrac = 0; }
       if (tgtIsPlayer && kind === "shield") {
         try {
           const ch = window.Entities.shieldReflectChance ? window.Entities.shieldReflectChance(tgt) : 0;
           if (ch > 0 && Math.random() < ch) {
-            const pw = window.Entities.shieldReflectPower ? window.Entities.shieldReflectPower(tgt) : 0.5;
+            let pw = window.Entities.shieldReflectPower ? window.Entities.shieldReflectPower(tgt) : 0.5;
+            pw += woseFrac;
             reflectHit(tgt, src, dmg, opts, pw, false);
+            reflected = true;
+          } else if (woseFrac > 0) {
+            reflectHit(tgt, src, dmg, opts, woseFrac, false);
             reflected = true;
           }
         } catch (e) { }
+      } else if (woseFrac > 0 && (tgtIsPlayer || tgtIsWose)) {
+        try {
+          reflectHit(tgt, src, dmg, opts, woseFrac, false);
+          reflected = true;
+        } catch (eW2) { }
       }
       try {
         addDmgNum(tgt.x ?? tgt.gx, (tgt.y ?? tgt.gy) - 0.5, (auto && !manual ? "✨ AUTO-PARRY" : "🛡️ PARRY"), "#7fc4ff");
@@ -14524,6 +18220,9 @@ function meleeTreeHit(att, tgt) {
         if (auto && !manual) { try { spendStamina(tgt, PARRY_STAMINA); } catch (e2) { } }
       } catch (e) { }
       try { if (window.Sfx.clang) window.Sfx.clang(); else window.Sfx.hit(); } catch (e) { }
+      try { if (window.Races && window.Races.noteWoseParry) window.Races.noteWoseParry(tgt); } catch (eW4) { }
+      // Kinnatma Spirit Mend defiance: a parried move stirs the spirit
+      try { if (window.Races && window.Races.noteKinnaSurge) window.Races.noteKinnaSurge(src); } catch (eK2) { }
       return { dmg: reduced, parried: true, reflected, auto };
     } catch (e) { return null; }
   }
@@ -14531,7 +18230,14 @@ function meleeTreeHit(att, tgt) {
   function reflectHit(tgt, src, dmg, opts, power, full) {
     try {
       if (!src || src.hp <= 0 || src === tgt) return;
-      const amt = Math.max(1, Math.round(dmg * power));
+      let amt = Math.max(1, Math.round(dmg * power));
+      // Mirror Temper: the attacker's shell drinks the mirror (max −50%).
+      try {
+        if (src && (src === G.player || src.kind === "player") && window.Entities && window.Entities.shellMirrorMult) {
+          const mm = window.Entities.shellMirrorMult(src);
+          if (mm && mm < 1) amt = Math.max(1, Math.round(amt * mm));
+        }
+      } catch (e) { }
       dealDamage(tgt, src, amt, { color: "#7fc4ff", el: (opts && opts.el) || "physical", fam: "shield", magic: !!(opts && opts.magic) });
       try {
         const nm = src.name || "foe";
@@ -14569,8 +18275,9 @@ function meleeTreeHit(att, tgt) {
     fainted: 0,                                   // downed party member — revive first
     tame: -1,                                    // yielding beast — tame it now or lose it (beats anything you aren't standing on)
     corpse: 0.5, chest: 0.5, quest: 0.5,          // lootables you positioned for
+    greattree: 0.5,                               // the way into the roots — beats chopping a neighbor
     stable: 0.6,                                  // stable pen nexus
-    beast_lodge: 0.6,                            // beast-lodge nexus
+    beast_lodge: 0.6,                            // hatchery nexus
     shop: 0.6,                                    // shop nexus (market/smith/tea/library/dojo/blackmarket/arcane/stall)
     inn: 0.6,                                     // inn counter (retire/retrieve party + slaves, paid rooms)
     guild: 0.6,                                   // guildhall board/counter (noticeboard + turn-ins)
@@ -14612,7 +18319,22 @@ const FURN_INFO = {
 };
 const FURN_USE_KINDS = Object.keys(FURN_INFO);
 function furnHint(f) {
-  try { const info = f && FURN_INFO[f.kind]; return info ? info.hint : "press E to use"; } catch (e) { return "press E to use"; }
+  try {
+    if (f && f.kind === "altar") {
+      try {
+        const r = altarRulesForFurn(f);
+        if (r && (!r.blessing || !r.vestry || !r.upgrade)) {
+          const parts = [];
+          if (r.blessing) parts.push("blessing");
+          if (r.vestry) parts.push("habitus vestry");
+          if (r.upgrade) parts.push("upgrades");
+          if (!parts.length) return "press E to use";
+          return `✨ altar — press E for ${parts.join(", ")}`;
+        }
+      } catch (e) {}
+    }
+    const info = f && FURN_INFO[f.kind]; return info ? info.hint : "press E to use";
+  } catch (e) { return "press E to use"; }
 }
 function furnOnCooldown(kind) {
   try {
@@ -14630,10 +18352,17 @@ function furnHeal(p, hpPct, mpPct) {
     p.mp = Math.min(p.maxMp, p.mp + Math.round(p.maxMp * mpPct));
   } catch (e) { }
 }
-function useFurniture(f) {
-  const p = G.player;
-  if (!p || !f || p.hp <= 0) return false;
-  if (p.inDungeon) { try { window.UI.toast("You can't use that down here.", 2500); } catch (e) { } return false; }
+  function useFurniture(f) {
+    const p = G.player;
+    if (!p || !f || p.hp <= 0) return false;
+    // usable furniture works in the Mirage Castle AND the peaceful Hollow
+    // (hall altar/longtable) — hostile delves still refuse.
+    try {
+      const _gd0 = G.dungeon || null;
+      let _grove0 = false;
+      try { _grove0 = !!(window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve()); } catch (eG0) {}
+      if (p.inDungeon && !(_gd0 && _gd0.theme === "mirage") && !_grove0) { try { window.UI.toast("You can't use that down here.", 2500); } catch (e) { } return false; }
+    } catch (e) {}
   if (furnOnCooldown(f.kind)) { try { window.UI.toast("Not yet — give it a moment.", 2000); } catch (e) { } return false; }
   const ok = (msg, sfx) => {
     try {
@@ -14731,6 +18460,23 @@ function useFurniture(f) {
   return nope("Nothing happens.");
 }
 // ---------- holy altar modal: blessing (the old E heal) + habitus bench ----
+let altarRulesCur = { blessing: true, vestry: true, upgrade: true };
+function altarRulesForFurn(f) {
+  try {
+    if (window.Buildings && window.Buildings.altarRulesFor && f) {
+      let b = null;
+      try {
+        const fx = (f.fx != null ? f.fx : f.x), fy = (f.fy != null ? f.fy : f.y);
+        const gx = Math.floor(fx), gy = Math.floor(fy);
+        if (window.Buildings.buildingsAt) b = window.Buildings.buildingsAt(gx, gy);
+      } catch (e) {}
+      if (b && b.classKey) return window.Buildings.altarRulesFor(b.classKey);
+      // dungeon / player-placed altars keep every rite.
+      return window.Buildings.altarRulesFor("__wild__");
+    }
+  } catch (e) {}
+  return { blessing: true, vestry: true, upgrade: true };
+}
 function renderAltarUpgrade() {
   try {
     const box = document.getElementById("altarUpgrade");
@@ -14805,7 +18551,13 @@ function openAltarModal(f) {
   if (!p) return;
   const m = document.getElementById("altarModal");
   if (!m) return;
-  altarTabCur = "bless";
+  try { altarRulesCur = altarRulesForFurn(f) || { blessing: true, vestry: true, upgrade: true }; } catch (e) { altarRulesCur = { blessing: true, vestry: true, upgrade: true }; }
+  // If this altar keeps no rites at all (castles, rite circles — their
+  // furniture is gone for new layouts, but old baked chunks may still offer
+  // E on a leftover altar), do not open an empty modal.
+  if (!altarRulesCur.blessing && !altarRulesCur.vestry && !altarRulesCur.upgrade) return;
+  // Default to the first rite this altar actually keeps.
+  altarTabCur = altarRulesCur.blessing ? "bless" : (altarRulesCur.vestry ? "vestry" : "upgrade");
   updateAltarBless();
   renderAltarVestry();
   renderAltarUpgrade();
@@ -14814,10 +18566,17 @@ function openAltarModal(f) {
   try { for (const k in G.keys) G.keys[k] = false; G.mouse.down = false; } catch (e) { }
 }
 // Altar section tabs: blessing, vestry and workbench show one at a time
-// (the dojo/shop pattern) instead of one stacked scroll.
+// (the dojo/shop pattern) instead of one stacked scroll. Each altar only
+// shows the rites its building keeps (see Buildings.altarRulesFor).
 let altarTabCur = "bless";
 function renderAltarTabs() {
   try {
+    const rules = altarRulesCur || { blessing: true, vestry: true, upgrade: true };
+    // If the current tab was disabled for this altar, fall back to the
+    // first rite it keeps so a pane is never empty.
+    if (altarTabCur === "bless" && !rules.blessing) altarTabCur = rules.vestry ? "vestry" : "upgrade";
+    else if (altarTabCur === "vestry" && !rules.vestry) altarTabCur = rules.blessing ? "bless" : "upgrade";
+    else if (altarTabCur === "upgrade" && !rules.upgrade) altarTabCur = rules.blessing ? "bless" : "vestry";
     const tabs = document.getElementById("altarTabs");
     if (tabs) {
       tabs.innerHTML = "";
@@ -14831,14 +18590,14 @@ function renderAltarTabs() {
         b.onclick = () => { altarTabCur = id; renderAltarTabs(); };
         tabs.appendChild(b);
       };
-      mk("bless", "✨ Blessing", "Heal + cleanse");
-      mk("vestry", "🕯️ Vestry", "Buy low-tier habitus");
-      mk("upgrade", "⬆️ Upgrade", "Hone habitus, name free");
+      if (rules.blessing) mk("bless", "✨ Blessing", "Heal + cleanse");
+      if (rules.vestry) mk("vestry", "🕯️ Vestry", "Buy low-tier habitus");
+      if (rules.upgrade) mk("upgrade", "⬆️ Upgrade", "Hone habitus, name free");
     }
     const show = (id, on) => { try { document.getElementById(id).hidden = !on; } catch (e) {} };
-    show("altarBlessPane", altarTabCur === "bless");
-    show("altarVestryPane", altarTabCur === "vestry");
-    show("altarUpgradePane", altarTabCur === "upgrade");
+    show("altarBlessPane", altarTabCur === "bless" && !!rules.blessing);
+    show("altarVestryPane", altarTabCur === "vestry" && !!rules.vestry);
+    show("altarUpgradePane", altarTabCur === "upgrade" && !!rules.upgrade);
   } catch (e) { }
 }
 function takeAltarBlessing() {
@@ -14911,6 +18670,9 @@ function takeAltarBlessing() {
       if (d <= R) cands.push({ kind: "corpse", ent: m, d, x: m.x, y: m.y });
     }
     // chests / stairs / signs (poi positions are tile centers: small slack)
+    // great-tree trunks (below): their own tile never offers chop/gather —
+    // the spirit tree is an entrance, not lumber.
+    const greatTrunks = new Set();
     if (p.inDungeon && G.dungeon) {
       for (const c of G.dungeon.chests) {
         if (c.opened) continue;
@@ -14922,6 +18684,17 @@ function takeAltarBlessing() {
       const ex = G.dungeon.entryPos;
       const dexd = Math.hypot(ex.x + 0.5 - px, ex.y + 0.5 - py);
       if (dexd <= R) cands.push({ kind: "exit", d: dexd, x: ex.x + 0.5, y: ex.y + 0.5 });
+      // v29 the Mirage Dancer: E receives her audience while she is calm.
+      // Hostile, she is all steel — no talking.
+      try {
+        if (G.dungeon.theme === "mirage") for (const m of G.mobs) {
+          if (!m || m.kind !== "mirage_dancer" || m.corpse || !(m.hp > 0)) continue;
+          if (m.dungeonId !== G.dungeon.id) continue;
+          if (m.mirageHostile || !m.mirageCalm) continue;
+          const dd = Math.hypot(m.x - px, m.y - py);
+          if (dd <= R + SLACK) cands.push({ kind: "dancer", mob: m, d: dd, x: m.x, y: m.y });
+        }
+      } catch (e) {}
       if (G.dungeon.portalPos) {
         const pp = G.dungeon.portalPos;
         const dpd = Math.hypot(pp.x + 0.5 - px, pp.y + 0.5 - py);
@@ -14949,11 +18722,30 @@ function takeAltarBlessing() {
           if (d <= 1.3 && wake) cands.push({ kind: "hell_tower", poi, chunk: ch, d, x: cxp, y: cyp });
         }
         else if (poi.type === "pantheon_heart") { if (d <= R + SLACK) cands.push({ kind: "pantheon_heart", poi, chunk: ch, d, x: cxp, y: cyp }); }
+        // v29 mirage castles: the shimmer is only real 6 PM – 6 AM, and only
+        // while unresolved (taken = released or slain). By day there is
+        // nothing to touch — the veil sees to that.
+        else if (poi.type === "mirage" && !poi.taken) {
+          try { if (window.Mirage && window.Mirage.mirageOpen && window.Mirage.mirageOpen() && d <= R + SLACK) cands.push({ kind: "mirage", poi, chunk: ch, d, x: cxp, y: cyp }); } catch (e) {}
+        }
+        // Root Hollow: great world-trees stand open always (no veil, no
+        // window) — E steps into the roots while the tree still stands.
+        else if (poi.type === "greattree" && !poi.taken) {
+          if (d <= R + SLACK) {
+            cands.push({ kind: "greattree", poi, chunk: ch, d, x: cxp, y: cyp });
+            try { greatTrunks.add(poi.gx + "," + poi.gy); } catch (e) {}
+          }
+        }
         else if (poi.type === "sign") cands.push({ kind: "sign", poi, chunk: ch, d, x: cxp, y: cyp });
       }
     }
     const mt = mouseTile();
-    if (!p.inDungeon) {
+    // Hollow E-targets: herbs gather like surface (trees chop via attack, so
+    // no tree cands — an unhandled tree target would swallow E presses meant
+    // for villagers and doors).
+    let _groveE = false;
+    try { _groveE = !!(p.inDungeon && window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve()); } catch (eG) {}
+    if (!p.inDungeon || _groveE) {
       // herbs + trees: facing tile as usual, plus directly under the cursor —
       // all with TRUE distances so the closest really wins.
       const herbCands = [];
@@ -14963,10 +18755,10 @@ function takeAltarBlessing() {
       } catch (e) { }
       try {
         const t = treeTileInFront(p);
-        if (t) {
+        if (t && !p.inDungeon) {
           const tx = t.gx + 0.5, ty = t.gy + 0.5;
           const d = Math.hypot(tx - px, ty - py);
-          if (d <= R) cands.push({ kind: "tree", tree: t, d, x: tx, y: ty });
+          if (d <= R && !greatTrunks.has(t.gx + "," + t.gy)) cands.push({ kind: "tree", tree: t, d, x: tx, y: ty });
         }
       } catch (e) { }
       if (mt) {
@@ -14977,7 +18769,7 @@ function takeAltarBlessing() {
         } catch (e) { }
         try {
           const tt = tileAtGx(mgx, mgy);
-          if (window.CFG.TREE_TILES.has(tt)) {
+          if (!p.inDungeon && window.CFG.TREE_TILES.has(tt) && !greatTrunks.has(mgx + "," + mgy)) {
             const tx = mgx + 0.5, ty = mgy + 0.5;
             const d = Math.hypot(tx - px, ty - py);
             if (d <= R) cands.push({ kind: "tree", tree: { gx: mgx, gy: mgy, t: tt }, d, x: tx, y: ty });
@@ -14985,14 +18777,15 @@ function takeAltarBlessing() {
         } catch (e) { }
       }
       for (const h of herbCands) {
+        if (greatTrunks.has(h.gx + "," + h.gy)) continue;
         const hx = h.gx + 0.5, hy = h.gy + 0.5;
         const d = Math.hypot(hx - px, hy - py);
         if (d <= R) cands.push({ kind: "herb", herb: h, d, x: hx, y: hy });
       }
     }
     // submitting beasts (E to tame fast — the hero's next hit can still kill them)
-    // Overworld roamers plus this delve's own mobs (grove delves hide
-    // tanukis, so dungeon yields must be reachable too).
+    // Overworld roamers plus this delve's own mobs, so dungeon yields must
+    // be reachable too (the peaceful Hollow spawns nothing — nothing to tame there).
     try {
       if (!p.inDungeon) for (const m of G.mobs) {
         if (m.corpse || !m.tameOffer || !(m.hp > 0)) continue;
@@ -15006,6 +18799,21 @@ function takeAltarBlessing() {
         if (d <= R) cands.push({ kind: "tame", mob: m, d, x: m.x, y: m.y });
       }
     } catch (e) {}
+    // v39 Castles of Sin: a calm Mistress grants an audience (E to parley).
+    // Hostile, she is all steel — no talking. v43: courts hold hell delve
+    // last floors (same-floor only), with the legacy overworld branch kept
+    // for pre-v43 saves still standing in a court.
+    try {
+      for (const m of G.mobs) {
+        if (!m || !m.sinMistress || m.corpse || !(m.hp > 0)) continue;
+        if (m.sinHostile || !m.sinCalm) continue;
+        if (m.dungeonId) {
+          if (!p.inDungeon || !G.dungeon || m.dungeonId !== G.dungeon.id) continue;
+        } else if (p.inDungeon) continue;
+        const d = Math.hypot(m.x - px, m.y - py);
+        if (d <= R + SLACK) cands.push({ kind: "mistress", mob: m, d, x: m.x, y: m.y });
+      }
+    } catch (e) {}
     // stable nexus (E opens the lodge UI)
     try {
       if (!p.inDungeon && window.Buildings && window.Buildings.nearestStable) {
@@ -15013,7 +18821,7 @@ function takeAltarBlessing() {
         if (st && st.building) cands.push({ kind: "stable", stable: st.building, nexus: st.nexus, d: st.d, x: (st.nexus && st.nexus.x) || px, y: (st.nexus && st.nexus.y) || py });
       }
     } catch (e) {}
-    // beast-lodge nexus (E opens the breeding UI — same modal, Breed tab)
+    // hatchery nexus (E opens the breeding UI — same modal, Breed tab)
     try {
       if (!p.inDungeon && window.Buildings && window.Buildings.nearestBeastLodge) {
         const bb = window.Buildings.nearestBeastLodge(px, py, R + 1.4);
@@ -15145,6 +18953,21 @@ function takeAltarBlessing() {
         }
       }
     } catch (e) { }
+    // v326 palace furniture is usable (E): feast tables heal, beds rest, throne mends, tea steadies
+    try {
+      // Mirage Castle AND the peaceful Hollow (hall altar/longtable) — the
+      // only usable kinds are FURN_INFO kinds, so decor/beds never offer E.
+      let _groveF = false;
+      try { _groveF = !!(window.Grove && window.Grove.isGroveDelve && window.Grove.isGroveDelve()); } catch (eG) {}
+      if (p.inDungeon && G.dungeon && (G.dungeon.theme === "mirage" || _groveF) && Array.isArray(G.dungeon.furn)) {
+        for (const fu of G.dungeon.furn) {
+          if (!fu || !fu.kind || !FURN_INFO[fu.kind]) continue;
+          const fx = (fu.gx != null ? fu.gx : fu.x) + 0.5, fy = (fu.gy != null ? fu.gy : fu.y) + 0.5;
+          const d = Math.hypot(fx - px, fy - py);
+          if (d <= R + 0.4) cands.push({ kind: "furn", furn: { kind: fu.kind, x: fx, y: fy, fx: fx, fy: fy, d, dungeonFurn: true }, d, x: fx, y: fy });
+        }
+      }
+    } catch (e) { }
     // lorebooks on dungeon floors (deterministic per delve + level)
     try {
       if (p.inDungeon && G.dungeon && window.Lorebooks) {
@@ -15219,6 +19042,8 @@ function takeAltarBlessing() {
   function dungeonThemeOfId(id) {
     try {
       if (/_w(_L\d+)?$/.test(String(id || ""))) return "leviathan";
+      if (/_G(_L\d+)?$/.test(String(id || ""))) return "roothollow";
+      if (/_M(_L\d+)?$/.test(String(id || ""))) return "mirage";
       const bc = dungeonBaseCoords(id);
       return (window.World && window.World.dungeonThemeFor) ? window.World.dungeonThemeFor(bc.cx, bc.cy, 1) : "crypt";
     } catch (e) { return "crypt"; }
@@ -15600,6 +19425,8 @@ function takeAltarBlessing() {
   // ---- threshold boss: the portal itself is teeth ----
   function spawnPortalMimicMob() {    const d = G.dungeon;
     if (!d || !d.portalPos) return null;
+    // v438 Courts of Sin: never teeth on the Mistress's own portal.
+    try { if (window.Sin && window.Sin.isSinFloor && window.Sin.isSinFloor(d)) return null; } catch (e) { }
     let mob = null;
     try {
       const eff = (typeof dungeonEffDepth === "function" ? dungeonEffDepth() : 3);
@@ -15636,7 +19463,7 @@ function takeAltarBlessing() {
         try {
           const C = window.CFG;
           T = C.MOB_TEMPLATES.goddess = {
-            name: "Goddess of Dawn", hp: 8225, mp: 850, atk: 330, def: 4, spd: 4.8,
+            name: "Vaingloria", hp: 960000000, mp: 6000000, atk: 430, def: 9000, spd: 4.8,
             xp: 8000, abilities: ["holy_sword", "smite", "blessed_weapon", "heal", "panacea", "whiteout"],
             tint: "#ffe9a8", body: "humanoid", boss: true, heavenBoss: true,
           };
@@ -15672,7 +19499,7 @@ function takeAltarBlessing() {
         m.isBoss = true;
         if (kind === "peter_the_fallen") {
           try {
-            m.name = "Peter the Fallen, Supreme Overlord of Hell";
+            m.name = "Peter the Dejected";
             const AB = (window.CFG && window.CFG.ABILITIES) || {};
             const all = Object.keys(AB).filter(a => a !== "eject" && a !== "revive" && a !== "angel_of_life" && a !== "grapple");
             const seen = new Set(m.abilities || []);
@@ -15711,13 +19538,125 @@ function takeAltarBlessing() {
       return n;
     } catch (e) { return 0; }
   }
+  // Total mob cap: grave hunger + ambient musters stop while the world holds
+  // too many bodies (live mobs + corpses) — they resume once corpses are
+  // looted or swept. NPCs live outside G.mobs; bosses never count and always
+  // spawn as usual (garrisons and scripted summons are exempt too). In
+  // multiplayer the cap grows with every extra occupant.
+  const MOB_CAP = 200, MOB_CAP_PER_EXTRA_PLAYER = 100, MOB_PRESSURE_AT = 100;
+  // Per-player quota: each viewer bubble (self + every fresh overworld
+  // remote on the sim machine) owns its own budget of live bodies inside
+  // MOB_BUBBLE_R blocks. A skeleton army piling up on one player's screen
+  // saturates ITS bubble instead of eating the shared cap, so split parties
+  // each keep mustering around themselves. MOB_CAP above stays as the
+  // global backstop against pathological totals.
+  const MOB_BUBBLE_R = 60, MOB_BUBBLE_CAP = 150;
+  // Despawn radius: bodies past this from EVERY viewer go at once (live
+  // mobs despawn, corpses decay on the spot). 100 blocks let far-away armies
+  // linger and eat the cap; 60 keeps every player's patch clean. Dungeons
+  // keep the old 100 (big delves are one instance — see the stream tick).
+  const MOB_DESPAWN_R = 60;
+  function mobViewerCount() {
+    try {
+      const r = (typeof remoteProxies === "function" ? remoteProxies() : null) || [];
+      return 1 + r.length;
+    } catch (e) { return 1; }
+  }
+  function mobCap() {
+    try { return MOB_CAP + MOB_CAP_PER_EXTRA_PLAYER * Math.max(0, mobViewerCount() - 1); }
+    catch (e) { return MOB_CAP; }
+  }
+  function mobCapReached() {
+    try {
+      const cap = mobCap();
+      let n = 0;
+      for (const m of (G.mobs || [])) {
+        if (!m || isBossEnt(m)) continue; // bosses never count, always spawn
+        if (++n >= cap) return true;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  // Live non-boss bodies within r blocks of (x, y) — the per-bubble count.
+  function bubbleMobCount(x, y, r) {
+    try {
+      let n = 0;
+      const rr = r * r;
+      for (const m of (G.mobs || [])) {
+        if (!m || m.corpse || isBossEnt(m)) continue;
+        const dx = (m.x || 0) - x, dy = (m.y || 0) - y;
+        if (dx * dx + dy * dy <= rr) n++;
+      }
+      return n;
+    } catch (e) { return 0; }
+  }
+  // Per-player quota gate for a spawn at (x, y): the nearest bubble's patch
+  // is full, so hold musters there until bodies clear — other players'
+  // bubbles are unaffected.
+  function bubbleCapReached(x, y) {
+    try { return bubbleMobCount(x, y, MOB_BUBBLE_R) >= MOB_BUBBLE_CAP; }
+    catch (e) { return false; }
+  }
+  // Undead share: the risen get their own cap BELOW the mob cap (global +
+  // per-bubble), so skeleton armies stop eating the living pool. Night stays
+  // a crawl — 40 risen per bubble is still a crowd — but beasts keep room.
+  const UNDEAD_CAP = 80, UNDEAD_CAP_PER_EXTRA_PLAYER = 40, UNDEAD_BUBBLE_CAP = 40;
+  function undeadCap() {
+    try { return UNDEAD_CAP + UNDEAD_CAP_PER_EXTRA_PLAYER * Math.max(0, mobViewerCount() - 1); }
+    catch (e) { return UNDEAD_CAP; }
+  }
+  function undeadCount() {
+    try {
+      let n = 0;
+      for (const m of (G.mobs || [])) {
+        if (!m || m.corpse || isBossEnt(m)) continue;
+        try { if (undeadKind(m.kind)) n++; } catch (e) { }
+      }
+      return n;
+    } catch (e) { return 0; }
+  }
+  function bubbleUndeadCount(x, y, r) {
+    try {
+      let n = 0;
+      const rr = r * r;
+      for (const m of (G.mobs || [])) {
+        if (!m || m.corpse || isBossEnt(m)) continue;
+        const dx = (m.x || 0) - x, dy = (m.y || 0) - y;
+        if (dx * dx + dy * dy > rr) continue;
+        try { if (undeadKind(m.kind)) n++; } catch (e) { }
+      }
+      return n;
+    } catch (e) { return 0; }
+  }
+  function undeadCapReached(x, y) {
+    try {
+      if (undeadCount() >= undeadCap()) return true;
+      return bubbleUndeadCount(x, y, MOB_BUBBLE_R) >= UNDEAD_BUBBLE_CAP;
+    } catch (e) { return false; }
+  }
   // Grave hunger: a struck undead sometimes drags another of itself out of
   // the dark. Same kind, about the same level (±1), crawling out adjacent to
-  // the victim and already furious at whoever struck. 2% per landed direct
+  // the victim and already furious at whoever struck. 5% per landed direct
   // hit — summoned ones split too, so slow kills multiply. Bosses never split.
+  // The risen have their own cap below the mob cap (see undeadCapReached),
+  // so grave hunger crowds the dark without eating the living pool.
   function undeadSplit(tgt, src) {
     try {
       if (!tgt || tgt.hp <= 0) return null;
+      // the peaceful Hollow never rises — no grave hunger under the roots.
+      try {
+        if (G && G.player && G.player.inDungeon && G.dungeon) {
+          const _gd = G.dungeon;
+          if (_gd && (_gd.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(_gd.baseId || _gd.id)))) return null;
+        }
+      } catch (eG) { }
+      // total mob cap: no new risings while the world is full of bodies.
+      try { if (mobCapReached()) return null; } catch (eCap) { }
+      // per-player quota: a bubble already crawling with the risen raises no more.
+      try { if (bubbleCapReached(tgt.x, tgt.y)) return null; } catch (eCap2) { }
+      // undead share: the risen never crowd out the living — capped below
+      // the mob cap globally and per bubble.
+      try { if (undeadCapReached(tgt.x, tgt.y)) return null; } catch (eCapU) { }
       const kind = tgt.kind;
       if (!kind || !(window.CFG.MOB_TEMPLATES || {})[kind]) return null;
       const lv = Math.max(1, (tgt.lv | 0) + (((Math.random() * 3) | 0) - 1));
@@ -15921,6 +19860,9 @@ function takeAltarBlessing() {
   function portalMimicAmbush() {
     const d = G.dungeon, p = G.player;
     if (!d || !p || p.hp <= 0 || !portalMimicUnrevealed()) return false;
+    // v438 Courts of Sin: the Mistress's portal is always honest (old saves
+    // with teeth baked in heal on load; this guard covers the rest).
+    try { if (window.Sin && window.Sin.isSinFloor && window.Sin.isSinFloor(d)) return false; } catch (e) { }
     d.portalMimicRevealed = true;
     try { if (window.MP && window.MP.notifyDungeonPoi && d && d.id) window.MP.notifyDungeonPoi(d.id + "__portal", "revealed", d.id); } catch (e) { }
     const info = mimicInfoFor("portal_devourer");
@@ -15933,8 +19875,10 @@ function takeAltarBlessing() {
       } catch (e) { }
     }
     const bitePct = info.bite || 0.35;
-    const bite = Math.max(1, Math.round(p.maxHp * bitePct));
+    let bite = Math.max(1, Math.round(p.maxHp * bitePct));
+    try { if (window.Races && window.Races.quanTakenCap) bite = window.Races.quanTakenCap(p, bite, {}); } catch (e) { }
     p.hp -= bite;
+    try { if (bite > 0 && window.Races && window.Races.quanNotePhysicalHit) window.Races.quanNotePhysicalHit(p, {}, bite); } catch (e) { }
     try { p.hurtUntil = performance.now() + 120; if (mob) { try { p.hurtAng = Math.atan2((p.y ?? 0) - (mob.y ?? 0), (p.x ?? 0) - (mob.x ?? 0)); } catch (eH) { } } } catch (eH2) { }
     try { addDmgNum(p.x, p.y - 0.8, bite, "#ff6b6b"); addParticles(p.x, p.y, "#7a4ae0", 18); } catch (e) { }
     try { if (window.Status) window.Status.apply(p, "stun", { duration: info.stun || 4, srcName: (mob && mob.name) || "Threshold Devourer" }); } catch (e) { }
@@ -15980,8 +19924,10 @@ function takeAltarBlessing() {
       } catch (e) { }
     }
     const bitePct = info.bite != null ? info.bite : 0.30;
-    const bite = Math.max(1, Math.round(p.maxHp * bitePct));
+    let bite = Math.max(1, Math.round(p.maxHp * bitePct));
+    try { if (window.Races && window.Races.quanTakenCap) bite = window.Races.quanTakenCap(p, bite, {}); } catch (e) { }
     p.hp -= bite;
+    try { if (bite > 0 && window.Races && window.Races.quanNotePhysicalHit) window.Races.quanNotePhysicalHit(p, {}, bite); } catch (e) { }
     try { addDmgNum(p.x, p.y - 0.8, bite, "#ff6b6b"); addParticles(p.x, p.y, "#c93b3b", 16); } catch (e) { }
     try { if (window.Status) window.Status.apply(p, "stun", { duration: info.stun || 3, srcName: (mob && mob.name) || "Mimic" }); } catch (e) { }
     try {
@@ -16364,6 +20310,11 @@ function takeAltarBlessing() {
   function spawnDungeonAdventurers(force) {
     try {
       if (!G.dungeon || !G.player || !G.player.inDungeon) return;
+      // Root Hollow has its own villagers — no wandering delvers.
+      try {
+        const _gd = G.dungeon;
+        if (_gd && (_gd.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(_gd.baseId || _gd.id)))) return;
+      } catch (eG) { return; }
       const d = G.dungeon;
       const live = (G.npcs || []).filter(n => n && n.dungeonId === d.id && !n.inParty && n.hp > 0);
       if (!force && live.length >= 2) return;
@@ -16401,6 +20352,21 @@ function takeAltarBlessing() {
         npc.atk = st.atk; npc.matk = st.matk; npc.def = st.def;
         npc.hp = npc.maxHp; npc.mp = npc.maxMp;
         if (st.maxStamina) { npc.maxStamina = st.maxStamina; npc.stamina = st.stamina; }
+        // keep the base in sync with the pinned body (same bug as births:
+        // a stale low-level base + gear-only recalc would shrink them on
+        // the first post-spawn refresh). Race layers re-fold on the new base.
+        try {
+          npc.baseMaxHp = Math.max(1, st.maxHp | 0); npc.baseMaxMp = Math.max(0, st.maxMp | 0);
+          npc.baseAtk = Math.max(1, st.atk | 0); npc.baseMatk = Math.max(1, st.matk | 0);
+          npc.baseDef = Math.max(0, st.def | 0); npc.baseSdef = Math.max(0, st.sdef | 0);
+          npc.baseSpd = (typeof st.spd === "number" ? st.spd : 3);
+          if (st.maxStamina) npc.baseMaxStamina = Math.max(20, st.maxStamina | 0);
+          if (window.Entities && window.Entities.invalidateNpcRace) window.Entities.invalidateNpcRace(npc);
+          if (window.Entities && window.Entities.syncNpcRace) window.Entities.syncNpcRace(npc);
+          if (window.Items && window.Items.recalcNpc) window.Items.recalcNpc(npc);
+          npc.hp = npc.maxHp; npc.mp = npc.maxMp;
+          if (npc.maxStamina != null) npc.stamina = npc.maxStamina;
+        } catch (eB) { }
       } catch (e) { }
       npc.dungeonId = d.id;
       try { npc.recruitable = true; } catch (e) { }
@@ -16445,6 +20411,12 @@ function takeAltarBlessing() {
     if (t.kind === "npc") {
       try {
         const _nn = t.npc;
+        // the Hollow's elder trades first, talks second: E opens her
+        // exchange (Hell Fragment -> Dawn Embers), with Talk inside.
+        if (_nn && _nn.groveElder && window.Grove && window.Grove.openExchange) {
+          try { window.Grove.openExchange(_nn); } catch (e) { }
+          return;
+        }
         // teeth are foes: E never chats them (nearestInteract already skips
         // them — this is the stale-target safety net)
         if (_nn && _nn.isDoppelganger && _nn.doppelRevealed) {
@@ -16599,12 +20571,37 @@ function takeAltarBlessing() {
       } catch (e) { }
       enterDungeon(t.poi.dungeonId);
     }
+    else if (t.kind === "mirage") {
+      // v29: step into the shimmer (night only — nearestInteract gates it).
+      try { if (window.Mirage) await window.Mirage.enterMirage(t.poi, t.chunk); } catch (e) { }
+      return;
+    }
+    else if (t.kind === "greattree") {
+      // step into the roots: the Hollow's single grove floor.
+      try { if (window.Grove) await window.Grove.enterGrove(t.poi, t.chunk); } catch (e) { }
+      return;
+    }
+    else if (t.kind === "dancer") {
+      // v29: an audience with the lady of the castle (heals, then talks).
+      try { if (window.Mirage) window.Mirage.openDancer(t.mob); } catch (e) { }
+      return;
+    }
+    else if (t.kind === "mistress") {
+      // v39: an audience with a Mistress of Sin (challenge or victory).
+      try { if (window.Sin) window.Sin.openAudience(t.mob); } catch (e) { }
+      return;
+    }
     else if (t.kind === "exit") {
-      // the entry stairs: surface, or any floor this hero charted
+      // the entry stairs: surface, or any floor this hero charted.
+      // Kept heroes (stayed with the Dancer) find only solid shimmer —
+      // the veils hold until SHE lets them out.
+      try { if (window.Mirage && window.Mirage.isKept && window.Mirage.isKept()) { window.UI.toast("🌀 The stairs climb into solid shimmer — the veils hold you. (Ask HER to let you out.)", 4000); return; } } catch (e) { }
       try { if (window.UI && window.UI.openStairs) { window.UI.openStairs(); return; } } catch (e) { }
       exitDungeon();
     }
     else if (t.kind === "portal") {
+      // kept heroes find the portal veiled shut too.
+      try { if (window.Mirage && window.Mirage.isKept && window.Mirage.isKept()) { window.UI.toast("🌀 The portal is veiled shut — the castle is not done with you. (Ask HER to let you out.)", 4000); return; } } catch (e) { }
       // the way down itself can be teeth: E on a lying portal runs the
       // ambush (bite + stun + boss). Afterwards the real portal opens.
       try {
@@ -16640,10 +20637,13 @@ function takeAltarBlessing() {
   // other delve at a deterministic 12-15 (stable string hash, so every hero
   // and every session agrees). Past about 15 there isn't much difference
   // anyway — deeper would only inflate numbers.
+  // v29: the Mirage Castle (`_M` delves) has a single floor — no way down.
   function delveEndLevel(baseId) {
     try {
       const b = String(baseId || "");
       if (b.indexOf("_god") >= 0) return 5;
+      if (/_M$/.test(b)) return 1;
+      if (/_G$/.test(b)) return 1; // Root Hollow is a single hollow floor
       let h = 0;
       for (let i = 0; i < b.length; i++) h = (Math.imul(h, 31) + b.charCodeAt(i)) | 0;
       h >>>= 0;
@@ -16659,6 +20659,10 @@ function takeAltarBlessing() {
   function ensureDungeonMimics(d) {
     try {
       if (!d) return false;
+      // Root Hollow holds no chests and no lying gate — nothing to backfill.
+      try {
+        if (d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id))) return false;
+      } catch (eG) { return false; }
       let dirty = false;
       if (Array.isArray(d.chests)) {
         let eff = 1;
@@ -16670,9 +20674,16 @@ function takeAltarBlessing() {
             eff = Math.max(1, depth + ((G.player && G.player.dungeonLevel) | 0 || 1) - 1);
           } catch (e2) { eff = 1; }
         }
+        // Deterministic backfill stream (seeded by delve+level): Math.random()
+        // here would give every co-delver different teeth on the same chest.
+        let _mimS = (((d.cx | 0) * 31 + 977) ^ (((d.cy | 0) * 57 + 613) ^ ((d.level | 0 || 1) * 1013904223))) | 0;
+        if (!_mimS) _mimS = 1;
+        const _mimRng = () => { _mimS |= 0; _mimS = (_mimS + 0x6D2B79F5) | 0; let t = Math.imul(_mimS ^ (_mimS >>> 15), 1 | _mimS); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
         const pickBackfill = (vault) => {
-          const r = Math.random();
-          let t = Math.random();
+          // Deterministic per delve+chest: every co-delver must roll the same
+          // teeth, or one screen shows a chest and another shows a mimic.
+          const r = _mimRng();
+          let t = _mimRng();
           if (vault) t = Math.min(0.99, t * 0.75 + 0.18);
           if (eff <= 2) return t < 0.70 ? "lesser_mimic" : "mimic";
           if (eff <= 5) {
@@ -16693,25 +20704,35 @@ function takeAltarBlessing() {
           if (c.mimic != null) continue;
           const isVault = !!(c.id && String(c.id).endsWith("_chv"));
           const roll = isVault ? 0.15 : 0.22;
-          if (Math.random() < roll) c.mimic = pickBackfill(isVault);
+          if (_mimRng() < roll) c.mimic = pickBackfill(isVault);
           else c.mimic = null;
           dirty = true;
         }
       }
       if (d.portalMimic === undefined) {
         try {
-          const pcx = d.cx ?? 0, pcy = d.cy ?? 0, plv = d.level || 1;
-          let h = Math.random();
-          try {
-            const hx = (pcx * 51 + plv * 7) | 0, hy = (pcy * 53 + plv * 11) | 0;
-            let hh = (hx * 374761393 + hy * 668265263) | 0;
-            hh = Math.imul(hh ^ (hh >>> 13), 1274126177);
-            hh ^= hh >>> 16;
-            h = (hh >>> 0) / 4294967296;
-          } catch (e2) { }
-          d.portalMimic = h < 0.18 ? "portal_devourer" : null;
-          d.portalMimicRevealed = false;
-          dirty = true;
+          // v438 Courts of Sin: no lying-gate teeth on the Mistress's own
+          // portal — her floor's way down is always honest.
+          let _sinFloor = false;
+          try { _sinFloor = !!(window.Sin && window.Sin.isSinFloor && window.Sin.isSinFloor(d)); } catch (eS) { _sinFloor = false; }
+          if (_sinFloor) {
+            d.portalMimic = null;
+            d.portalMimicRevealed = false;
+            dirty = true;
+          } else {
+            const pcx = d.cx ?? 0, pcy = d.cy ?? 0, plv = d.level || 1;
+            let h = 0.5;
+            try {
+              const hx = (pcx * 51 + plv * 7) | 0, hy = (pcy * 53 + plv * 11) | 0;
+              let hh = (hx * 374761393 + hy * 668265263) | 0;
+              hh = Math.imul(hh ^ (hh >>> 13), 1274126177);
+              hh ^= hh >>> 16;
+              h = (hh >>> 0) / 4294967296;
+            } catch (e2) { }
+            d.portalMimic = h < 0.18 ? "portal_devourer" : null;
+            d.portalMimicRevealed = false;
+            dirty = true;
+          }
         } catch (e) { }
       }
       if (dirty) { try { window.World.saveDungeon(d); } catch (e) { } }
@@ -16827,7 +20848,10 @@ function takeAltarBlessing() {
     } catch (ee) { }
     try {
       window.Sfx.stairs();
-      if (opts.isEntry) window.UI.toast(`🕳️ Descending into ${d.name}...`, 3500);
+      let _isGroveArr = false;
+      try { _isGroveArr = (d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id))); } catch (eG) { _isGroveArr = false; }
+      if (opts.isEntry) window.UI.toast(_isGroveArr ? `🌳 Root Hollow — the spirit village breathes below.` : `🕳️ Descending into ${d.name}...`, 3500);
+      else if (_isGroveArr) window.UI.toast(`🌳 Root Hollow — the spirit village breathes below.`, 3500);
       else {
         let t = `🌀 Depth ${dungeonEffDepth()} — level ${level} of ${d.name}. It hungers.`;
         if (isNew) t += ` 📜 Depth ${level} charted — return any time.`;
@@ -16835,11 +20859,19 @@ function takeAltarBlessing() {
       }
       window.UI.updateHUD();
     } catch (e) { }
-    try { if (window.Quests && window.Quests.onTutorialEvent && opts.isEntry) window.Quests.onTutorialEvent("dungeon"); } catch (e) { }
-    try { if (window.MainStory && window.MainStory.onDungeonEntry && opts.isEntry) window.MainStory.onDungeonEntry(p.inDungeon, level, d.name); } catch (e) { }
+    try { if (window.Quests && window.Quests.onTutorialEvent && opts.isEntry && !(d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id)))) window.Quests.onTutorialEvent("dungeon"); } catch (e) { }
+    try { if (window.MainStory && window.MainStory.onDungeonEntry && opts.isEntry && !(d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id)))) window.MainStory.onDungeonEntry(p.inDungeon, level, d.name); } catch (e) { }
     try { if (window.MP && window.MP.applyCachedDPoi) window.MP.applyCachedDPoi(); } catch (e) { }
-    try { spawnDungeonAdventurers(true); } catch (e) { }
+    try { if (!(d.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id)))) spawnDungeonAdventurers(true); } catch (e) { }
     try { refreshNpcCache(); } catch (e) { }
+    // v29 Mirage Castle: place the dancer for this visit (calm, hostile or
+    // gone, per the hero's saga state) the moment the floor settles.
+    try { if (window.Mirage) window.Mirage.onEnterFloor(); } catch (e) { }
+    // Root Hollow: settle the spirit villagers + the wose elder for this
+    // visit the moment the floor settles.
+    try { if (window.Grove) window.Grove.onEnterFloor(); } catch (e) { }
+    // v43: a hell delve's last floor settles its Mistress court (near-gated).
+    try { if (window.Sin) window.Sin.onEnterFloor(); } catch (e) { }
     saveGame(true);
     return true;
   }
@@ -16851,6 +20883,9 @@ function takeAltarBlessing() {
     try {
       const p = G.player;
       if (!p || p.hp <= 0) return false;
+      // Kept heroes go nowhere: dungeon travel (stairs menu, map, portals)
+      // is a way out, and the veils hold every way out but death.
+      try { if (window.Mirage && window.Mirage.isKept && window.Mirage.isKept()) { window.UI.toast("🌀 The veils hold you — the castle is not done with you. (Ask HER to let you out.)", 4000); return false; } } catch (e) {}
       try { window.Entities.ensureProgression(p); } catch (e) { }
       baseId = dungeonBaseOf(baseId);
       if (!baseId) return false;
@@ -16862,7 +20897,7 @@ function takeAltarBlessing() {
         const end = delveEndLevel(baseId);
         if (level > end) {
           try {
-            if (String(baseId).indexOf("_god") >= 0) window.UI.toast(peterSlainForever() ? `👑 The dark below ends here — the throne stands empty, and the damned press in on level 5.` : `👑 The dark below ends here — Peter the Fallen waits on level 5.`, 3500);
+            if (String(baseId).indexOf("_god") >= 0) window.UI.toast(peterSlainForever() ? `👑 The dark below ends here — the throne stands empty, and the damned press in on level 5.` : `👑 The dark below ends here — Peter the Dejected waits on level 5.`, 3500);
             else window.UI.toast(`🕳️ The delve bottoms out at level ${end} — the way down ends here.`, 3500);
           } catch (e2) {}
           return false;
@@ -16871,7 +20906,7 @@ function takeAltarBlessing() {
       // Main story: Peter's seal bars the god-delve until the goddess is confronted.
       try {
         if (String(baseId).indexOf("_god") >= 0 && window.MainStory && window.MainStory.isGodDelveBanned && window.MainStory.isGodDelveBanned(p)) {
-          try { window.UI.toast(`🚪 Peter's seal bars the way — confront the Goddess of Dawn first (🌟 Main → 🌅 Commune, on the surface).`, 6000); } catch (e2) {}
+          try { window.UI.toast(`🚪 Peter's seal bars the way — confront Vaingloria first (🌟 Main → 🌅 Commune, on the surface).`, 6000); } catch (e2) {}
           return false;
         }
       } catch (e) {}
@@ -16911,7 +20946,15 @@ function takeAltarBlessing() {
       return await travelDungeonTo(baseId, next);
     } catch (e) { return false; }
   }
-  async function exitDungeon() {
+  async function exitDungeon(force) {
+    // v29 Mirage Castle: slipping out with her gift untendered counts as
+    // leaving after accepting — the hunt begins before the stairs fade.
+    // Kept heroes (stayed with the Dancer) cannot leave at all: the veils
+    // hold stairs, portals and travel alike. Only SHE can let them out
+    // (releaseKept flips hostile first), or death can force the way
+    // (respawn passes force — and onLeaveDelve starts the hunt).
+    try { if (!force && window.Mirage && window.Mirage.isKept && window.Mirage.isKept()) { window.UI.toast("🌀 The way out is solid shimmer — the veils hold you. (Ask HER to let you out.)", 4000); return false; } } catch (e) { }
+    try { if (window.Mirage) window.Mirage.onLeaveDelve(); } catch (e) { }
     if (!G.player.exitPos) {
       try {
         const s = await safeTownLanding(0, 0);
@@ -16919,26 +20962,34 @@ function takeAltarBlessing() {
       } catch (e) { G.player.exitPos = { x: 2.5, y: 4.5 }; }
     }
     G.player.x = G.player.exitPos.x; G.player.y = G.player.exitPos.y;
+    let _wasGrove = false;
+    try { _wasGrove = !!(G.dungeon && (G.dungeon.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(G.dungeon.baseId || G.dungeon.id)))); } catch (eG) { _wasGrove = false; }
     G.player.inDungeon = null; G.player.dungeonLevel = 1; G.dungeon = null; G.mobs = []; G.projectiles = []; G.hazards = []; G.orbs = []; G.shadowClones = []; G.bossSpawned = false;
     // the stairs tile is walkable when entered, but be forgiving (smashed
-    // walls / stale saves) — never surface inside solid ground.
+    // walls / stale saves) — never surface inside solid ground. Ground
+    // first: unloaded tiles read as blocked, so the rescue below only
+    // means anything after the exit chunks arrive.
+    try { await ensureChunks(); } catch (e) { }
     try {
       if (!walkable(G.player.x, G.player.y)) {
         const s = nearWalkable(G.player.x, G.player.y);
         if (s && walkable(s.x, s.y)) { G.player.x = s.x; G.player.y = s.y; }
       }
     } catch (e) { }
-    try { await ensureChunks(); } catch (e) { }
     gatherParty(); // living members leave dungeon coords behind — regroup at the exit
-    try { window.Sfx.stairs(); window.UI.toast("You climb back into daylight.", 2500); } catch (e) { }
+    try { window.Sfx.stairs(); window.UI.toast(_wasGrove ? "🌳 You climb the roots back to the world-tree." : "You climb back into daylight.", 2500); } catch (e) { }
     await refreshNpcCache();
+    // v29 Mirage Castle: a hostile parting follows you out — she folds
+    // through the air to your side until one of you falls.
+    try { if (window.Mirage) window.Mirage.onSurfaceReturn(); } catch (e) { }
     saveGame(true);
   }
   // Step through the FINAL portal to the surface: reaching the bottom
-  // this way claims the delve's distinct Hell Fragment (hell delves never
-  // pay; no need to slay the delve lord). Each delve pays once in its
-  // lifetime — repeats pay nothing. Other exits (stairs, Eject, death)
-  // pay nothing.
+  // this way claims the delve's distinct payout — hell delves pay 😈 Sin
+  // Fragments, mirage castles pay 🎁 mythril gear (no shard), surface
+  // delves pay 🩸 Hell Fragments (no need to slay the delve lord). Each
+  // delve pays once in its lifetime — repeats pay nothing. Other exits
+  // (stairs, Eject, death) pay nothing.
   async function exitDungeonViaPortal() {
     try {
       const p = G.player;
@@ -16951,13 +21002,14 @@ function takeAltarBlessing() {
       // the delve's one lifetime shard (see claimDelveFragment).
       let res = null;
       try { if (window.Hell && window.Hell.claimDelveFragment) res = window.Hell.claimDelveFragment(baseId); } catch (e5) { res = null; }
-      if (res && res.hell) {
-        // hell delves never pay fragments — plain daylight exit instead
-        try { await exitDungeon(); } catch (e6) { }
-        return true;
-      }
       if (res && res.dup) {
-        try { window.UI.toast("🩸 This delve's shard is already yours — the dark has nothing left to give.", 3500); } catch (e7) { }
+        if (res.mirage) {
+          try { window.UI.toast("🎁 This castle's shimmer is already spent — the dark has nothing left to give.", 3500); } catch (e7) { }
+        } else if (res.sin) {
+          try { window.UI.toast("😈 This hell delve's sin shard is already yours — the dark has nothing left to give.", 3500); } catch (e7) { }
+        } else {
+          try { window.UI.toast("🩸 This delve's shard is already yours — the dark has nothing left to give.", 3500); } catch (e7) { }
+        }
       }
       try { await exitDungeon(); } catch (e8) { }
       return true;
@@ -17026,6 +21078,9 @@ function takeAltarBlessing() {
     const rawMs = (t - lastT) || 16;
     const dt = Math.min(0.05, rawMs / 1000 || 0.016);
     lastT = t;
+    // Coliseum mode: a separate simulation (no worldgen, spawner, player).
+    // Branch before ANY playing logic; update()/render() never run here.
+    if (G.mode === "coliseum") { try { if (window.Coliseum) window.Coliseum.frame(rawMs); } catch (eCol) { try { console.warn("[coliseum] frame", eCol); } catch (e2) { } } return; }
    if (G.mode !== "playing" || !G.player) return;
     // Frame stats only (no resolution scaling — always render at full
     // devicePixelRatio). emaMs/fps feed perfStats() + the background
@@ -17062,6 +21117,9 @@ function takeAltarBlessing() {
     // can never go stale and swallow a future real death)
     try { if (G.player && G.player.hp > 0) G.player._deathDone = false; } catch (e) { }
     updateClock();
+    // v29 Mirage Dancer: a spurned huntswoman does not stop hunting —
+    // replace a missing stalker every few seconds (throttled inside).
+    try { if (window.Mirage && window.Mirage.ensureStalker) window.Mirage.ensureStalker(); } catch (e) { }
     // the minimap used to redraw only inside updateHUD (event-driven, in
     // long discrete jumps) — repaint it on its own fast timer so it tracks
     // movement smoothly, without the cost of a full HUD rebuild
@@ -17445,8 +21503,8 @@ function takeAltarBlessing() {
       if (m.bossEnraged || !(m.maxHp > 0)) return false;
       if (m.hp > m.maxHp * 0.35) return false;
       m.bossEnraged = true;
-      try { m.atk = Math.round((m.atk || 10) * 1.35); } catch (e) { }
-      try { m.matk = Math.round((m.matk || m.atk || 10) * 1.35); } catch (e) { }
+        try { m.atk = Math.round((m.atk || 10) * 1.35); } catch (e) { }
+        try { m.matk = Math.round((m.matk || 10) * 1.35); } catch (e) { }
       m.bossT = Math.min(m.bossT == null ? 2 : m.bossT, 2);
       m.bossT2 = Math.min(m.bossT2 == null ? 3 : m.bossT2, 3);
       try {
@@ -17473,7 +21531,7 @@ function takeAltarBlessing() {
     } catch (e) { }
     return false;
   }
-  // ---- v19 Peter the Fallen: Supreme Overlord of Hell ----
+  // ---- v19 Peter the Dejected: Supreme Overlord of Hell ----
   // One per world (god-delve only), never again once slain. Highest stats
   // (see ensureBoss bulk), full spell+technique pool, periodic summon waves
   // (5% boss per add; 10% on his empty floor after he falls), and
@@ -17507,7 +21565,7 @@ function takeAltarBlessing() {
       const T = (window.CFG && window.CFG.MOB_TEMPLATES) || {};
       // v205 Peter musters ONLY hell fiends + the highest tier of surface
       // wilds — never trash goblins/slimes/bats. Hell = every HellMobs wild
-      // + the five base hell kinds; surface = lv-70 apex ancients + the
+      // + the five base hell kinds; surface = lv-75 apex ancients + the
       // strongest standable wilds (mimic horrors, doppelganger, wyvern kin,
       // phoenix/yeti and the big chitin/serpent hunters).
       const hellWilds = (window.HellMobs && window.HellMobs.WILD) || [];
@@ -17751,7 +21809,7 @@ function takeAltarBlessing() {
     try {
       const U = window.UI;
       const pseudo = {
-        id: "peter_intro", name: "Peter the Fallen",
+        id: "peter_intro", name: "Peter the Dejected",
         role: "Supreme Overlord of Hell", lv: (m && m.lv) || 125,
         hp: (m && m.hp) || 1, maxHp: (m && m.maxHp) || 1,
         gold: 0, memories: { summary: "", tail: [] },
@@ -17770,7 +21828,7 @@ function takeAltarBlessing() {
             log.innerHTML = "";
             const q = document.createElement("div");
             q.className = "msg npc";
-            q.innerHTML = "<span><b>Peter the Fallen:</b> Mortal. You stand at the end of Hell itself. <b>Why are you here?</b></span>";
+            q.innerHTML = "<span><b>Peter the Dejected:</b> Mortal. You stand at the end of Hell itself. <b>Why are you here?</b></span>";
             log.appendChild(q);
             const answers = [
               "I came to end you, Overlord.",
@@ -17834,7 +21892,7 @@ function takeAltarBlessing() {
       }
       try { if (window.__peterMob && window.__peterMob.hp > 0 && !window.__peterMob.corpse) window.__peterMob = null; } catch (e) {}
       if (gone) {
-        try { window.UI.toast("👑 Peter the Fallen has fallen — his shadow leaves your dungeon too.", 5000); } catch (e2) {}
+        try { window.UI.toast("👑 Peter the Dejected has fallen — his shadow leaves your dungeon too.", 5000); } catch (e2) {}
         try { saveGame(true); } catch (e3) {}
       }
       return gone;
@@ -17848,8 +21906,8 @@ function takeAltarBlessing() {
       const U = window.UI;
       try { if (U && U.closeChat) U.closeChat(); } catch (e) {}
       const pseudo = {
-        id: "goddess_outro", name: "Goddess of Dawn",
-        role: "Herald of the Morning", lv: 100,
+        id: "goddess_outro", name: "Vaingloria",
+        role: "Goddess of Dawn", lv: 100,
         hp: 100, maxHp: 100, gold: 0,
         memories: { summary: "", tail: [] },
         isGoddessOutro: true, noTrade: true,
@@ -17864,7 +21922,7 @@ function takeAltarBlessing() {
             log.innerHTML = "";
             const q = document.createElement("div");
             q.className = "msg npc";
-            q.innerHTML = "<span><b>Goddess of Dawn:</b> It is done, hero. The <b>Supreme Overlord of Hell</b> has fallen by your hand, and the dark below loosens its grip on the world. Come — I carry you home to where your journey began.</span>";
+            q.innerHTML = "<span><b>Vaingloria:</b> It is done, hero. The <b>Supreme Overlord of Hell</b> has fallen by your hand, and the dark below loosens its grip on the world. Come — I carry you home to where your journey began.</span>";
             log.appendChild(q);
             const b = document.createElement("button");
             b.textContent = "✨ Return to my first home";
@@ -17907,6 +21965,9 @@ function takeAltarBlessing() {
       // hell -> overworld: the goddess returns you to your FIRST dawn.
       try { if (window.World && window.World.setDim) window.World.setDim("surf"); } catch (e) {}
       try { p.dim = "surf"; } catch (e) {}
+      // drop the old dimension's streaming state first (like every other dim
+      // transit) so no stale chunk can render, vet or save as surface.
+      try { G.chunks = new Map(); G.npcs = []; } catch (eC) {}
       try { p.posByDim = p.posByDim || {}; p.posByDim.hell = p.posByDim.hell || { x: p.x, y: p.y }; } catch (e) {}
       p.x = 2.5; p.y = 4.5;
       try {
@@ -17924,6 +21985,16 @@ function takeAltarBlessing() {
         if (window.Game && window.Game.clearCombat) { try { window.Game.clearCombat(); } catch (e2) {} }
         G.mobs = []; G.projectiles = []; G.hazards = []; G.orbs = []; G.shadowClones = [];
         if (window.Game && window.Game.ensureChunks) await window.Game.ensureChunks();
+        // the pre-stream vet above reads unloaded ground (walkable refuses
+        // it): re-vet now that the real surface ground is in.
+        try {
+          if (!walkable(p.x, p.y)) {
+            const s = nearWalkable(p.x, p.y);
+            if (s && walkable(s.x, s.y)) { p.x = s.x; p.y = s.y; }
+          }
+          if (p.posByDim) p.posByDim.surf = { x: p.x, y: p.y };
+          p.exitPos = { x: p.x, y: p.y };
+        } catch (eW) {}
         if (window.Game && window.Game.refreshNpcCache) await window.Game.refreshNpcCache(true);
         try {
           if (typeof window.Game.invalidateGround === "function") window.Game.invalidateGround();
@@ -18054,6 +22125,13 @@ function takeAltarBlessing() {
   function bossTick(m, dt) {
     if (!m || m.corpse || !(m.hp > 0)) return;
     bossTickStrikes(m, dt);
+    // v39: a Mistress always shimmers — her aura rains motes calm or hostile.
+    try { if (m && m.sinMistress && window.Sin) window.Sin.auraShimmer(m, dt); } catch (e) {}
+    // v29: the Mirage Dancer's tricks sleep while she is serene — tricks,
+    // enrage and waves are for the oathbreaker, never the guest.
+    try { if (m.kind === "mirage_dancer" && !m.mirageHostile) return; } catch (e) {}
+    // v39: a calm Mistress holds no tricks either — audiences, not ambushes.
+    try { if (m && m.sinCalm && !m.sinHostile) return; } catch (e) {}
     const p = G.player;
     if (!p || !(p.hp > 0)) return;
     // v19 Peter waits dormant: his intro dialogue (NPC modal, no input bar, no
@@ -18111,6 +22189,9 @@ function takeAltarBlessing() {
         }
       }
     } catch (e) {}
+    // v39: the Mistresses run their sin-law on top of the generic warlord
+    // frame below (tricks + enrage + adds) — Lust's binding, Greed's tithe.
+    try { if (m.sinMistress && window.Sin) window.Sin.mistressTick(m, dt); } catch (e) {}
     const cd1 = (tier >= 5 ? 9 : tier >= 3 ? 12 : 14) * haste;
     const cd2 = (tier >= 5 ? 15 : tier >= 3 ? 18 : 22) * haste;
     // phase helper: thresholds crossed in order fire once each (m.phase index)
@@ -18177,7 +22258,7 @@ function takeAltarBlessing() {
         if (m.bossT2 <= 0) {
           m.bossT2 = cd2;
           m.howlStacks = Math.min(3, (m.howlStacks | 0) + 1);
-          try { m.atk = Math.round((m.atk || 10) * 1.08); m.matk = Math.round((m.matk || m.atk || 10) * 1.08); } catch (e) { }
+          try { m.atk = Math.round((m.atk || 10) * 1.08); m.matk = Math.round((m.matk || 10) * 1.08); } catch (e) { }
           say(`🐺 The hunt howls! (+ferocity)`);
           try { addParticles(m.x, m.y, "#b08a4a", 12); bossBoom(m.x, m.y, "#b08a4a", 2.2, {}); } catch (e) { }
           spawnBossAdd(m, "gnoll_hunter", 1, 3);
@@ -18228,6 +22309,7 @@ function takeAltarBlessing() {
               if (loss > 0 && (f.mp || 0) > 0) {
                 const drained = Math.min(f.mp, loss);
                 f.mp -= drained;
+                try { if (f.kind === "cloud_dragon" && f.mistform) mistManaBite(f, drained, m); } catch (eM) {}
                 m.mp = Math.min(m.maxMp, (m.mp || 0) + drained);
                 try {
                   addDmgNum(f.x ?? f.gx, (f.y ?? f.gy) - 0.8, "−MP", "#4fc3ef");
@@ -18250,7 +22332,7 @@ function takeAltarBlessing() {
         if (m.bossT2 <= 0) {
           m.bossT2 = cd2;
           m.howlStacks = Math.min(3, (m.howlStacks | 0) + 1);
-          try { m.atk = Math.round((m.atk || 10) * 1.1); m.matk = Math.round((m.matk || m.atk || 10) * 1.1); } catch (e) { }
+          try { m.atk = Math.round((m.atk || 10) * 1.1); m.matk = Math.round((m.matk || 10) * 1.1); } catch (e) { }
           say(`🥁 WAAAGH! The warband frenzies!`);
           try { addParticles(m.x, m.y, "#6a9a2a", 14); bossBoom(m.x, m.y, "#6a9a2a", 2.2, {}); } catch (e) { }
           spawnBossAdd(m, "orc_shaman", 1, 3);
@@ -18532,7 +22614,7 @@ function takeAltarBlessing() {
         phaseHit([0.75, 0.5, 0.25], (idx) => {
           spawnBossAdd(m, "hydra_spawn", 2, 2);
           try { m.hp = Math.min(m.maxHp, m.hp + Math.round(m.maxHp * 0.10)); } catch (e) { }
-          try { m.atk = Math.round((m.atk || 10) * 1.12); m.matk = Math.round((m.matk || m.atk || 10) * 1.12); } catch (e) { }
+          try { m.atk = Math.round((m.atk || 10) * 1.12); m.matk = Math.round((m.matk || 10) * 1.12); } catch (e) { }
           say(idx === 0 ? `🐲 A head splits in two!` : idx === 1 ? `🐲🐲 The Broodmother grows furious heads!` : `🐲🐲🐲 HEADS EVERYWHERE!`, 3000);
           try { bossBoom(m.x, m.y, "#1e6a36", 2.5, { name: idx === 0 ? "🐲 TWO HEADS!" : "🐲🐲 MORE HEADS!" }); } catch (e) { }
         });
@@ -18549,7 +22631,7 @@ function takeAltarBlessing() {
         if (m.bossT2 <= 0) {
           m.bossT2 = cd2;
           m.howlStacks = Math.min(3, (m.howlStacks | 0) + 1);
-          try { m.atk = Math.round((m.atk || 10) * 1.08); m.matk = Math.round((m.matk || m.atk || 10) * 1.08); m.spd = Math.min(7.5, (m.spd || 5) + 0.3); } catch (e) { }
+          try { m.atk = Math.round((m.atk || 10) * 1.08); m.matk = Math.round((m.matk || 10) * 1.08); m.spd = Math.min(7.5, (m.spd || 5) + 0.3); } catch (e) { }
           say(`🌕 The Alpha howls — the pack runs faster!`);
           try { bossBoom(m.x, m.y, "#8a8ae0", 2.5, { name: "🌕 HOWL!" }); } catch (e) { }
           castIf("lightning");
@@ -18640,6 +22722,27 @@ function takeAltarBlessing() {
         if (justEnraged) spawnBossAdd(m, "bandit", 2, 4);
         break;
       }
+      case "mirage_dancer": { // VEIL DANCE: drains your will (MP/stamina), folds through the air, wakes the sands (sandmaw/mummy adds)
+        if (m.bossT <= 0) {
+          m.bossT = cd1;
+          try {
+            const ox = m.x, oy = m.y;
+            const fa = p.faceAng || 0;
+            const bx = p.x - Math.cos(fa) * 1.2, by = p.y - Math.sin(fa) * 1.2;
+            let placed = false;
+            try { if (walkable(bx, by)) { m.x = bx; m.y = by; m.homeX = bx; m.homeY = by; placed = true; } } catch (e) { }
+            if (!placed) bossTeleportNear(m, p.x, p.y, 1.0, 1.8);
+            try { bossBlink(ox, oy, m.x, m.y, "#e88bb0"); } catch (e) { }
+          } catch (e) { try { bossTeleportNear(m, p.x, p.y, 1.0, 1.8); } catch (e2) {} }
+          try { const sip = Math.max(8, Math.round((p.maxMp || 60) * 0.2)); p.mp = Math.max(0, (p.mp || 0) - sip); if (p.stamina != null) p.stamina = Math.max(0, p.stamina - sip); try { addParticles(p.x, p.y, "#ff6ab0", 12); } catch (e2) {} } catch (e) {}
+          say(`💃 The ${m.name} spins through your guard — hold onto yourself!`);
+          castIf("dazzle") || castIf("tideburst") || castIf("thunder_hex");
+        }
+        if (m.bossT2 <= 0) { m.bossT2 = cd2; if (spawnBossAdd(m, "sandmaw", 1, 3) > 0) say(`💃 The ${m.name} wakes the sands to dance with her!`); else if (spawnBossAdd(m, "mummy", 1, 3) > 0) say(`💃 The ${m.name} wakes the buried to dance!`); }
+        phaseHit([0.5], () => { say(`💃 "Stay... STAY!"`); try { castIf("whirlwind"); } catch (e) {} });
+        if (justEnraged) { try { bossTeleportNear(m, p.x, p.y, 1.0, 1.8); } catch (e) {} }
+        break;
+      }
       default: break;
     }
   }
@@ -18669,6 +22772,13 @@ function takeAltarBlessing() {
       const d = G.dungeon;
       if (d && d.wallT != null) return d.wallT;
       const th = d && d.theme;
+      // v325: walls come from the theme base (whole roster, not just hell).
+      try {
+        if (th && window.World && window.World.themeBaseFor) {
+          const b = window.World.themeBaseFor(th);
+          if (b && b.w != null) return b.w;
+        }
+      } catch (eB) {}
       if (th === "inferno") return T.STONEWALL;
       if (th === "abyss") return T.CRYSTAL;
       if (th === "flesh") return T.BLOOD;
@@ -18683,6 +22793,14 @@ function takeAltarBlessing() {
       if (theme === "inferno") return T.STONEWALL;
       if (theme === "abyss") return T.CRYSTAL;
       if (theme === "flesh") return T.BLOOD;
+      // v325: seal in the theme's own wall (matches the bake).
+      try {
+        if (theme === "roothollow") return (T.FOLIAGE != null ? T.FOLIAGE : T.DWALL);
+        if (window.World && window.World.themeBaseFor) {
+          const b = window.World.themeBaseFor(theme);
+          if (b && b.w != null) return b.w;
+        }
+      } catch (eB) {}
       if (theme === "crypt" || theme === "tomb" || theme === "library") return T.STONEWALL;
       if (theme === "mirror") return T.CRYSTAL;
       if (theme === "briar" || theme === "grove") return T.TREE;
@@ -18692,6 +22810,13 @@ function takeAltarBlessing() {
   function openTileFor(theme) {
     try {
       const T = window.CFG.T;
+      // v325: floors come from the theme base (whole roster, not just hell).
+      try {
+        if (window.World && window.World.themeBaseFor) {
+          const b = window.World.themeBaseFor(theme);
+          if (b && b.f != null) return b.f;
+        }
+      } catch (eB) {}
       // v17 hell floors: ash wastes, bone drifts, breathing flesh.
       if (theme === "inferno") return T.ASH;
       if (theme === "abyss") return T.BONE;
@@ -18898,7 +23023,7 @@ function takeAltarBlessing() {
       const T = window.CFG.T;
       let floorT = null;
       try { floorT = openTileFor(d.theme); } catch (e) { floorT = null; }
-      const ok = (t) => t === T.DFLOOR || t === floorT || t === T.SAND || t === T.MOSS || t === T.ASH || t === T.WAX || t === T.ICE || t === T.BONE;
+      const ok = (t) => t === T.DFLOOR || t === floorT || t === T.SAND || t === T.MOSS || t === T.ASH || t === T.WAX || t === T.ICE || t === T.BONE || t === T.ROOT || t === T.GRASS;
       const flips = [];
       for (let oy = -rad; oy <= rad; oy++) for (let ox = -rad; ox <= rad; ox++) {
         if (ox * ox + oy * oy > rad * rad + rad) continue;
@@ -18948,7 +23073,7 @@ function takeAltarBlessing() {
       const T = window.CFG.T;
       let floorT = null;
       try { floorT = openTileFor(d.theme); } catch (e) { floorT = null; }
-      const ok = (t) => t === T.DFLOOR || t === floorT || t === T.SAND || t === T.MOSS || t === T.ASH || t === T.WAX || t === T.ICE || t === T.BONE;
+      const ok = (t) => t === T.DFLOOR || t === floorT || t === T.SAND || t === T.MOSS || t === T.ASH || t === T.WAX || t === T.ICE || t === T.BONE || t === T.ROOT || t === T.GRASS;
       const bx = Math.floor(d.bossPos.x), by = Math.floor(d.bossPos.y);
       let room = null;
       for (const r of d.rooms) {
@@ -19146,6 +23271,11 @@ function takeAltarBlessing() {
   function fireShiftEvent(d, eff) {
     const theme = d.theme || "crypt";
     try {
+      // Root Hollow is a peaceful settlement, not a delve: no wall shifts,
+      // seals, surges, strikes or gusts under the roots, ever.
+      try {
+        if (theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(d.baseId || d.id))) return;
+      } catch (eG) {}
       const T = window.CFG.T;
       const ancient = eff >= 8;
       const R = ancient ? 12 : 10;
@@ -19399,6 +23529,12 @@ function takeAltarBlessing() {
     try {
       const p = G.player;
       if (!p || !p.inDungeon || !G.dungeon) return;
+      // Root Hollow holds still ground: the spirit village never shifts,
+      // seals, surges or spits anyone out of stone.
+      try {
+        const _gd = G.dungeon;
+        if (_gd && (_gd.theme === "roothollow" || (window.Grove && window.Grove.isGroveBase && window.Grove.isGroveBase(_gd.baseId || _gd.id)))) return;
+      } catch (eG) { return; }
       // shared delves keep one static geometry: random wall shifts would fork
       // per-machine dungeon copies, so parties hold still ground together
       try { if (window.MP && window.MP.M && window.MP.M.active && window.MP.dungeonOccupants && window.MP.myDungeonId) { const _did = window.MP.myDungeonId(); if (_did && window.MP.dungeonOccupants(_did).length > 1) return; } } catch (e) {}
@@ -19433,7 +23569,7 @@ function takeAltarBlessing() {
                 if (e.x != null) { e.x = s.x; e.y = s.y; } else { e.gx = s.x; e.gy = s.y; }
                 try { if (e.gx != null && e.x != null) e.gx = e.x; if (e.gy != null && e.y != null) e.gy = e.y; } catch (ee) { }
                 try { addParticles(s.x, s.y, "#cfe8ff", 8); } catch (ee) { }
-                if (t === T.LAVA) { try { dealDamage(null, e, shiftDamageFor(eff, 4), { color: "#ff7b2e" }); } catch (ee) { } }
+                if (t === T.LAVA) { try { dealDamage(null, e, shiftDamageFor(eff, 4), { color: "#ff7b2e", el: "fire", isStatus: true }); } catch (ee) { } }
                 if (e === p) { try { window.UI.toast("🌀 The dungeon spits you back onto dry ground!", 2400); } catch (ee) { } }
               }
             } else {
@@ -19473,260 +23609,16 @@ function takeAltarBlessing() {
       }
     } catch (e) { }
   }
- function update(dt) {
-   const p = G.player;
-   // lifetime clock for the Brawl-style profile card
-   try { if (p && p.hp > 0) p.playTime = (p.playTime || 0) + dt; } catch (e) { }
-    // bestiary sightings: every ~2s, beasts near the hero (plus owned tames) record as met
-    try {
-      G._bestAcc = (G._bestAcc || 0) + dt;
-      if (G._bestAcc > 2 && p && window.Entities && window.Entities.noteBestiarySeen) {
-        G._bestAcc = 0;
-        const ppx = p.x, ppy = p.y;
-        if (typeof ppx === "number" && typeof ppy === "number") {
-          for (const mm of G.mobs) {
-            try {
-              if (!mm || !mm.kind || mm.isShadowClone) continue;
-              const mx = (mm.x != null ? mm.x : mm.gx), my = (mm.y != null ? mm.y : mm.gy);
-              if (mx == null || my == null) continue;
-              if (Math.abs(mx - ppx) + Math.abs(my - ppy) < 24) window.Entities.noteBestiarySeen(p, mm.kind);
-            } catch (e2) { }
-          }
-          try { for (const tt of (p.tames || [])) if (tt && tt.kind) window.Entities.noteBestiarySeen(p, tt.kind); } catch (e2) { }
-        }
-      }
-    } catch (e) { }
-   try { if (window.MP && window.MP.tickInterp) window.MP.tickInterp(dt); } catch (e) { }
-   try { mpSyncAcc = (mpSyncAcc || 0) + dt; if (mpSyncAcc > 0.05) { mpSyncAcc = 0; try { if (window.MP && window.MP.syncSharedToGame) window.MP.syncSharedToGame(); } catch (ee) { } try { if (window.MP && window.MP.syncDungeonToGame) window.MP.syncDungeonToGame(); } catch (ee2) { } } } catch (e) {}
-   // shifting dungeons breathe every frame (telegraphs, currents, reverts)
-   try { dungeonShiftTick(dt); } catch (e) { }
-   // guild commissions: adventurer NPCs walk posted work, fight, turn in
-   try { if (window.Guild && window.Guild.tick) window.Guild.tick(dt); } catch (e) { }
-   const modalOpen = !!(window.UI && window.UI.isModalOpen && window.UI.isModalOpen());
-    // movement input (suspended while a modal is open)
-    let mx = 0, my = 0;
-    if (!modalOpen) {
-      if (G.keys["w"] || G.keys["arrowup"]) my -= 1;
-      if (G.keys["s"] || G.keys["arrowdown"]) my += 1;
-      if (G.keys["a"] || G.keys["arrowleft"]) mx -= 1;
-      if (G.keys["d"] || G.keys["arrowright"]) mx += 1;
-      if (G.joy.active) { mx += G.joy.x; my += G.joy.y; }
-    }
-    // Repeat watchdog: a physically-held key keeps sending keydown repeats, so
-    // a direction marked held with no key event for a while means the browser
-    // swallowed the keyup (native menu, dialog, devtools...) — release it so
-    // the hero stops instead of walking forever.
-    if ((mx || my) && !G.joy.active && performance.now() - (G.lastKeyT || 0) > 2000) {
-      for (const k of ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]) G.keys[k] = false;
-      mx = 0; my = 0;
-    }
-    const ml = Math.hypot(mx, my);
-    if (ml > 1) { mx /= ml; my /= ml; }
-   const pFrozen = isFrozenEnt(p);
-   // tidal-wave riders are carried by the water, not by their own feet.
-   // Spell channels no longer root: everyone can move while gathering
-   // power — weapon attacks and further casts stay held until release.
-   const pRooted = pFrozen || !!(p && p.waveRide);
-    if (pRooted) { mx = 0; my = 0; }
-    // a dead mount is dismounted at once (enforceMountRules lodges the body)
-    try {
-      const pl = G.player;
-      if (pl && pl.activeMountId) {
-        const dm = (pl.tames || []).find(t => t && t.id === pl.activeMountId);
-        if (!dm || !(dm.hp > 0)) { pl.activeMountId = null; pl.mounted = false; }
-      }
-    } catch (ee) {}
-    // face mouse if mouse recently moved, else movement dir
-    const moving = ml > 0.1;
-    // MP sleep vote: any step wakes you back up (bed E toggles, movement cancels)
-    try {
-      if (moving && window.MP && window.MP.M && window.MP.M.active && window.MP.M.sleeping) {
-        window.MP.setSleeping(false);
-        try { window.UI.toast("😴 You wake up.", 2500); } catch (e2) { }
-      }
-    } catch (e) { }
-    const onIce = !!(p.inDungeon && G.dungeon && tileAtGx(p.x, p.y) === T.ICE);
-    // stamina: sprinting drains, everything else regens after a short delay
-    try { ensureStamina(p); } catch (e) { }
-    let wantSprint = false;
-    // Sprint latch (hysteresis): starting costs 6 stamina, stopping only at
-    // 0. Without this, holding shift at ~1 stamina toggled 1.5x/1x every few
-    // frames — the hero visibly lurched and the camera + night light whipped
-    // with it, which reads as screen flicker while sprinting.
-    try {
-      const sKey = !!((G.keys && G.keys["shift"]) || (G.joy && G.joy.sprint));
-      const st = (p.stamina || 0);
-      if (G._sprintLatch) { if (!moving || pRooted || !sKey || st <= 0) G._sprintLatch = false; }
-      else if (moving && !pRooted && sKey && st > 6) G._sprintLatch = true;
-      wantSprint = !!G._sprintLatch;
-    } catch (e) { wantSprint = false; }
-    if (wantSprint) {
-      try {
-        p.stamina = Math.max(0, (p.stamina || 0) - 6 * dt);
-        p._stamDelay = performance.now() + 600;
-      } catch (e) { }
-    } else {
-      try {
-        if (performance.now() >= (p._stamDelay || 0)) {
-          const maxS = p.maxStamina || 100;
-          let stamB = 0;
-          try { if (window.Entities && window.Entities.staminaRegenBonus) stamB = window.Entities.staminaRegenBonus(p) || 0; } catch (e) { }
-          let stamRate = (5 + stamB);
-          try { if (window.Races && window.Races.werewolfFuryActive && window.Races.werewolfFuryActive(p)) stamRate *= window.Races.WEREWOLF_MULT || 1.5; } catch (e) { }
-          if ((p.stamina || 0) < maxS) p.stamina = Math.min(maxS, (p.stamina || 0) + stamRate * dt);
-        }
-      } catch (e) { }
-    }
-    // exhausted legs can't sprint: bonus only while stamina remains
-    let sprintMul = 1;
-    try { sprintMul = wantSprint ? 1.5 : 1; } catch (e) { }
-    if (moving) {
-      // dragging the hull over dry land is slow; on water she runs free
-      let sailMul = 1;
-      try { if (p.sailing && !p.inDungeon) sailMul = waterTile(tileAtGx(p.x, p.y)) ? 1 : 0.65; } catch (e) { }
-      let rideMul = 1;
-      try { rideMul = mountSpeedMult() || 1; } catch (e) {}
-      const spd = effSpd(p, p.spd * sprintMul * (window.Status && window.Status.slowMult ? window.Status.slowMult(p) : ((performance.now() < (p.slowUntil || 0)) ? 0.6 : 1))) * sailMul * rideMul;
-      // narrower body (0.24) + corner slip: doorways and smashed holes admit
-      // off-center approaches instead of demanding pixel alignment.
-      slideMove(p, mx * spd * dt, my * spd * dt, 0.24);
-      if (!G.mouse.aiming) p.faceAng = Math.atan2(my, mx);
-      if (onIce) { p.iceDx = mx; p.iceDy = my; p.iceGlide = 1; }
-      else { p.iceGlide = 0; }
-    } else if (onIce && !pRooted && (p.iceGlide || 0) > 0.12) {
-      // black ice: keep gliding after letting go, decaying fast
-      const spd = effSpd(p, p.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(p) : ((performance.now() < (p.slowUntil || 0)) ? 0.6 : 1)));
-      slideMove(p, (p.iceDx || 0) * spd * p.iceGlide * dt, (p.iceDy || 0) * spd * p.iceGlide * dt, 0.24);
-      p.iceGlide *= Math.pow(0.12, dt);
-      try { if (Math.random() < 0.3) addParticles(p.x, p.y + 0.3, "#cfeaff", 1); } catch (e) { }
-    } else {
-      p.iceGlide = 0;
-    }
-    // mouse aim
-    if (G.mouse.aiming) {
-      const rect = window.GameCanvas ? window.GameCanvas.getBoundingClientRect() : { left: 0, top: 0, width: 800, height: 600 };
-      const cx = rect.width / 2, cyy = rect.height / 2;
-      p.faceAng = Math.atan2(G.mouse.y - cyy, G.mouse.x - cx);
-    }
-    // tidal-wave ride: the water moves the hero (after aim, so the wave wins)
-    try { if (p.waveRide) tickWaveRide(p, dt); } catch (e) { }
-    // whirlpool grip: slow water near a whirlpool mouth drags the hero in
-    try { whirlpoolPull(p, dt); } catch (e) { }
-    // apex lair auras: hail, miasma, stormwalls — the warning ring around ancients
-    try { tickApexAuras(dt); } catch (e) { }
-    // v16 hell fiend mechanics (frenzy/charm/summon/fire aura)
-    try { hellMobTick(dt); } catch (e) { }
-    // v19 Supreme Overlord's Castle garrison (hell heart elite muster)
-    try { hellCastleTick(); } catch (e) { }
-    // stale feint chains fade: unspent dashes don't bank forever — the
-    // cooldown starts as the window lapses instead of on the last dash
-    try {
-      if (p.feint && performance.now() >= (p.feint.until || 0)) {
-        p.feint = null;
-        const cdF = (() => { try { return window.Entities.effectiveCooldown(p, "feint_attack"); } catch (e2) { const abF = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES.feint_attack) || {}; return abF.cd || 18; } })();
-        p.cooldowns = p.cooldowns || {};
-        p.cooldowns.feint_attack = performance.now() / 1000 + cdF;
-        if (p === G.player) { try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e2) { } }
-      }
-    } catch (e) { }
-    try { if (window.Status) window.Status.tick(p, dt, dealDamage); } catch (e) { }
-    // burn dot (the living only — a corpse keeps its embers until the wake-up
-    // cleanse, but they can't kill it twice or re-fire the death path)
-    if (p.hp > 0 && p.burnUntil && performance.now() < p.burnUntil) {
-      p.burnTick = (p.burnTick || 0) + dt;
-      if (p.burnTick > 0.8) { p.burnTick = 0; p.hp -= 2; if (p.hp <= 0) { p.hp = 0; onKill(null, p); return; } }
-    }
-    // attack cd
-    G.attackCd -= dt;
-    if (!modalOpen) {
-      if ((G.mouse.down) && G.attackCd <= 0 && p.hp > 0 && !pFrozen && !p.waveRide) {
-        // Left-click hold respects the default slot: a bound non-technique
-        // spell casts (quiet readiness check, so holding never spams
-        // "recharging" toasts); anything else swings as before. Hotkeys never
-        // move the default — only 🎒 Inventory sets a spell default.
-        let didSpellHold = false;
-        try {
-          const di = (window.Items && window.Items.getDefaultWeaponSlot) ? window.Items.getDefaultWeaponSlot(p) : 0;
-          const s0 = p.hotbar && p.hotbar[di];
-          if (s0 && s0.kind === "ability" && (p.abilities || []).includes(s0.id)) {
-            const ab = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES[s0.id]) || null;
-            if (ab && ab.kind !== "technique" && ab.kind !== "shallow") {
-              const now = performance.now() / 1000;
-              const onCd = !!((p.cooldowns && p.cooldowns[s0.id] > now) || p.techFocus || p.waveRide);
-              let cost = 0;
-              try { cost = window.Entities.effectiveMpCost ? window.Entities.effectiveMpCost(p, s0.id) : (ab.mp || 0); } catch (e2) { cost = ab.mp || 0; }
-              if (!onCd && (p.mp || 0) >= cost) {
-                triggerHotbar(di);
-                try { G.attackCd = 0.25; } catch (e2) { }
-              } else {
-                // not ready: small throttle so the hold loop doesn't busy-spin
-                try { G.attackCd = 0.12; } catch (e2) { }
-              }
-              didSpellHold = true;
-            }
-          }
-        } catch (e) { didSpellHold = false; }
-        if (!didSpellHold) {
-        // sprint flurry: holding attack while sprinting swings faster.
-        // Speed rides the wielded weapon: lighter families flurry faster
-        // (dagger 0.14 > sword 0.18 > axe 0.22 > hammer 0.26; bows flurry
-        // like same-tier hammers), better tiers flurry faster
-        // (−0.02s per tierMult over 1), and Agility quickens every swing
-        // (+0.25% weapon speed per point, floored at 0.08s overall). Flurry
-        // swings cost a little stamina, so faster bursts burn out faster.
-        const flurry = wantSprint && (p.stamina || 0) > 0;
-        const flurryCd = flurryCadence(p);
-        // normal swings ride the weapon too: lighter families cycle faster,
-        // better tiers shave the wait (see Items.attackCadence).
-        let normalCd = 0.38;
-        try { if (window.Items && window.Items.attackCadence) normalCd = window.Items.attackCadence(p) || 0.38; } catch (e) { }
-        G.attackCd = flurry ? flurryCd : normalCd; tryMelee(p, false, false, flurry);
-        }
-      }
-      // hotbar: 10 slots on keys 1-9 + Space (same as ⚔️).
-      const hbN = (p.hotbar && p.hotbar.length) || window.CFG.HOTBAR_SIZE;
-      for (let i = 0; i < hbN; i++) {
-        const hk = keyForSlot(i);
-        if (G.keys[hk]) { G.keys[hk] = false; triggerHotbar(i); }
-      }
-      if (G.keys["e"]) { G.keys["e"] = false; doInteract(); }
-      if (G.keys["m"]) { G.keys["m"] = false; try { window.UI.toggleMap(); } catch (e) { } }
-      if (G.keys["j"]) { G.keys["j"] = false; try { window.UI.toggleQuests(); } catch (e) { } }
-      if (G.keys["q"]) { G.keys["q"] = false; doOffhandUse(); }
-      if (G.keys["p"]) { G.keys["p"] = false; try { window.UI.toggleParty(); } catch (e) { } }
-      if (G.keys["i"]) { G.keys["i"] = false; try { window.UI.toggleInv(); } catch (e) { } }
-      if (G.keys["c"]) { G.keys["c"] = false; try { window.UI.toggleChar(); } catch (e) { } }
-      if (G.keys["v"]) { G.keys["v"] = false; try { window.UI.toggleProfile(); } catch (e) { } }
-      if (G.keys["n"]) { G.keys["n"] = false; try { window.UI.toggleNotifLog(); } catch (e) { } }
-      if (G.keys["t"]) { G.keys["t"] = false; try { window.UI.togglePractice(); } catch (e) { } }
-      // world scale is fixed — zooming is left to the browser (Ctrl+/-,
-      // Ctrl+wheel, pinch). The -/=/0 keys are intentionally unbound.
-      G.keys["-"] = false; G.keys["_"] = false; G.keys["="] = false; G.keys["+"] = false; G.keys["0"] = false;
-    } else {
-      // Swallow one-shot presses made while the modal was open so nothing
-      // fires right after it closes. (keyup normally clears these, but a key
-      // pressed + released entirely while open never reaches the game layer.)
-      G.keys["e"] = false; G.keys["m"] = false; G.keys["p"] = false;
-      G.keys["j"] = false; G.keys["q"] = false; G.keys["t"] = false;
-      G.keys["i"] = false; G.keys["c"] = false; G.keys["v"] = false; G.keys["n"] = false;
-      G.keys["-"] = false; G.keys["_"] = false; G.keys["="] = false; G.keys["+"] = false; G.keys["0"] = false;
-      const hbN2 = (p.hotbar && p.hotbar.length) || window.CFG.HOTBAR_SIZE;
-      for (let i = 0; i < hbN2; i++) G.keys[keyForSlot(i)] = false;
-      G.mouse.down = false;
-    }
-
-    // camera
-    const zoom = viewZoom();
-    const targetX = p.x * TILE * zoom, targetY = p.y * TILE * zoom;
-    G.cam.x += (targetX - G.cam.x) * Math.min(1, dt * 6);
-    G.cam.y += (targetY - G.cam.y) * Math.min(1, dt * 6);
-
+  // Shared bolt step: clash, walls, hits, splash, hazard seeds.
+  // update() and Coliseum.frame() call the same body — no combat drift.
+  function tickProjectiles(dt) {
    // projectiles
    // opposing spell bolts meet mid-air first (power wins, ties die both)
    try { clashProjectiles(); } catch (e) { }
    for (const pr of G.projectiles) {
      if (pr.dead || pr.life <= 0) continue;
-     pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+     pr._px = pr.x; pr._py = pr.y;
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
       try {
         if (pr.layHazard === "line_of_fire" && pr.life > 0 && !pr.dead) {
           pr.layAcc = (pr.layAcc || 0) + dt;
@@ -19776,9 +23668,11 @@ function takeAltarBlessing() {
           const imp = projImpactTile(pr.x, pr.y);
           const gx = imp.gx, gy = imp.gy;
           const inD = !!(G.player && G.player.inDungeon && G.dungeon);
+          let _wallDmg = pr.dmg || 10;
+          try { if (practiceOneShotOn(pr.src)) _wallDmg = 30000000; } catch (e) {}
           if (inD) {
            if (G.dungeon && gx >= 0 && gy >= 0 && gx < G.dungeon.w && gy < G.dungeon.h && G.dungeon.tiles[gy * G.dungeon.w + gx] === dunWallT() && window.Buildings) {
-             if (!pr.visual) window.Buildings.damageDungeonWall(G.dungeon, gx, gy, pr.dmg || 10);
+             if (!pr.visual) window.Buildings.damageDungeonWall(G.dungeon, gx, gy, _wallDmg);
              addParticles(gx + 0.5, gy + 0.5, "#55556a", 6);
               try { spellBurst(gx + 0.5, gy + 0.5, pr); } catch (e2) { }
            }
@@ -19787,19 +23681,19 @@ function takeAltarBlessing() {
             if (window.CFG.TREE_TILES && window.CFG.TREE_TILES.has(t)) {
               // trees: spell-like bolts fell them, plain arrows merely stick
               if (!pr.visual && isSpellLikeProjectile(pr)) {
-                try { damageTreeAt(gx, gy, pr.dmg || 10, pr.src); } catch (e2) {}
+                try { damageTreeAt(gx, gy, _wallDmg, pr.src); } catch (e2) {}
                 try { spellBurst(gx + 0.5, gy + 0.5, pr); } catch (e3) { }
               }
             } else {
               if ((t === T.HOUSEWALL || t === T.STONEWALL || t === T.ROOF || t === T.WINDOW || t === T.LANTERN) && window.Buildings) {
-                if (!pr.visual) window.Buildings.damageOverworldWall(gx, gy, pr.dmg || 10);
+                if (!pr.visual) window.Buildings.damageOverworldWall(gx, gy, _wallDmg);
                 try { spellBurst(gx + 0.5, gy + 0.5, pr); } catch (e2) { }
               }
               // spells splinter furniture too; arrows merely stick
               if (!pr.visual && isSpellLikeProjectile(pr)) {
                 try {
                   if (window.Buildings && window.Buildings.furnitureAt && window.Buildings.furnitureAt(gx, gy)) {
-                    window.Buildings.damageFurnitureAt(gx, gy, pr.dmg || 10);
+                    window.Buildings.damageFurnitureAt(gx, gy, _wallDmg);
                   }
                 } catch (e2) {}
               }
@@ -19842,11 +23736,11 @@ function takeAltarBlessing() {
        }
      } catch (e) { }
      // friendly-fire aware: hits anyone who isn't the caster or its ally
-      const foes = allFighters().filter(f => f !== pr.src && f.hp > 0 && !isAlly(pr.src, f) && !(f.submerged && !f.corpse) && !isVoidHidden(f));
+      const foes = allFighters().filter(f => f !== pr.src && f.hp > 0 && !isAlly(pr.src, f) && !(f.submerged && !f.corpse && !canHitSubmerged(pr.abId || pr.move, f)) && !isVoidHidden(f));
       for (const f of (pr.visual ? [] : foes)) {
         const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
         if (fx == null) continue;
-        if (Math.hypot(fx - pr.x, fy - pr.y) < 0.55) {
+        if (segDist((pr._px != null ? pr._px : pr.x), (pr._py != null ? pr._py : pr.y), pr.x, pr.y, fx, fy) < fighterProjHitR(f, pr)) {
           // co-op pass-through: a player-faction shot pierces fellow heroes.
           // A stacked friend still takes its (PvP) wound, but the bolt keeps
           // flying so it still reaches the mob behind them. Mob-sourced shots
@@ -20027,7 +23921,7 @@ function takeAltarBlessing() {
             } catch (e) { }
             const wx = f.x ?? f.gx, wy = f.y ?? f.gy;
             if (wx == null) continue;
-            if (Math.hypot(wx - pr.x, wy - pr.y) < pr.waveR + 0.35) {
+            if (segDist((pr._px != null ? pr._px : pr.x), (pr._py != null ? pr._py : pr.y), pr.x, pr.y, wx, wy) < pr.waveR + 0.35 + fighterHazardExtra(f)) {
               pr.hit.push(f);
               try {
                 if ((f.isRemotePlayer || f.isRemoteProxy) && pr.hitHeroes) {
@@ -20038,6 +23932,17 @@ function takeAltarBlessing() {
               dealDamage(pr.src, f, pr.dmg, { status: pr.status || null, color: pr.color, magic: !!pr.magic, el: pr.el, fam: pr.fam });
             }
           }
+          // the foam chews the built world along its path too, like the
+          // rider's own wake (tickWaveRide) — throttled so each tile takes
+          // about one swing, not sixty per second. The crest is wide: chew
+          // the overlapped tiles (waveR + foe margin), not just the center.
+          try {
+            pr._structAcc = (pr._structAcc || 0) + dt;
+            if (pr._structAcc >= 0.25) {
+              pr._structAcc = 0;
+              damageStructuresRadius(pr.x, pr.y, Math.max(1, (pr.waveR || 1) + 0.35), Math.max(1, Math.round(pr.dmg || 10)), pr.src);
+            }
+          } catch (eS) { }
         } catch (e) { }
       }
     }
@@ -20057,6 +23962,308 @@ function takeAltarBlessing() {
     // spent bolts pop where they die (waves break foam at max range)
     for (const pr of G.projectiles) { if (pr.life <= 0 && !pr.dead && pr.boom) { try { spellBurst(pr.x, pr.y, pr); } catch (e) { } } }
     G.projectiles = G.projectiles.filter(pr => pr.life > 0);
+  }
+ function update(dt) {
+   const p = G.player;
+   G._updNo = (G._updNo || 0) + 1;
+   // lifetime clock for the Brawl-style profile card
+   try { if (p && p.hp > 0) p.playTime = (p.playTime || 0) + dt; } catch (e) { }
+    // bestiary sightings: every ~2s, beasts near the hero (plus owned tames) record as met
+    try {
+      G._bestAcc = (G._bestAcc || 0) + dt;
+      if (G._bestAcc > 2 && p && window.Entities && window.Entities.noteBestiarySeen) {
+        G._bestAcc = 0;
+        const ppx = p.x, ppy = p.y;
+        if (typeof ppx === "number" && typeof ppy === "number") {
+          for (const mm of G.mobs) {
+            try {
+              if (!mm || !mm.kind || mm.isShadowClone) continue;
+              const mx = (mm.x != null ? mm.x : mm.gx), my = (mm.y != null ? mm.y : mm.gy);
+              if (mx == null || my == null) continue;
+              if (Math.abs(mx - ppx) + Math.abs(my - ppy) < 24) window.Entities.noteBestiarySeen(p, mm.kind);
+            } catch (e2) { }
+          }
+          try { for (const tt of (p.tames || [])) if (tt && tt.kind) window.Entities.noteBestiarySeen(p, tt.kind); } catch (e2) { }
+        }
+      }
+    } catch (e) { }
+   try { if (window.MP && window.MP.tickInterp) window.MP.tickInterp(dt); } catch (e) { }
+   try { mpSyncAcc = (mpSyncAcc || 0) + dt; if (mpSyncAcc > 0.05) { mpSyncAcc = 0; try { if (window.MP && window.MP.syncSharedToGame) window.MP.syncSharedToGame(); } catch (ee) { } try { if (window.MP && window.MP.syncDungeonToGame) window.MP.syncDungeonToGame(); } catch (ee2) { } } } catch (e) {}
+   // shifting dungeons breathe every frame (telegraphs, currents, reverts)
+   try { dungeonShiftTick(dt); } catch (e) { }
+   // guild commissions: adventurer NPCs walk posted work, fight, turn in
+   try { if (window.Guild && window.Guild.tick) window.Guild.tick(dt); } catch (e) { }
+   const modalOpen = !!(window.UI && window.UI.isModalOpen && window.UI.isModalOpen());
+    // movement input (suspended while a modal is open)
+    let mx = 0, my = 0;
+    if (!modalOpen) {
+      if (G.keys["w"] || G.keys["arrowup"]) my -= 1;
+      if (G.keys["s"] || G.keys["arrowdown"]) my += 1;
+      if (G.keys["a"] || G.keys["arrowleft"]) mx -= 1;
+      if (G.keys["d"] || G.keys["arrowright"]) mx += 1;
+      if (G.joy.active) { mx += G.joy.x; my += G.joy.y; }
+    }
+    // Repeat watchdog: a physically-held key keeps sending keydown repeats, so
+    // a direction marked held with no key event for a while means the browser
+    // swallowed the keyup (native menu, dialog, devtools...) — release it so
+    // the hero stops instead of walking forever.
+    if ((mx || my) && !G.joy.active && performance.now() - (G.lastKeyT || 0) > 2000) {
+      for (const k of ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"]) G.keys[k] = false;
+      mx = 0; my = 0;
+    }
+    const ml = Math.hypot(mx, my);
+    if (ml > 1) { mx /= ml; my /= ml; }
+   const pFrozen = isFrozenEnt(p);
+    // tidal-wave riders are carried by the water, not by their own feet.
+    // Spell channels no longer root: everyone can move while gathering
+    // power — weapon attacks and further casts stay held until release.
+    // Diving Punch roots its own flurry: fists fly, feet stay planted.
+    // Stale session stamps (previous page load) read as still-rooted — Time
+    // heals them (a legitimate root lasts <=2s) instead of pinning the hero.
+    let pRootedNow = false;
+    try { pRootedNow = !!(p && window.Time.leftSec(p, "shallowRootUntil", 5) > 0); } catch (e) { pRootedNow = false; }
+    // An orphaned catch-pool (guard window died with the old page) pays out
+    // to nothing — drop it alongside a healed stale guard, never mid-window.
+    try {
+      if (p && p.shallowGuardUntil && window.Time.nowSec() - p.shallowGuardUntil < -10) {
+        p.shallowGuardUntil = 0; p.shallowGuardPool = 0;
+      }
+    } catch (e) { }
+    const pRooted = pFrozen || !!(p && p.waveRide) || pRootedNow;
+    if (pRooted) { mx = 0; my = 0; }
+    // a dead mount is dismounted at once (enforceMountRules lodges the body)
+    try {
+      const pl = G.player;
+      if (pl && pl.activeMountId) {
+        const dm = (pl.tames || []).find(t => t && t.id === pl.activeMountId);
+        if (!dm || !(dm.hp > 0)) { pl.activeMountId = null; pl.mounted = false; }
+      }
+    } catch (ee) {}
+    // face mouse if mouse recently moved, else movement dir
+    const moving = ml > 0.1;
+    // MP sleep vote: any step wakes you back up (bed E toggles, movement cancels)
+    try {
+      if (moving && window.MP && window.MP.M && window.MP.M.active && window.MP.M.sleeping) {
+        window.MP.setSleeping(false);
+        try { window.UI.toast("😴 You wake up.", 2500); } catch (e2) { }
+      }
+    } catch (e) { }
+    const onIce = !!(p.inDungeon && G.dungeon && tileAtGx(p.x, p.y) === T.ICE);
+    // stamina: sprinting drains, everything else regens after a short delay
+    try { ensureStamina(p); } catch (e) { }
+    let wantSprint = false;
+    // Sprint latch (hysteresis): starting costs 6 stamina, stopping only at
+    // 0. Without this, holding shift at ~1 stamina toggled 1.5x/1x every few
+    // frames — the hero visibly lurched and the camera + night light whipped
+    // with it, which reads as screen flicker while sprinting.
+    try {
+      const sKey = !!((G.keys && G.keys["shift"]) || (G.joy && G.joy.sprint));
+      const st = (p.stamina || 0);
+      if (G._sprintLatch) { if (!moving || pRooted || !sKey || st <= 0) G._sprintLatch = false; }
+      else if (moving && !pRooted && sKey && st > 6) G._sprintLatch = true;
+      wantSprint = !!G._sprintLatch;
+    } catch (e) { wantSprint = false; }
+    if (wantSprint) {
+      try {
+        p.stamina = Math.max(0, (p.stamina || 0) - 6 * dt);
+        p._stamDelay = performance.now() + 600;
+      } catch (e) { }
+    } else {
+      try {
+        if (performance.now() >= (p._stamDelay || 0)) {
+          const maxS = p.maxStamina || 100;
+          let stamB = 0;
+          try { if (window.Entities && window.Entities.staminaRegenBonus) stamB = window.Entities.staminaRegenBonus(p) || 0; } catch (e) { }
+          let stamRate = (5 + stamB);
+          // Werewolf Blood Fury: fury stamina (2.5/5/10/15/35% of max per second
+          // by tier) is added ON TOP of the normal regen, not in place of it.
+          try { if (window.Races && window.Races.werewolfStamFrac) { const wf = window.Races.werewolfStamFrac(p) || 0; if (wf > 0) stamRate += maxS * wf; } } catch (e) { }
+          if ((p.stamina || 0) < maxS) p.stamina = Math.min(maxS, (p.stamina || 0) + stamRate * dt);
+        }
+      } catch (e) { }
+    }
+    // exhausted legs can't sprint: bonus only while stamina remains
+    let sprintMul = 1;
+    try { sprintMul = wantSprint ? 1.5 : 1; } catch (e) { }
+    // intent velocity for the streaming lookahead (tiles/sec): the loader
+    // steers by where the hero is about to be, not where they were.
+    let moveSpdNow = 0;
+    if (moving) {
+      // dragging the hull over dry land is slow; on water she runs free
+      let sailMul = 1;
+      try { if (p.sailing && !p.inDungeon) sailMul = waterTile(tileAtGx(p.x, p.y)) ? 1 : 0.65; } catch (e) { }
+      let rideMul = 1;
+      try { rideMul = mountSpeedMult() || 1; } catch (e) {}
+      const spd = effSpd(p, p.spd * sprintMul * (window.Status && window.Status.slowMult ? window.Status.slowMult(p) : ((window.Time.liveMs(p.slowUntil, 60000)) ? 0.6 : 1))) * sailMul * rideMul;
+      // narrower body (0.24) + corner slip: doorways and smashed holes admit
+      // off-center approaches instead of demanding pixel alignment.
+      slideMoveGraded(p, mx * spd * dt, my * spd * dt, 0.24);
+      moveSpdNow = spd;
+      if (!G.mouse.aiming) p.faceAng = Math.atan2(my, mx);
+      if (onIce) { p.iceDx = mx; p.iceDy = my; p.iceGlide = 1; }
+      else { p.iceGlide = 0; }
+    } else if (onIce && !pRooted && (p.iceGlide || 0) > 0.12) {
+      // black ice: keep gliding after letting go, decaying fast
+      const spd = effSpd(p, p.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(p) : ((window.Time.liveMs(p.slowUntil, 60000)) ? 0.6 : 1)));
+      slideMove(p, (p.iceDx || 0) * spd * p.iceGlide * dt, (p.iceDy || 0) * spd * p.iceGlide * dt, 0.24);
+      moveSpdNow = spd * (p.iceGlide || 0);
+      p.iceGlide *= Math.pow(0.12, dt);
+      try { if (Math.random() < 0.3) addParticles(p.x, p.y + 0.3, "#cfeaff", 1); } catch (e) { }
+    } else {
+      p.iceGlide = 0;
+    }
+    // publish intent velocity for the streaming lookahead + rescue: a fast
+    // hero's ground must bake ahead of their feet, not behind them.
+    try {
+      G._sMove = {
+        dx: moving ? mx : ((p.iceGlide || 0) > 0.12 ? (p.iceDx || 0) : 0),
+        dy: moving ? my : ((p.iceGlide || 0) > 0.12 ? (p.iceDy || 0) : 0),
+        spd: moveSpdNow
+      };
+    } catch (e) { }
+    // fast-walk guard: if freshly baked ground landed impassable underfoot
+    // (a frame of overrun before the lookahead caught up), step to nearby
+    // open ground instead of standing stranded inside it. Any legal medium
+    // counts as fine — feet, hull, swim, lava or both.
+    try {
+      if (!p.inDungeon && G.mode === "playing" && chunkAt(p.x, p.y)) {
+        if (!walkableR(p.x, p.y, 0.24) && !walkableSailR(p.x, p.y, 0.24) && !walkableLavaR(p.x, p.y, 0.24) && !walkableAmphibR(p.x, p.y, 0.24)) {
+          const s = nearWalkable(p.x, p.y);
+          if (s && (s.x !== p.x || s.y !== p.y)) {
+            try { if (walkable(s.x, s.y)) { p.x = s.x; p.y = s.y; } } catch (e2) { }
+          }
+        }
+      }
+    } catch (e) { }
+    // mouse aim
+    if (G.mouse.aiming) {
+      const rect = window.GameCanvas ? window.GameCanvas.getBoundingClientRect() : { left: 0, top: 0, width: 800, height: 600 };
+      const cx = rect.width / 2, cyy = rect.height / 2;
+      p.faceAng = Math.atan2(G.mouse.y - cyy, G.mouse.x - cx);
+    }
+    // tidal-wave ride: the water moves the hero (after aim, so the wave wins)
+    try { if (p.waveRide) tickWaveRide(p, dt); } catch (e) { }
+    // raking energy beam: follow-up pulses land on schedule (caster stays free)
+    try { if (p.beamSweep) tickBeamSweep(p); } catch (e) { }
+    // whirlpool grip: slow water near a whirlpool mouth drags the hero in
+    try { whirlpoolPull(p, dt); } catch (e) { }
+    // apex lair auras: hail, miasma, stormwalls — the warning ring around ancients
+    try { tickApexAuras(dt); } catch (e) { }
+    // v16 hell fiend mechanics (frenzy/charm/summon/fire aura)
+    try { hellMobTick(dt); } catch (e) { }
+    // v19 Supreme Overlord's Castle garrison (hell heart elite muster)
+    try { hellCastleTick(); } catch (e) { }
+    // stale feint chains fade: unspent dashes don't bank forever — the
+    // cooldown starts as the window lapses instead of on the last dash
+    try {
+      if (p.feint && performance.now() >= (p.feint.until || 0)) {
+        p.feint = null;
+        const cdF = (() => { try { return window.Entities.effectiveCooldown(p, "feint_attack"); } catch (e2) { const abF = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES.feint_attack) || {}; return abF.cd || 18; } })();
+        p.cooldowns = p.cooldowns || {};
+        p.cooldowns.feint_attack = performance.now() / 1000 + cdF;
+        if (p === G.player) { try { window.UI.updateHUD(); window.UI.updateHotbar(); } catch (e2) { } }
+      }
+    } catch (e) { }
+    try { if (window.Status) window.Status.tick(p, dt, dealDamage); } catch (e) { }
+    // burn dot (the living only — a corpse keeps its embers until the wake-up
+    // cleanse, but they can't kill it twice or re-fire the death path)
+    if (p.hp > 0 && p.burnUntil && performance.now() < p.burnUntil) {
+      // kinnatma burn immunity: flat embers leave no mark (status still shows;
+      // every second burned still stirs +1 surge stack via kinnaTick)
+      let pBurnImm = false;
+      try { pBurnImm = !!(window.Races && window.Races.kinnatmaIgnoresBurn && window.Races.kinnatmaIgnoresBurn(p)); } catch (eB) {}
+      if (!pBurnImm) {
+        p.burnTick = (p.burnTick || 0) + dt;
+        if (p.burnTick > 0.8) { p.burnTick = 0; p.hp -= 2; if (p.hp <= 0) { p.hp = 0; onKill(null, p); return; } }
+      }
+    }
+    // attack cd
+    G.attackCd -= dt;
+    if (!modalOpen) {
+      if ((G.mouse.down) && G.attackCd <= 0 && p.hp > 0 && !pFrozen && !p.waveRide) {
+        // Left-click hold respects the default slot: a bound non-technique
+        // spell casts (quiet readiness check, so holding never spams
+        // "recharging" toasts); anything else swings as before. Hotkeys never
+        // move the default — only 🎒 Inventory sets a spell default.
+        let didSpellHold = false;
+        try {
+          const di = (window.Items && window.Items.getDefaultWeaponSlot) ? window.Items.getDefaultWeaponSlot(p) : 0;
+          const s0 = p.hotbar && p.hotbar[di];
+          if (s0 && s0.kind === "ability" && (p.abilities || []).includes(s0.id)) {
+            const ab = (window.CFG && window.CFG.ABILITIES && window.CFG.ABILITIES[s0.id]) || null;
+            if (ab && ab.kind !== "technique" && ab.kind !== "shallow") {
+              const now = performance.now() / 1000;
+              const onCd = !!((p.cooldowns && p.cooldowns[s0.id] > now) || p.techFocus || p.waveRide);
+              let cost = 0;
+              try { cost = window.Entities.effectiveMpCost ? window.Entities.effectiveMpCost(p, s0.id) : (ab.mp || 0); } catch (e2) { cost = ab.mp || 0; }
+              if (!onCd && (p.mp || 0) >= cost) {
+                triggerHotbar(di);
+                try { G.attackCd = 0.25; } catch (e2) { }
+              } else {
+                // not ready: small throttle so the hold loop doesn't busy-spin
+                try { G.attackCd = 0.12; } catch (e2) { }
+              }
+              didSpellHold = true;
+            }
+          }
+        } catch (e) { didSpellHold = false; }
+        if (!didSpellHold) {
+        // sprint flurry: holding attack while sprinting swings faster.
+        // Speed rides the wielded weapon: lighter families flurry faster
+        // (dagger 0.14 > sword 0.18 > axe 0.22 > hammer 0.26; bows flurry
+        // like same-tier hammers), better tiers flurry faster
+        // (−0.02s per tierMult over 1), and Agility quickens every swing
+        // (+0.05% weapon speed per point, floored at 0.08s overall). Flurry
+        // swings cost a little stamina, so faster bursts burn out faster.
+        const flurry = wantSprint && (p.stamina || 0) > 0;
+        const flurryCd = flurryCadence(p);
+        // normal swings ride the weapon too: lighter families cycle faster,
+        // better tiers shave the wait (see Items.attackCadence).
+        let normalCd = 0.38;
+        try { if (window.Items && window.Items.attackCadence) normalCd = window.Items.attackCadence(p) || 0.38; } catch (e) { }
+        G.attackCd = flurry ? flurryCd : normalCd; tryMelee(p, false, false, flurry);
+        }
+      }
+      // hotbar: 10 slots on keys 1-9 + Space (same as ⚔️).
+      const hbN = (p.hotbar && p.hotbar.length) || window.CFG.HOTBAR_SIZE;
+      for (let i = 0; i < hbN; i++) {
+        const hk = keyForSlot(i);
+        if (G.keys[hk]) { G.keys[hk] = false; triggerHotbar(i); }
+      }
+      if (G.keys["e"]) { G.keys["e"] = false; doInteract(); }
+      if (G.keys["m"]) { G.keys["m"] = false; try { window.UI.toggleMap(); } catch (e) { } }
+      if (G.keys["j"]) { G.keys["j"] = false; try { window.UI.toggleQuests(); } catch (e) { } }
+      if (G.keys["q"]) { G.keys["q"] = false; doOffhandUse(); }
+      if (G.keys["p"]) { G.keys["p"] = false; try { window.UI.toggleParty(); } catch (e) { } }
+      if (G.keys["i"]) { G.keys["i"] = false; try { window.UI.toggleInv(); } catch (e) { } }
+      if (G.keys["c"]) { G.keys["c"] = false; try { window.UI.toggleChar(); } catch (e) { } }
+      if (G.keys["v"]) { G.keys["v"] = false; try { window.UI.toggleProfile(); } catch (e) { } }
+      if (G.keys["n"]) { G.keys["n"] = false; try { window.UI.toggleNotifLog(); } catch (e) { } }
+      if (G.keys["t"]) { G.keys["t"] = false; try { window.UI.togglePractice(); } catch (e) { } }
+      // world scale is fixed — zooming is left to the browser (Ctrl+/-,
+      // Ctrl+wheel, pinch). The -/=/0 keys are intentionally unbound.
+      G.keys["-"] = false; G.keys["_"] = false; G.keys["="] = false; G.keys["+"] = false; G.keys["0"] = false;
+    } else {
+      // Swallow one-shot presses made while the modal was open so nothing
+      // fires right after it closes. (keyup normally clears these, but a key
+      // pressed + released entirely while open never reaches the game layer.)
+      G.keys["e"] = false; G.keys["m"] = false; G.keys["p"] = false;
+      G.keys["j"] = false; G.keys["q"] = false; G.keys["t"] = false;
+      G.keys["i"] = false; G.keys["c"] = false; G.keys["v"] = false; G.keys["n"] = false;
+      G.keys["-"] = false; G.keys["_"] = false; G.keys["="] = false; G.keys["+"] = false; G.keys["0"] = false;
+      const hbN2 = (p.hotbar && p.hotbar.length) || window.CFG.HOTBAR_SIZE;
+      for (let i = 0; i < hbN2; i++) G.keys[keyForSlot(i)] = false;
+      G.mouse.down = false;
+    }
+
+    // camera: rigid 1:1 follow, centered on the hero. No lookahead, no
+    // smoothing — the view moves exactly with the player.
+    const zoom = viewZoom();
+    G.cam.x = p.x * TILE * zoom;
+    G.cam.y = p.y * TILE * zoom;
+
+    tickProjectiles(dt);
+
     try { tickHazards(dt); } catch (e) { }
     try { tickOrbs(dt); } catch (e) { }
     try { tickPlagues(dt); } catch (e) { }
@@ -20064,7 +24271,24 @@ function takeAltarBlessing() {
     try { tickSpellChannel(G.player); } catch (e) { }
 
    // mobs AI
+   const _baseDt = dt;
+   let _mobLi = -1;
+   let _mobLodR2 = 400;
+   try {
+     const _lz = (typeof viewZoom === "function" ? viewZoom() : 1) || 1;
+     const _lcv = (typeof window !== "undefined" && window.GameCanvas) ? window.GameCanvas : null;
+     const _lCw = (_lcv && _lcv.clientWidth > 0) ? _lcv.clientWidth : 960;
+     const _lCh = (_lcv && _lcv.clientHeight > 0) ? _lcv.clientHeight : 600;
+     const _lTs = TILE * _lz;
+     if (_lTs > 0) {
+       const _lHw = _lCw / (2 * _lTs), _lHh = _lCh / (2 * _lTs);
+       const _lR = Math.sqrt(_lHw * _lHw + _lHh * _lHh) + 6;
+       const _lRf = Math.max(20, _lR);
+       _mobLodR2 = _lRf * _lRf;
+     }
+   } catch (e) {}
    for (const m of G.mobs) {
+      _mobLi++;
       if (m.hp <= 0) continue;
       // multiplayer replica: owned/simulated by another client — glide to its
       // network target, tick statuses, but run no local AI/attacks/movement
@@ -20080,11 +24304,40 @@ function takeAltarBlessing() {
          } catch (e) { }
          continue;
       }
-      try { if (window.Status) window.Status.tick(m, dt, dealDamage); } catch (e) { }
+      let _lodK = 0;
+      try {
+        const _mex = (m.x != null ? m.x : m.gx), _mey = (m.y != null ? m.y : m.gy);
+        if (_mex != null && _mey != null && p && p.x != null && p.y != null) {
+          const _mdx = _mex - p.x, _mdy = _mey - p.y;
+          if ((_mdx * _mdx + _mdy * _mdy) > _mobLodR2 && m.kind !== "mirage_dancer" && !m._goddessMock && !isBossEnt(m)) {
+            if (((G._updNo + _mobLi) & 3) !== 0) continue;
+            _lodK = 4;
+          }
+        }
+      } catch (e) { _lodK = 0; }
+      let mdt = _lodK ? _baseDt * _lodK : _baseDt;
+      try { if (window.Status) window.Status.tick(m, mdt, dealDamage); } catch (e) { }
       if (m.hp <= 0) continue;
+      // mock-battle courtesy (goddess only — other bosses show no such
+      // mercy): while the hero has any modal open (chat, inventory,
+      // party, map, …) she holds fire AND feet — no strikes, spells,
+      // arts, heals or closing. Target kept (she waits, doesn't
+      // forget). Cooldowns are timestamp-based so she's simply ready
+      // when you return; party/tames at her side keep fighting.
+      // (m._goddessMock first: isModalOpen walks ~25 DOM nodes, so it
+      // must only run for her, never for every mob every tick.)
+      try {
+        if (m._goddessMock && window.UI && window.UI.isModalOpen && window.UI.isModalOpen()) continue;
+      } catch (e) { }
+      // v29 Mirage Dancer pursuit: overworld stalkers fold through the air
+      // to the hero's side; handled ticks (dead hero, delving hero) skip the
+      // normal hunt AI below — she waits, she does not wander off.
+      try { if (m.kind === "mirage_dancer" && window.Mirage && window.Mirage.stalkerTick(m, mdt)) continue; } catch (e) { }
       // tidal-wave riders (taught party beasts can't learn it, but be safe):
       // the water moves them — skip the rest of the AI while it does
-      try { if (m.waveRide && tickWaveRide(m, dt)) continue; } catch (e) { }
+      try { if (m.waveRide && tickWaveRide(m, mdt)) continue; } catch (e) { }
+      // raking energy beam: follow-up pulses land on schedule (caster stays free)
+      try { if (m.beamSweep) tickBeamSweep(m); } catch (e) { }
       // channeled spells hold attacks/casts until release — the caster
       // can still move (tick fires the release; tryMelee/shootBow/
       // castAbility hold the attacks while techFocus lives)
@@ -20111,7 +24364,7 @@ function takeAltarBlessing() {
             try { DIVE0 = (window.CFG && window.CFG.DIVE) || null; } catch (e2) { }
             m.diveT = (DIVE0 && DIVE0.SURFACE_MIN) || 8;
           }
-          m.diveT = (m.diveT == null ? 6 : m.diveT) - dt;
+          m.diveT = (m.diveT == null ? 6 : m.diveT) - mdt;
           if (m.diveT <= 0) {
             if (!m.submerged && !inMedium) {
               // surfaced with nowhere to dive (beached kelpie, wading
@@ -20119,6 +24372,8 @@ function takeAltarBlessing() {
               m.diveT = 2 + Math.random() * 2;
             } else {
               m.submerged = !m.submerged;
+              // re-arm the breach maw: the next wound needs a fresh resurface
+              if (m.submerged && (m.kind === "ground_dragon" || m.kind === "leviathan")) m.breachSpent = false;
               let DIVE = null;
               try { DIVE = (window.CFG && window.CFG.DIVE) || null; } catch (e2) { }
               const sMin = (DIVE && DIVE.SURFACE_MIN) || 8, sMax = (DIVE && DIVE.SURFACE_MAX) || 14;
@@ -20145,6 +24400,62 @@ function takeAltarBlessing() {
                   try { if (!burrower && !lavaD) spawnDiveBubbles(m.x, m.y, 6, false); } catch (eB3) {}
                 }
               } catch (e2) { }
+              // ground dragon maw: breaching under prey chews 15% max HP +
+              // 3s stun (greater-mimic grade, unavoidable at point blank).
+              // Strictly once per resurfacing (breachSpent): to wound again
+              // it must dig and resurface again — the cycle repeats.
+              try {
+                if (!m.submerged && m.kind === "ground_dragon" && !m.corpse && m.hp > 0) {
+                  if (!m.breachSpent) {
+                    m.breachSpent = true;
+                  let struck = false;
+                  for (const f of allFighters()) {
+                    if (!f || f === m || f.hp <= 0 || f.corpse) continue;
+                    try { if (isAlly(m, f)) continue; } catch (eA) { continue; }
+                    const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+                    if (fx == null || Math.hypot(fx - m.x, fy - m.y) > 1.7) continue;
+                    const dmg = Math.max(1, Math.round((f.maxHp || f.hp || 10) * 0.15));
+                    f.hp -= dmg;
+                    try { addDmgNum(fx, fy - 0.8, dmg, "#c9a86a"); } catch (eD2) {}
+                    try { if (window.Status) window.Status.apply(f, "stun", { duration: 3, srcName: m.name }); } catch (eS2) {}
+                    try { if (f.hp <= 0) { f.hp = 0; onKill(m, f); } } catch (eK) {}
+                    struck = true;
+                  }
+                  if (struck) {
+                    try { window.UI.toast(`🪨 The ${m.name}'s maw closes around prey!`, 2600); } catch (eT) {}
+                    try { addParticles(m.x, m.y, "#8a6a3a", 16); } catch (eP) {}
+                  }
+                  } // breachSpent spent whether or not prey was in range
+                  m.diveT = 4 + Math.random() * 3;
+                }
+              } catch (eG) { }
+              // leviathan breach: the deep rises under prey — 15% max HP +
+              // 3s stun (same grade as the ground-dragon maw), strictly once
+              // per resurfacing (breachSpent; re-armed only by diving again).
+              try {
+                if (!m.submerged && m.kind === "leviathan" && !m.corpse && m.hp > 0) {
+                  if (!m.breachSpent) {
+                    m.breachSpent = true;
+                  let struckL = false;
+                  for (const f of allFighters()) {
+                    if (!f || f === m || f.hp <= 0 || f.corpse) continue;
+                    try { if (isAlly(m, f)) continue; } catch (eA2) { continue; }
+                    const fx = f.x ?? f.gx, fy = f.y ?? f.gy;
+                    if (fx == null || Math.hypot(fx - m.x, fy - m.y) > 2.2) continue;
+                    const dmg = Math.max(1, Math.round((f.maxHp || f.hp || 10) * 0.15));
+                    f.hp -= dmg;
+                    try { addDmgNum(fx, fy - 0.8, dmg, "#7fc4ff"); } catch (eD3) {}
+                    try { if (window.Status) window.Status.apply(f, "stun", { duration: 3, srcName: m.name }); } catch (eS3) {}
+                    try { if (f.hp <= 0) { f.hp = 0; onKill(m, f); } } catch (eK2) {}
+                    struckL = true;
+                  }
+                  if (struckL) {
+                    try { window.UI.toast(`🌊 The ${m.name} breaches beneath its prey!`, 2600); } catch (eT3) {}
+                    try { addParticles(m.x, m.y, "#2b6fd4", 16); } catch (eP3) {}
+                  }
+                  } // spent whether or not prey was in range
+                }
+              } catch (eL) { }
             }
           }
           // submerged hunters glide toward prey but can't be hit and can't hit
@@ -20153,7 +24464,7 @@ function takeAltarBlessing() {
               let px = G.player.x, py = G.player.y;
               const dx = px - m.x, dy = py - m.y, d = Math.hypot(dx, dy) || 1;
               if (d > 2 && d < 24) {
-                const sp = effSpd(m, m.spd * 0.55) * dt;
+                const sp = effSpd(m, m.spd * 0.55) * mdt;
                 const nx = m.x + dx / d * sp, ny = m.y + dy / d * sp;
                 if (mobSwimWalk(m, nx, m.y)) m.x = nx;
                 if (mobSwimWalk(m, m.x, ny)) m.y = ny;
@@ -20161,7 +24472,7 @@ function takeAltarBlessing() {
               // ambient dive trail: a surface bubble every ~0.6s while gliding
               // underwater, so submerged hunters read as alive, not static
               try {
-                if (!isBurrowerKind(m.kind) && Math.random() < dt * 1.6) {
+                if (!isBurrowerKind(m.kind) && Math.random() < mdt * 1.6) {
                   let lavaT = false;
                   try { lavaT = isLavaBornKind(m.kind); } catch (eL) {}
                   if (G.player && Math.hypot(m.x - G.player.x, m.y - G.player.y) < 24) {
@@ -20184,10 +24495,10 @@ function takeAltarBlessing() {
       // strafe with breath while they circle. Wild only: tames, party
       // beasts and yielding offers stay grounded with you.
       try {
-        if ((m.kind === "peak_dragon" || m.kind === "divine_dragon" || m.kind === "frostwyrm") && !m.corpse && m.hp > 0 && !m.isTame && !m.inParty && !m.tameOffer) {
+        if ((m.kind === "peak_dragon" || m.kind === "divine_dragon" || m.kind === "frostwyrm" || m.kind === "black_dragon" || m.kind === "bone_dragon" || m.kind === "void_dragon" || m.kind === "cloud_dragon") && !m.corpse && m.hp > 0 && !m.isTame && !m.inParty && !m.tameOffer) {
           const engaged = !!(G.player && G.player.hp > 0 && Math.hypot((G.player.x ?? 0) - m.x, (G.player.y ?? 0) - m.y) < 20);
           if (m.airborne) {
-            m.airT = (m.airT == null ? 5 : m.airT) - dt;
+            m.airT = (m.airT == null ? 5 : m.airT) - mdt;
             // glide toward the prey, over walls and water alike — it flies
             try {
               const px = G.player.x, py = G.player.y;
@@ -20195,7 +24506,7 @@ function takeAltarBlessing() {
               if (dd > 2 && dd < 26) {
                 let sp = 3;
                 try { sp = effSpd(m, (m.spd || 4) * 0.6); } catch (e2) { }
-                let nx = m.x + dx / dd * sp * dt, ny = m.y + dy / dd * sp * dt;
+                let nx = m.x + dx / dd * sp * mdt, ny = m.y + dy / dd * sp * mdt;
                 try {
                   if (G.player.inDungeon && G.dungeon) {
                     nx = Math.max(1, Math.min(G.dungeon.w - 2, nx));
@@ -20208,10 +24519,10 @@ function takeAltarBlessing() {
             // strafing breath while circling (no melee up there — it swoops
             // back down to claw; landing needs footing, else it circles on)
             try {
-              m.airBreathT = (m.airBreathT == null ? 1.5 : m.airBreathT) - dt;
+              m.airBreathT = (m.airBreathT == null ? 1.5 : m.airBreathT) - mdt;
               if (m.airBreathT <= 0 && engaged) {
                 m.airBreathT = 2.5 + Math.random() * 1.5;
-                const bk = m.kind === "divine_dragon" ? (Math.random() < 0.5 ? "whiteout" : "smite") : m.kind === "frostwyrm" ? (Math.random() < 0.5 ? "glacier" : "frostbite") : (Math.random() < 0.5 ? "immolate" : "fireball");
+                const bk = m.kind === "divine_dragon" ? (Math.random() < 0.5 ? "whiteout" : "smite") : m.kind === "frostwyrm" ? (Math.random() < 0.5 ? "glacier" : "frostbite") : m.kind === "black_dragon" ? (Math.random() < 0.5 ? "immolate" : "fireball") : m.kind === "bone_dragon" ? "glacier" : m.kind === "void_dragon" ? "thunder_hex" : m.kind === "cloud_dragon" ? "frostbite" : (Math.random() < 0.5 ? "immolate" : "fireball");
                 try { if ((m.abilities || []).includes(bk)) castAbility(m, bk); } catch (eB2) { }
               }
             } catch (eB) { }
@@ -20238,7 +24549,7 @@ function takeAltarBlessing() {
             }
             if (m.airborne) continue;
           } else {
-            m.airT = (m.airT == null ? 12 + Math.random() * 8 : m.airT) - dt;
+            m.airT = (m.airT == null ? 12 + Math.random() * 8 : m.airT) - mdt;
             if (m.airT <= 0) {
               m.airT = 18 + Math.random() * 10;
               if (engaged && !m.submerged && !m.voidHidden && !m.waveRide) {
@@ -20257,7 +24568,7 @@ function takeAltarBlessing() {
         }
       } catch (e) { }
       // ---- boss mechanics: enrage + each warlord's unique trick ----
-      try { if (m.isBoss && !m.corpse && m.hp > 0) bossTick(m, dt); } catch (e) {}
+      try { if (m.isBoss && !m.corpse && m.hp > 0) bossTick(m, mdt); } catch (e) {}
       // v19 dormant Peter: intro modal owns him — no hunt/move/cast until he wakes.
       try { if (m.kind === "peter_the_fallen" && m.peterDormant) continue; } catch (e) {}
       // ---- leviathans + hydras: flood the deep, then dive it ----
@@ -20270,7 +24581,7 @@ function takeAltarBlessing() {
       // dodge by diving, drakes by flying (see dragon flight above).
       try {
         if (m.kind === "leviathan" && !m.corpse && m.hp > 0 && G.dungeon) {
-          m.tentT = (m.tentT == null ? 6 : m.tentT) - dt;
+          m.tentT = (m.tentT == null ? 6 : m.tentT) - mdt;
           if (m.tentT <= 0) {
             m.tentT = m.bossEnraged ? 5 + Math.random() * 3 : 9 + Math.random() * 6;
             try {
@@ -20279,7 +24590,7 @@ function takeAltarBlessing() {
             } catch (e2) { }
           }
           if (!m.submerged) {
-            m.boltT = (m.boltT == null ? 4 : m.boltT) - dt;
+            m.boltT = (m.boltT == null ? 4 : m.boltT) - mdt;
             if (m.boltT <= 0) {
               m.boltT = m.bossEnraged ? 2.5 + Math.random() * 2.5 : 5 + Math.random() * 5;
               try { leviathanStrike(m); } catch (e2) { }
@@ -20292,7 +24603,7 @@ function takeAltarBlessing() {
         const floodKind = m.kind === "leviathan" || m.kind === "hydra_broodmother" || m.kind === "mire_hydra";
         if (floodKind && !m.corpse && m.hp > 0 && G.dungeon && G.dungeon.tiles) {
           const big = m.kind === "leviathan";
-          m.floodT = (m.floodT == null ? (big ? 12 + Math.random() * 8 : 9 + Math.random() * 7) : m.floodT) - dt;
+          m.floodT = (m.floodT == null ? (big ? 12 + Math.random() * 8 : 9 + Math.random() * 7) : m.floodT) - mdt;
           if (m.floodT <= 0) {
             m.floodT = big ? 26 + Math.random() * 14 : 18 + Math.random() * 10;
             try {
@@ -20313,6 +24624,8 @@ function takeAltarBlessing() {
             try {
               if (!m.submerged && !m.airborne && diverInMedium(m.kind, m.x, m.y)) {
                 m.submerged = true;
+                // flood-dives re-arm the breach maw like normal dives do
+                if (m.kind === "leviathan") m.breachSpent = false;
                 let DV = null;
                 try { DV = (window.CFG && window.CFG.DIVE) || null; } catch (eD) { }
                 const dMin = (DV && DV.DIVE_MIN) || 6, dMax = (DV && DV.DIVE_MAX) || 12;
@@ -20335,8 +24648,11 @@ function takeAltarBlessing() {
           m.targetId = null; m.targetRef = null; m.hostileUntil = 0; m.aggro = false;
         }
       } catch (e) { }
-      if (m.burnUntil && performance.now() < m.burnUntil) {
-        m.burnTick = (m.burnTick || 0) + dt;
+      // kinnatma burn immunity: flat embers leave no mark on bearers
+      let mBurnImm = false;
+      try { mBurnImm = !!(window.Races && window.Races.kinnatmaIgnoresBurn && window.Races.kinnatmaIgnoresBurn(m)); } catch (eB) {}
+      if (m.burnUntil && performance.now() < m.burnUntil && !mBurnImm) {
+        m.burnTick = (m.burnTick || 0) + mdt;
         if (m.burnTick > 0.8) {
           m.burnTick = 0;
           // Ring of Mercy: embers laid by the wearer never finish the victim
@@ -20350,27 +24666,29 @@ function takeAltarBlessing() {
               }
             } catch (e2) { }
           }
-          m.hp -= 3; addDmgNum(m.x, m.y, 3, "#ff7b2e"); if (m.hp <= 0) { m.hp = 0; onKill(G.player, m); continue; }
+          let _mbd = 3;
+          m.hp -= _mbd; addDmgNum(m.x, m.y, _mbd, "#ff7b2e"); if (m.hp <= 0) { m.hp = 0; onKill(G.player, m); continue; }
         }
       }
       // bosses channel deeper reserves (late horrors cast far more often)
       const regenRate = m.isBoss ? 0.055 : 0.03;
-      m.mp = Math.min(m.maxMp, (m.mp || 0) + m.maxMp * regenRate * dt);
+      m.mp = Math.min(m.maxMp, (m.mp || 0) + m.maxMp * regenRate * mdt);
       // warlord breath: sprinting, flurries and parries tire the guard —
       // standing off restores it (same 20/s beat as the hero's rest)
       try {
         if (isBossEnt(m)) {
           ensureStamina(m);
           if (performance.now() >= (m._stamDelay || 0) && (m.stamina || 0) < (m.maxStamina || 100)) {
-            m.stamina = Math.min(m.maxStamina || 100, (m.stamina || 0) + 20 * dt);
+            m.stamina = Math.min(m.maxStamina || 100, (m.stamina || 0) + 20 * mdt);
           }
         }
       } catch (e) { }
       m.cooldowns = m.cooldowns || {}; m.buffs = m.buffs || {};
-      m.atkCd = (m.atkCd || 0) - dt;
+      m.atkCd = (m.atkCd || 0) - mdt;
       if (isFrozenEnt(m)) continue;
-      try { if (heavenSereneTick(m, dt)) continue; } catch (eHv) {}
-      try { if (m.kind === "voidstalker" && !m.corpse && m.hp > 0 && voidstalkerTick(m, dt)) continue; } catch (e) {}
+      try { if (heavenSereneTick(m, mdt)) continue; } catch (eHv) {}
+      try { if (m.kind === "voidstalker" && !m.corpse && m.hp > 0 && voidstalkerTick(m, mdt)) continue; } catch (e) {}
+      try { dragonMechTick(m, mdt); } catch (e2) { }
       let tgt = resolveTarget(m);
       let td = tgt ? Math.hypot((tgt.x ?? tgt.gx) - m.x, (tgt.y ?? tgt.gy) - m.y) : 1e9;
       // passive stock (demon warden, grazers, heaven serenities) never hunts
@@ -20380,8 +24698,10 @@ function takeAltarBlessing() {
       // the docile drift further down only covered the found-nobody case.)
       let passiveStock = false;
       try { const pt0 = (window.CFG.MOB_TEMPLATES || {})[m.kind]; passiveStock = !!(pt0 && (pt0.passive || pt0.docile)); } catch (e) { }
-      if (!tgt || tgt.hp <= 0 || td > 20) { m.targetId = null; m.targetRef = null; tgt = null; if (passiveStock) { m.hostileUntil = 0; m.aggro = false; } }
-      if (!tgt && !passiveStock) {
+      // v29: a hostile Mirage Dancer is never forgiven — the template stays
+      // passive (so she starts serene), but her saga flag keeps the grudge.
+      if (!tgt || tgt.hp <= 0 || td > 20) { m.targetId = null; m.targetRef = null; tgt = null; if (passiveStock && !m.mirageHostile) { m.hostileUntil = 0; m.aggro = false; } }
+      if (!tgt && (!passiveStock || m.mirageHostile)) {
         // hunt: nearest fighter within sight (blinded mobs barely see).
         // Charm diplomat's stride: a charming hero's whole party is noticed later.
         let sight = (window.Status ? window.Status.sightRange(m, 9) : 9);
@@ -20401,7 +24721,7 @@ function takeAltarBlessing() {
           // tremorsense: the unseen edge hides you from weak sentries, but old
           // horrors (lv20+ / bosses) smell you anyway and hold their grudge.
           try {
-            if (e.buffs && e.buffs.unseenUntil && performance.now() < e.buffs.unseenUntil) {
+            if (e.buffs && e.buffs.unseenUntil && window.Time.liveMs(e.buffs.unseenUntil, 60000)) {
               const mlv = (m.lv | 0) || 1;
               const mboss = !!(m.isBoss || (window.CFG.BOSS_KINDS || []).includes(m.kind));
               if (!(mboss || mlv >= 20) && d >= 1.6) return;
@@ -20443,15 +24763,18 @@ function takeAltarBlessing() {
         } else {
           // infighting: lonely hungry mobs sometimes turn on a nearby mob —
           // never their own holding (garrison + warlord hold fire).
+          // v29: the calm Dancer is never infight prey — she only fights
+          // once the hero engages her.
           let mb = null, md = 5;
           for (const o of G.mobs) {
             if (o === m || o.hp <= 0) continue;
             try { if (o.tameOffer) continue; } catch (e) { }
+            try { if (o.kind === "mirage_dancer" && o.mirageCalm && !o.mirageHostile) continue; } catch (e) { }
             try { if (isAlly(m, o)) continue; } catch (e) { }
             const d = Math.hypot(o.x - m.x, o.y - m.y);
             if (d < md) { md = d; mb = o; }
           }
-          if (mb && Math.random() < dt * 0.25) {
+          if (mb && Math.random() < mdt * 0.25) {
             tgt = mb; td = md;
             m.targetId = mb.id; m.targetRef = mb; m.hostileUntil = performance.now() + 10000; m.aggro = true;
             try { addDmgNum(m.x, m.y - 0.5, "!", "#ff9d2e"); } catch (e) { }
@@ -20465,16 +24788,19 @@ function takeAltarBlessing() {
         // burning stamina exactly like the hero's Shift-sprint does
         let bSprint = false;
         try {
-          if (isBossEnt(m) && td > 3.5 && (m.stamina || 0) > 1 && !(performance.now() < (m.slowUntil || 0))) {
+          if (isBossEnt(m) && td > 3.5 && (m.stamina || 0) > 1 && !(window.Time.liveMs(m.slowUntil, 60000))) {
             ensureStamina(m);
             if ((m.stamina || 0) > 1) {
-              m.stamina = Math.max(0, (m.stamina || 0) - 6 * dt);
+              m.stamina = Math.max(0, (m.stamina || 0) - 6 * mdt);
               m._stamDelay = performance.now() + 600;
               bSprint = true;
             }
           }
         } catch (e) { }
-        const spd = effSpd(m, m.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(m) : ((performance.now() < (m.slowUntil || 0)) ? 0.5 : 1)) * (bSprint ? 1.5 : 1));
+        const spd = effSpd(m, m.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(m) : ((window.Time.liveMs(m.slowUntil, 60000)) ? 0.5 : 1)) * (bSprint ? 1.5 : 1));
+        // mistform cloud: no claws in the mist — it keeps its distance and
+        // answers with spells only (see the melee gate + lunge gate below).
+        const mistKite = (m.kind === "cloud_dragon" && m.mistform);
         // a yielding beast won't fight: it holds still for the tame prompt
         if (m.tameOffer) {
           try {
@@ -20491,9 +24817,9 @@ function takeAltarBlessing() {
           const tpl = (window.CFG.MOB_TEMPLATES || {})[m.kind];
           if (tpl && tpl.docile && !m.targetId && !m.aggro) {
             const spd2 = effSpd(m, m.spd * 0.3);
-            m.wt = (m.wt || 0) - dt;
+            m.wt = (m.wt || 0) - mdt;
             if (m.wt <= 0) { m.wt = 3 + Math.random() * 4; m.wa = Math.random() * Math.PI * 2; }
-            const nx = m.x + Math.cos(m.wa || 0) * spd2 * dt, ny = m.y + Math.sin(m.wa || 0) * spd2 * dt;
+            const nx = m.x + Math.cos(m.wa || 0) * spd2 * slopeMult(m.x, m.y, Math.cos(m.wa || 0), Math.sin(m.wa || 0)) * mdt, ny = m.y + Math.sin(m.wa || 0) * spd2 * slopeMult(m.x, m.y, Math.cos(m.wa || 0), Math.sin(m.wa || 0)) * mdt;
             if (Math.hypot(nx - m.homeX, ny - m.homeY) < 8 && mobSwimWalk(m, nx, ny)) { m.x = nx; m.y = ny; }
             continue;
           }
@@ -20530,12 +24856,13 @@ function takeAltarBlessing() {
             }
           } catch (e) { }
         }
-        const hasRanged = (m.abilities || []).some(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "projectile"; }) || isMobArcher(m);
+        const hasRanged = (m.abilities || []).some(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "projectile"; }) || isMobArcher(m) || isMobBomber(m) || isMobHurler(m) || isMobSmoker(m);
         // close distance unless in a good ranged pocket
         if (!(hasRanged && td < 6.5 && td > 2.2)) {
-          if (td > 1.3) {
+          if (td > 1.3 && !mistKite) {
             const vx = (tx - m.x) / (td || 1), vy = (ty - m.y) / (td || 1);
-            const nnx = m.x + vx * spd * dt, nny = m.y + vy * spd * dt;
+            const slM = slopeMult(m.x, m.y, vx, vy);
+            const nnx = m.x + vx * spd * slM * mdt, nny = m.y + vy * spd * slM * mdt;
             let blocked = false;
             if (mobSwimWalk(m, nnx, m.y)) m.x = nnx; else blocked = true;
             if (mobSwimWalk(m, m.x, nny)) m.y = nny; else blocked = true;
@@ -20552,7 +24879,8 @@ function takeAltarBlessing() {
         } else if (td > 1.3 && td < 2.4) {
           // back off a step to keep range
           const vx = (m.x - tx) / (td || 1), vy = (m.y - ty) / (td || 1);
-          const nnx = m.x + vx * spd * 0.5 * dt, nny = m.y + vy * spd * 0.5 * dt;
+          const slM = slopeMult(m.x, m.y, vx, vy);
+          const nnx = m.x + vx * spd * slM * 0.5 * mdt, nny = m.y + vy * spd * slM * 0.5 * mdt;
           if (mobSwimWalk(m, nnx, m.y)) m.x = nnx;
           if (mobSwimWalk(m, m.x, nny)) m.y = nny;
         }
@@ -20617,6 +24945,21 @@ function takeAltarBlessing() {
                 if (castAbility(m, pick)) { m.atkCd = 1.5; continue; }
               }
             } catch (e) { }
+            // thrown kits (character-fitting ranged physical): powder bombs,
+            // shurikens and smoke join the ranged mix like the bow does —
+            // probability-paced, MP-gated, weighted by what actually lands.
+            try {
+              if (mobCanThrow(m) && !m.techFocus && td <= 7.5) {
+                const throws = [];
+                if (isMobBomber(m) && (m.mp || 0) >= 6) throws.push("throwbomb");
+                if (isMobHurler(m) && (m.mp || 0) >= 3) throws.push("shuriken");
+                if (isMobSmoker(m) && (m.mp || 0) >= 6 && (m._smokeAt || 0) + 20000 <= performance.now()) throws.push("throwsmoke");
+                if (throws.length && Math.random() < 0.30) {
+                  const pick = mobWeightedPick(m, tgt, throws);
+                  if (looseMobThrow(m, tgt, pick)) { m.atkCd = 1.4; continue; }
+                }
+              }
+            } catch (e) { }
             const ranged = (m.abilities || []).filter(a => { const ab = window.CFG.ABILITIES[a]; return ab && ab.kind === "projectile" && (m.cooldowns[a] || 0) < performance.now() / 1000 && (m.mp || 0) >= (ab.mp || 0); });
             if (ranged.length || bowMove2) {
               // adaptive mix: hurt with what works. Spells + the bow share one
@@ -20647,9 +24990,9 @@ function takeAltarBlessing() {
               } else {
                 if (looseBow2()) continue;
               }
-              if (ranged.length && !bowMove2) {
+              if (ranged.length && !bowMove2 && !mistKite) {
                 const vx2 = (tx - m.x) / (td || 1), vy2 = (ty - m.y) / (td || 1);
-                const qx = m.x + vx2 * spd * dt * 2, qy = m.y + vy2 * spd * dt * 2;
+                const qx = m.x + vx2 * spd * slopeMult(m.x, m.y, vx2, vy2) * mdt * 2, qy = m.y + vy2 * spd * slopeMult(m.x, m.y, vx2, vy2) * mdt * 2;
                 if (mobSwimWalk(m, qx, m.y)) m.x = qx;
                 if (mobSwimWalk(m, m.x, qy)) m.y = qy;
                 m.atkCd = 0.4;
@@ -20658,8 +25001,19 @@ function takeAltarBlessing() {
               if (bowMove2) { if (looseBow2()) continue; }
             }
           }
-          if (td <= 2.2) {
-            const foesNear = allFighters().filter(f => f !== m && f.hp > 0 && !isAlly(m, f) && Math.hypot((f.x ?? f.gx) - m.x, (f.y ?? f.gy) - m.y) < 2.4);
+          if (td <= 2.2 + fighterHazardExtra(m) + fighterHazardExtra(tgt)) {
+            // mistform cloud: no claws in the mist — drift back and let the
+            // spells answer instead (ranged section above handles the cast).
+            if (m.kind === "cloud_dragon" && m.mistform) {
+              const vx = (m.x - tx) / (td || 1), vy = (m.y - ty) / (td || 1);
+              const nnx = m.x + vx * spd * slopeMult(m.x, m.y, vx, vy) * 0.6 * mdt, nny = m.y + vy * spd * slopeMult(m.x, m.y, vx, vy) * 0.6 * mdt;
+              if (mobSwimWalk(m, nnx, m.y)) m.x = nnx;
+              if (mobSwimWalk(m, m.x, nny)) m.y = nny;
+              m.atkCd = Math.max(m.atkCd || 0, 0.3);
+            }
+          }
+          if (td <= 2.2 + fighterHazardExtra(m) + fighterHazardExtra(tgt) && !(m.kind === "cloud_dragon" && m.mistform)) {
+            const foesNear = allFighters().filter(f => f !== m && f.hp > 0 && !isAlly(m, f) && Math.hypot((f.x ?? f.gx) - m.x, (f.y ?? f.gy) - m.y) < 2.4 + fighterHazardExtra(m) + fighterHazardExtra(f));
             // spin arts: every ready aoe whose ring reaches (whirlwind,
             // tornado) — strongest first, crowds only
             try {
@@ -20720,10 +25074,11 @@ function takeAltarBlessing() {
                 } catch (e2) { }
               }
             } catch (e) { dealDamage(m, tgt, combatDmg(m, "strike", tgt), { move: "strike" }); }
-          } else if (td <= 3.2) {
+          } else if (td <= 3.2 + fighterHazardExtra(m) + fighterHazardExtra(tgt) && !(m.kind === "cloud_dragon" && m.mistform)) {
             // just out of reach: lunge a step then swing next tick
             const vx = (tx - m.x) / (td || 1), vy = (ty - m.y) / (td || 1);
-            const nnx = m.x + vx * spd * dt, nny = m.y + vy * spd * dt;
+            const slM = slopeMult(m.x, m.y, vx, vy);
+            const nnx = m.x + vx * spd * slM * mdt, nny = m.y + vy * spd * slM * mdt;
             if (mobSwimWalk(m, nnx, m.y)) m.x = nnx;
             if (mobSwimWalk(m, m.x, nny)) m.y = nny;
           }
@@ -20739,10 +25094,10 @@ function takeAltarBlessing() {
             try { castAbility(m, "heal"); } catch (e) { }
           }
         } catch (e) { }
-        const spd = effSpd(m, m.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(m) : ((performance.now() < (m.slowUntil || 0)) ? 0.5 : 1)));
-        m.wt = (m.wt || 0) - dt;
+        const spd = effSpd(m, m.spd * (window.Status && window.Status.slowMult ? window.Status.slowMult(m) : ((window.Time.liveMs(m.slowUntil, 60000)) ? 0.5 : 1)));
+        m.wt = (m.wt || 0) - mdt;
         if (m.wt <= 0) { m.wt = 2 + Math.random() * 3; m.wa = Math.random() * Math.PI * 2; }
-        const nx = m.x + Math.cos(m.wa || 0) * spd * 0.4 * dt, ny = m.y + Math.sin(m.wa || 0) * spd * 0.4 * dt;
+        const nx = m.x + Math.cos(m.wa || 0) * spd * slopeMult(m.x, m.y, Math.cos(m.wa || 0), Math.sin(m.wa || 0)) * 0.4 * mdt, ny = m.y + Math.sin(m.wa || 0) * spd * slopeMult(m.x, m.y, Math.cos(m.wa || 0), Math.sin(m.wa || 0)) * 0.4 * mdt;
         if (Math.hypot(nx - m.homeX, ny - m.homeY) < 6 && mobSwimWalk(m, nx, ny)) { m.x = nx; m.y = ny; }
       }
     }
@@ -20767,6 +25122,11 @@ function takeAltarBlessing() {
       try {
         if (allyCare(n)) return;
       } catch (e) { }
+      // ---- racial clocks: human cleanse, kinnatma mend, meadow calm ----
+      try { if (window.Races && window.Races.tickPartyMember) window.Races.tickPartyMember(n); } catch (e) { }
+      // ---- joined Mistress: aura shimmer + her sin-law beat (lust binds
+      // mob foes, greed leeches them) — same law as the throne, new foes.
+      try { if (n && (n.sinMistressJoin || n.sinMistress) && window.Sin) { window.Sin.auraShimmer(n, dt); window.Sin.mistressTick(n, dt); } } catch (e) { }
       n.cooldowns = n.cooldowns || {}; n.buffs = n.buffs || {};
       const ang = (p.faceAng || 0) + Math.PI + (idx - (party.length - 1) / 2) * 0.7;
       const tx = p.x + Math.cos(ang) * 1.4, ty = p.y + Math.sin(ang) * 1.4;
@@ -20778,6 +25138,11 @@ function takeAltarBlessing() {
         // AI holds fire on submits: a beast with an offer is claimed with E
         // (human heroes can still land the killing blow)
         try { if (e.tameOffer) return; } catch (ee) { }
+        // v29: the calm Mirage Dancer is never auto-attacked — she only
+        // fights after the hero engages her (E dialogue paths or a direct
+        // strike). Party fire on sight is what ended sagas for heroes who
+        // only ignored her.
+        try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) return; } catch (ee) { }
         let hostile = false;
         // revealed teeth are fair game anywhere — even inside the party
         if (e.isDoppelganger && e.doppelRevealed) hostile = true;
@@ -20802,6 +25167,7 @@ function takeAltarBlessing() {
         for (const o of G.npcs) {
           if (o === n || !o.inParty || o.hp <= 0) continue;
           const atk = o.targetRef;
+          try { if (atk && atk.kind === "mirage_dancer" && atk.mirageCalm && !atk.mirageHostile) continue; } catch (ee) { }
           if (atk && atk.hp > 0 && !isAlly(n, atk)) {
             const d = Math.hypot((atk.x ?? atk.gx) - n.x, (atk.y ?? atk.gy) - n.y);
             if (d < fd) { fd = d; foe = atk; }
@@ -20812,6 +25178,9 @@ function takeAltarBlessing() {
           // hold fire on yields even when the hero marks one
           let skipYield = false;
           try { skipYield = !!e.tameOffer; } catch (ee) { }
+          // v29: even hero-marked, the party holds fire on the calm Dancer —
+          // the hero's own strike is what turns her hostile, then they join.
+          try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) skipYield = true; } catch (ee) { }
           if (!skipYield && ex != null && Math.hypot(ex - n.x, ey - n.y) < 12) { foe = e; fd = Math.hypot(ex - n.x, ey - n.y); }
         }
       }
@@ -20842,7 +25211,7 @@ function takeAltarBlessing() {
             }
           }
           const vx = (fx - n.x) / (fdist || 1), vy = (fy - n.y) / (fdist || 1);
-          const esp = effSpd(n, n.spd * npcMoveMult(n));
+          const esp = effSpd(n, n.spd * npcMoveMult(n)) * slopeMult(n.x, n.y, vx, vy);
           const nx = n.x + vx * esp * dt, ny = n.y + vy * esp * dt;
           let pblocked = false;
           if (npcWalkable(n, nx, n.y)) n.x = nx; else pblocked = true;
@@ -20856,19 +25225,46 @@ function takeAltarBlessing() {
             try { if (!shootBow(n).ok) tryMelee(n); } catch (e) { tryMelee(n); }
           } else {
             const ab = npcPickAbility(n, foe, fdist);
-            if (ab) { try { castAbility(n, ab); } catch (e) { tryMelee(n); } }
-            else tryMelee(n);
+            // tower mages never swing steel, recruited or not: no ability
+            // means hold (the next tick casts), never a sword swing.
+            if (ab) { try { castAbility(n, ab); } catch (e) { if (!n.towerMage) tryMelee(n); } }
+            else if (!n.towerMage) tryMelee(n);
           }
         }
       } else {
-        const d = Math.hypot(tx - n.x, ty - n.y);
+        // effective slot: the ring slot can land inside a wall/furniture
+        // (hero browsing a shop, back to a wall). Chasing an unreachable
+        // point pins one axis and flips the other every tick — the follower
+        // paces back and forth forever, and the pacing itself defeats the
+        // per-tick stuck detector below (it always "makes progress").
+        // Clamp to walkable ground, recomputed only while the hero moves.
+        let ex = tx, ey = ty;
+        try {
+          const movedP = Math.hypot(p.x - (n._slotPx ?? 1e9), p.y - (n._slotPy ?? 1e9));
+          // NO facing trigger (anti-pacing): the ring slot hangs off the
+          // hero's facing, and re-anchoring it on aim turns made followers
+          // pace forever around a stationary hero (every mouse twitch swung
+          // every slot). The slot re-anchors only when the hero actually
+          // moves (>0.3), changes formation order, or has none yet —
+          // bodyguards hold their ground while the hero turns in place.
+          if (n._slotX == null || movedP > 0.3 || n._slotIdx !== idx) {
+            if (npcWalkable(n, tx, ty)) { ex = tx; ey = ty; }
+            else { const s = nearWalkable(tx, ty); ex = s.x; ey = s.y; }
+            n._slotX = ex; n._slotY = ey; n._slotPx = p.x; n._slotPy = p.y; n._slotFa = p.faceAng; n._slotIdx = idx;
+          } else { ex = n._slotX; ey = n._slotY; }
+        } catch (e) { ex = tx; ey = ty; }
+        const d = Math.hypot(ex - n.x, ey - n.y);
         // the party has no hulls: while the hero sails, friends hold the
         // shore instead of marching into the drink (summon them after).
         if (p.sailing && !walkable(tx, ty)) { n._stuckT = 0; n._lx = n.x; n._ly = n.y; }
-        else if (d > 12) { n.x = tx; n.y = ty; n._stuckT = 0; n._lx = tx; n._ly = ty; } // teleport catch-up
-        else if (d > 0.4) {
-          n.faceAng = Math.atan2(ty - n.y, tx - n.x);
-          const nx = n.x + Math.cos(n.faceAng) * n.spd * npcMoveMult(n) * 1.05 * dt, ny = n.y + Math.sin(n.faceAng) * n.spd * npcMoveMult(n) * 1.05 * dt;
+        else if (d > 12) { try { const s = nearWalkable(ex, ey); n.x = s.x; n.y = s.y; n._stuckT = 0; n._lx = s.x; n._ly = s.y; } catch (e) { n.x = ex; n.y = ey; } } // teleport catch-up
+        else if (d > 0.9 || (n._chasingSlot && d > 0.4)) {
+          // arrival hysteresis (anti-pacing): stop at 0.4, only resume past
+          // 0.9 — a swinging slot (aim jitter, target shuffle) no longer
+          // drags the follower a step out and a step back every tick.
+          n._chasingSlot = true;
+          n.faceAng = Math.atan2(ey - n.y, ex - n.x);
+          const nx = n.x + Math.cos(n.faceAng) * n.spd * npcMoveMult(n) * 1.05 * slopeMult(n.x, n.y, Math.cos(n.faceAng), Math.sin(n.faceAng)) * dt, ny = n.y + Math.sin(n.faceAng) * n.spd * npcMoveMult(n) * 1.05 * slopeMult(n.x, n.y, Math.cos(n.faceAng), Math.sin(n.faceAng)) * dt;
           // followers don't smash on the way home (summon/teleport handles it);
           // they only breach while engaging a foe (above). Mounted followers
           // ride their own beast: same corner slip, own liquid probe.
@@ -20879,14 +25275,18 @@ function takeAltarBlessing() {
             if (stepped < 0.05) n._stuckT = (n._stuckT || 0) + dt;
             else { n._stuckT = 0; n._lx = n.x; n._ly = n.y; }
             if ((n._stuckT || 0) > 3) {
-              const s = nearWalkable(tx, ty);
+              const s = nearWalkable(ex, ey);
               n.x = s.x; n.y = s.y; n._stuckT = 0; n._lx = s.x; n._ly = s.y;
             }
           } catch (e) { }
-        } else { n._stuckT = 0; n._lx = n.x; n._ly = n.y; }
+          try { if (Math.hypot(ex - n.x, ey - n.y) <= 0.4) n._chasingSlot = false; } catch (e) { }
+        } else { n._stuckT = 0; n._lx = n.x; n._ly = n.y; n.moving = false; n._chasingSlot = false; }
       }
-      // regen
-      n.hp = Math.min(n.maxHp, n.hp + n.maxHp * 0.01 * dt);
+      // regen (1% max HP/s + Charm aura +1 HP/s per CHA over 5)
+      let charmHp = 0;
+      try { if (window.Entities && window.Entities.charmPartyRegenBonus && G.player) charmHp = window.Entities.charmPartyRegenBonus(G.player) || 0; } catch (e) { }
+      // v39 Pride: not even her own party's aura mends her (herself excluded).
+      try { if (!((n.sinMistress || n.sinMistressJoin) && n.sin === "pride")) n.hp = Math.min(n.maxHp, n.hp + (n.maxHp * 0.01 + charmHp) * dt); } catch (e) { n.hp = Math.min(n.maxHp, n.hp + (n.maxHp * 0.01 + charmHp) * dt); }
       n.mp = Math.min(n.maxMp, n.mp + n.maxMp * 0.03 * dt);
       n.gx = n.x; n.gy = n.y;
     });
@@ -20908,11 +25308,69 @@ function takeAltarBlessing() {
         t.isTame = true;
         t.cooldowns = t.cooldowns || {}; t.buffs = t.buffs || {};
         t.atkCd = (t.atkCd || 0) - dt;
-        // ridden mount moves WITH the hero — skip separate movement
+        // ridden mount moves WITH the hero — skip separate movement, but it
+        // still fights from the saddle: melee bites adjacent foes and casts
+        // its own projectiles (same cadence as loose tames, no solo chasing)
         if (riding && riding.id === t.id) {
           t.x = p.x; t.y = p.y; t.faceAng = p.faceAng || 0;
-          t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.008 * dt);
+          let charmHpM = 0;
+          try { if (window.Entities && window.Entities.charmPartyRegenBonus && G.player) charmHpM = window.Entities.charmPartyRegenBonus(G.player) || 0; } catch (e) { }
+          t.hp = Math.min(t.maxHp, t.hp + (t.maxHp * 0.008 + charmHpM) * dt);
           t.mp = Math.min(t.maxMp, (t.mp || 0) + t.maxMp * 0.03 * dt);
+          // --- fight from the saddle (same foe rules as loose tames below) ---
+          let mFoe = null, mFd = (window.Status ? window.Status.sightRange(t, 10) : 10);
+          const considerM = (e) => {
+            if (!e || e === t || e.hp <= 0) return;
+            try { if (e.submerged && !e.corpse) return; try { if (isVoidHidden(e)) return; } catch (e9) {} } catch (ee) {}
+            if (isAlly(t, e)) return;
+            try { if (e.tameOffer) return; } catch (ee) { }
+            try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) return; } catch (ee) { }
+            let mHostile = false;
+            if (e.isDoppelganger && e.doppelRevealed) mHostile = true;
+            else if (e.xpReward != null) mHostile = true;
+            else if (e.targetRef && (e.targetRef === G.player || e.targetRef.inParty || (e.targetRef && e.targetRef.isTame))) mHostile = true;
+            else if (e.targetId === "player") mHostile = true;
+            else if (G.player.targetRef && G.player.targetRef === e) mHostile = true;
+            if (!mHostile) return;
+            const ex = e.x ?? e.gx, ey = e.y ?? e.gy;
+            if (ex == null) return;
+            const d = Math.hypot(ex - t.x, ey - t.y);
+            if (d < mFd) { mFd = d; mFoe = e; }
+          };
+          for (const m of G.mobs) considerM(m);
+          for (const o of G.npcs) { if (o === t || (o.inParty && !(o.isDoppelganger && o.doppelRevealed))) continue; considerM(o); }
+          if (!mFoe && p.targetRef && p.targetRef.hp > 0 && !isAlly(t, p.targetRef)) {
+            const e = p.targetRef, ex = e.x ?? e.gx, ey = e.y ?? e.gy;
+            let skipYieldM = false;
+            try { skipYieldM = !!e.tameOffer; } catch (ee) { }
+            try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) skipYieldM = true; } catch (ee) { }
+            if (!skipYieldM && ex != null && Math.hypot(ex - t.x, ey - t.y) < 12) { mFoe = e; mFd = Math.hypot(ex - t.x, ey - t.y); }
+          }
+          if (mFoe) {
+            const mfx = mFoe.x ?? mFoe.gx, mfy = mFoe.y ?? mFoe.gy;
+            const mdist = Math.hypot(mfx - t.x, mfy - t.y);
+            if (mdist > 2.0) {
+              // can't walk closer while ridden — ranged only, aimed at the
+              // foe (facing restored to the hero's right after the cast)
+              if (t.atkCd <= 0) {
+                const ab = (t.abilities || []).filter(a => { const A = window.CFG.ABILITIES[a]; return A && A.kind === "projectile" && (t.cooldowns[a] || 0) < performance.now() / 1000 && (t.mp || 0) >= (A.mp || 0); });
+                if (ab.length && mdist > 2.2 && mdist < 9) {
+                  ab.sort((a, b) => (window.CFG.ABILITIES[b].power || 0) - (window.CFG.ABILITIES[a].power || 0));
+                  const keepFace = t.faceAng;
+                  t.faceAng = Math.atan2(mfy - t.y, mfx - t.x);
+                  try { castAbility(t, ab[0]); } catch (ee) {}
+                  t.faceAng = keepFace;
+                  t.atkCd = 1.2;
+                }
+              }
+            } else if (t.atkCd <= 0 && !t.techFocus) {
+              t.atkCd = 1.1;
+              try {
+                let tDmg = combatAtk(t);
+                dealDamage(t, mFoe, tDmg);
+              } catch (ee) {}
+            }
+          }
           return;
         }
         // lent-out mount rides WITH its rider — stick to them, no solo fights
@@ -20921,7 +25379,9 @@ function takeAltarBlessing() {
             const rn = (G.npcs || []).find(n => n && n.id === t.riderId && n.inParty && n.hp > 0);
             if (rn) {
               t.x = rn.x; t.y = rn.y; t.faceAng = rn.faceAng || 0;
-              t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.008 * dt);
+              let charmHpL = 0;
+              try { if (window.Entities && window.Entities.charmPartyRegenBonus && G.player) charmHpL = window.Entities.charmPartyRegenBonus(G.player) || 0; } catch (e) { }
+              t.hp = Math.min(t.maxHp, t.hp + (t.maxHp * 0.008 + charmHpL) * dt);
               t.mp = Math.min(t.maxMp, (t.mp || 0) + t.maxMp * 0.03 * dt);
               return;
             }
@@ -20936,6 +25396,8 @@ function takeAltarBlessing() {
           // AI holds fire on submits: a beast with an offer is claimed with E
           // (human heroes can still land the killing blow)
           try { if (e.tameOffer) return; } catch (ee) { }
+          // v29: calm Mirage Dancer is never auto-attacked (see considerFoe).
+          try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) return; } catch (ee) { }
           let hostile = false;
           if (e.isDoppelganger && e.doppelRevealed) hostile = true;
           else if (e.xpReward != null) hostile = true;
@@ -20955,6 +25417,8 @@ function takeAltarBlessing() {
           // hold fire on yields even when the hero marks one
           let skipYieldT = false;
           try { skipYieldT = !!e.tameOffer; } catch (ee) { }
+          // v29: even hero-marked, tames hold fire on the calm Dancer.
+          try { if (e.kind === "mirage_dancer" && e.mirageCalm && !e.mirageHostile) skipYieldT = true; } catch (ee) { }
           if (!skipYieldT && ex != null && Math.hypot(ex - t.x, ey - t.y) < 12) { foe = e; fd = Math.hypot(ex - t.x, ey - t.y); }
         }
         if (foe) {
@@ -20970,7 +25434,7 @@ function takeAltarBlessing() {
                 t.atkCd = 1.2;
               }
             }
-            const esp = effSpd(t, t.spd);
+            const esp = effSpd(t, t.spd) * slopeMult(t.x, t.y, (fx - t.x) / (fdist || 1), (fy - t.y) / (fdist || 1));
             const nx = t.x + (fx - t.x) / (fdist || 1) * esp * dt, ny = t.y + (fy - t.y) / (fdist || 1) * esp * dt;
             if (mobSwimWalk(t, nx, t.y)) t.x = nx;
             if (mobSwimWalk(t, t.x, ny)) t.y = ny;
@@ -20978,26 +25442,45 @@ function takeAltarBlessing() {
             t.atkCd = 1.1;
             try {
               let tDmg = combatAtk(t);
-              // (Charm flat damage retired: Charm now flows through combatAtk above.)
+              // (Charm flat damage retired: Charm now flows through combatAtk above as +1.)
               dealDamage(t, foe, tDmg);
             } catch (ee) {}
           }
         } else {
           const slot = (p.faceAng || 0) + Math.PI + (idx - (ts.length - 1) / 2) * 0.9;
           const tx = p.x + Math.cos(slot) * 1.8, ty = p.y + Math.sin(slot) * 1.8;
-          const d = Math.hypot(tx - t.x, ty - t.y);
+          // effective slot (same wall-trap as party followers above): a ring
+          // slot inside a wall pins one axis and flips the other, pacing
+          // forever. Clamp to walkable, recomputed only while the hero moves.
+          let ex = tx, ey = ty;
+          try {
+            const movedP = Math.hypot(p.x - (t._slotPx ?? 1e9), p.y - (t._slotPy ?? 1e9));
+            // face deadband removed — see the follower note above: tames hold
+            // their ground while the hero turns in place, same contract.
+            if (t._slotX == null || movedP > 0.3 || t._slotIdx !== idx) {
+              if (walkable(tx, ty)) { ex = tx; ey = ty; }
+              else { const s = nearWalkable(tx, ty); ex = s.x; ey = s.y; }
+              t._slotX = ex; t._slotY = ey; t._slotPx = p.x; t._slotPy = p.y; t._slotFa = p.faceAng; t._slotIdx = idx;
+            } else { ex = t._slotX; ey = t._slotY; }
+          } catch (e) { ex = tx; ey = ty; }
+          const d = Math.hypot(ex - t.x, ey - t.y);
           if (p.sailing && !walkable(tx, ty) && !mountCanSwim()) { t._stuckT = 0; }
           else if (d > 12) {
-            try { const s = nearWalkable(tx, ty); t.x = s.x; t.y = s.y; } catch (ee) { t.x = tx; t.y = ty; }
+            try { const s = nearWalkable(ex, ey); t.x = s.x; t.y = s.y; } catch (ee) { t.x = ex; t.y = ey; }
             t._stuckT = 0;
           }
-          else if (d > 0.5) {
-            t.faceAng = Math.atan2(ty - t.y, tx - t.x);
+          else if (d > 1.0 || (t._chasingSlot && d > 0.5)) {
+            // arrival hysteresis (anti-pacing), same as followers above.
+            t._chasingSlot = true;
+            t.faceAng = Math.atan2(ey - t.y, ex - t.x);
             const esp = effSpd(t, (t.spd || 3) * 1.05);
-            const nx = t.x + Math.cos(t.faceAng) * esp * dt, ny = t.y + Math.sin(t.faceAng) * esp * dt;
+            const nx = t.x + Math.cos(t.faceAng) * esp * slopeMult(t.x, t.y, Math.cos(t.faceAng), Math.sin(t.faceAng)) * dt, ny = t.y + Math.sin(t.faceAng) * esp * slopeMult(t.x, t.y, Math.cos(t.faceAng), Math.sin(t.faceAng)) * dt;
             slideMove(t, nx - t.x, ny - t.y, 0.24);
-          }
-          t.hp = Math.min(t.maxHp, t.hp + t.maxHp * 0.01 * dt);
+            try { if (Math.hypot(ex - t.x, ey - t.y) <= 0.5) t._chasingSlot = false; } catch (e) { }
+          } else { try { t._chasingSlot = false; } catch (e) { } }
+          let charmHpT = 0;
+          try { if (window.Entities && window.Entities.charmPartyRegenBonus && G.player) charmHpT = window.Entities.charmPartyRegenBonus(G.player) || 0; } catch (e) { }
+          t.hp = Math.min(t.maxHp, t.hp + (t.maxHp * 0.01 + charmHpT) * dt);
           t.mp = Math.min(t.maxMp, (t.mp || 0) + t.maxMp * 0.03 * dt);
         }
       });
@@ -21033,7 +25516,8 @@ function takeAltarBlessing() {
         }
         try {
           if (!(n.hp > 0)) n.hp = 1;
-          n.hp = Math.min(n.maxHp, n.hp + n.maxHp * 0.05 * dt);
+          // v39 Pride: inn rest never mends her either (she mends herself or not at all).
+          try { if (!(n.sinMistress && n.sin === "pride")) n.hp = Math.min(n.maxHp, n.hp + n.maxHp * 0.05 * dt); } catch (e2) { n.hp = Math.min(n.maxHp, n.hp + n.maxHp * 0.05 * dt); }
           n.mp = Math.min(n.maxMp || 0, (n.mp || 0) + (n.maxMp || 0) * 0.05 * dt);
           n.targetId = null; n.targetRef = null; n.hostileUntil = 0; n.aggro = false;
         } catch (e) {}
@@ -21090,7 +25574,10 @@ function takeAltarBlessing() {
       // can still move (tick fires the release; tryMelee/shootBow/
       // castAbility hold the attacks while techFocus lives)
       try { tickSpellChannel(n); } catch (e) { }
-      if (!nHpHostOwned && n.burnUntil && performance.now() < n.burnUntil) {
+      // kinnatma burn immunity: flat embers leave no mark on bearers
+      let nBurnImm = false;
+      try { nBurnImm = !!(window.Races && window.Races.kinnatmaIgnoresBurn && window.Races.kinnatmaIgnoresBurn(n)); } catch (eB) {}
+      if (!nHpHostOwned && n.burnUntil && performance.now() < n.burnUntil && !nBurnImm) {
         n.burnTick = (n.burnTick || 0) + dt;
         if (n.burnTick > 0.8) {
           n.burnTick = 0;
@@ -21105,7 +25592,8 @@ function takeAltarBlessing() {
               }
             } catch (e2) { }
           }
-          n.hp -= 2; addDmgNum(n.x, n.y, 2, "#ff7b2e"); if (n.hp <= 0) { n.hp = 0; onKill(G.player, n); continue; }
+          let _nbd = 2;
+          n.hp -= _nbd; addDmgNum(n.x, n.y, _nbd, "#ff7b2e"); if (n.hp <= 0) { n.hp = 0; onKill(G.player, n); continue; }
         }
       }
       // joiner path (host-authoritative): fresh host locks win over ALL local
@@ -21202,12 +25690,93 @@ function takeAltarBlessing() {
         }
         if (best) { setHostile(n, best, 18); tgt = best; td = Math.hypot((best.x ?? best.gx) - n.x, (best.y ?? best.gy) - n.y); }
       }
+      // Toll keepers of the hell towers (v418): a tower shin mage suffers no
+      // visitor without proof of the deeps. Any hero carrying neither a Hell
+      // Fragment nor a Hell Sphere inside ~12 tiles is an intruder — the mage
+      // turns hostile until proof is produced (mid-hunt forgiveness below).
+      // Recruited mages (party) never toll their own hero: isAlly refuses.
+      // Grounds hysteresis (v419): the hunt only OPENS on home grounds
+      // (<=10 from home). Past the grounds she HOLDS and keeps casting
+      // (see the attack gates below) instead of chasing out and snapping
+      // back — that open/drop cycle read as a back-and-forth shiver. Only
+      // absurd displacement (>20, knockback/lure) drops the hunt, and the
+      // walk-home below plus the <=10 gate keep the return single, not a loop.
+      let tmHomeD = 1e9;
+      try { if (n.towerMage && n.homeGx != null && n.homeGy != null) tmHomeD = Math.hypot(n.x - n.homeGx, n.y - n.homeGy); } catch (e) { }
+      if (!tgt && n.towerMage) n.tollHunt = false;
+      if (!tgt && n.towerMage && !n.inParty && !n.inInn && n.hp > 0 && tmHomeD <= 10) {
+        try {
+          const p0 = G.player;
+          if (p0 && p0.hp > 0 && !p0.inDungeon && !isAlly(n, p0)) {
+            const pd = Math.hypot((p0.x ?? 0) - n.x, (p0.y ?? 0) - n.y);
+            if (pd < 12) {
+              let proof = false;
+              try {
+                for (const s of (p0.inventory || [])) {
+                  if (s && (s.id === "hell_fragment" || s.id === "hell_sphere") && (s.n | 0) > 0) { proof = true; break; }
+                }
+              } catch (e2) { }
+              if (!proof) {
+                setHostile(n, p0, 15); n.tollHunt = true; tgt = p0; td = pd;
+                // herald the toll once per mage per session, so the blast
+                // never reads as a random mugging.
+                try {
+                  if (!n.tollWarned && window.UI && window.UI.toast) {
+                    n.tollWarned = true;
+                    window.UI.toast(`🌌 ${n.name || "The tower mage"} bars the tower: bear a 🩸 Hell Fragment or 🔮 Hell Sphere, or turn back.`, 6000);
+                  }
+                } catch (e3) { }
+              }
+            }
+          }
+        } catch (e) { }
+      }
+      // Forgiveness + grounds: proof produced mid-hunt ends the toll hunt,
+      // and absurd displacement (>20 from home) ends it too — the walk-home
+      // below brings her back, gated single by the <=10 open above. Heroes
+      // fought for other reasons (retaliation) carry no tollHunt flag, so
+      // producing proof mid-brawl pardons nothing.
+      if (tgt && n.towerMage && n.tollHunt) {
+        try {
+          let done = false;
+          if (!tgt || tgt.hp <= 0) done = true;
+          else if (tgt === G.player) {
+            let proof = false;
+            try {
+              for (const s of (tgt.inventory || [])) {
+                if (s && (s.id === "hell_fragment" || s.id === "hell_sphere") && (s.n | 0) > 0) { proof = true; break; }
+              }
+            } catch (e2) { }
+            if (proof) done = true;
+          }
+          if (!done && tmHomeD > 20) done = true;
+          if (done) {
+            n.targetId = null; n.targetRef = null; n.hostileUntil = 0; n.aggro = false; n.tollHunt = false;
+            tgt = null;
+          }
+        } catch (e) { }
+      }
+      // Ousted keepers walk home (v419): knockback, lures and old saves can
+      // leave a mage past her grounds, where the wander leash (<4 of home)
+      // would strand her forever — stride home directly until back inside.
+      if (!tgt && n.towerMage && !n.inParty && !n.inInn && n.hp > 0 && tmHomeD > 10) {
+        try {
+          if (n.sleeping) n.sleeping = false;
+          const hx = (n.homeGx ?? n.x) - n.x, hy = (n.homeGy ?? n.y) - n.y;
+          const hd = Math.hypot(hx, hy) || 1;
+          const hspd = effSpd(n, n.spd * npcMoveMult(n));
+          const ox = n.x, oy = n.y;
+          npcSlide(n, hx / hd * hspd * dt, hy / hd * hspd * dt);
+          n.gx = n.x; n.gy = n.y;
+          if (Math.hypot(n.x - ox, n.y - oy) > 0.001) n.moving = true; else n.moving = false;
+        } catch (e) { }
+      }
       if (tgt) {
         if (n.sleeping) n.sleeping = false; // woken by the fight
         const tx = tgt.x ?? tgt.gx, ty = tgt.y ?? tgt.gy;
         n.faceAng = Math.atan2(ty - n.y, tx - n.x);
         try { if (n.hp < n.maxHp * 0.45 && (!n.potionCd || performance.now() > n.potionCd)) { if (npcTryPotion(n)) n.potionCd = performance.now() + 8000; } } catch (e) { }
-        if (!n.techFocus && td > 3 && td < 7.5 && n.atkCd <= 0) {
+        if (!n.techFocus && !n.towerMage && td > 3 && td < 7.5 && n.atkCd <= 0) {
           try {
             const hasBomb = npcPackOrStockHas(n, "bomb");
             if (hasBomb && Math.random() < 0.35) { npcThrowBomb(n); n.atkCd = 1.6; continue; }
@@ -21222,8 +25791,14 @@ function takeAltarBlessing() {
             n.faceAng = Math.atan2(ty - n.y, tx - n.x);
             try { castAbility(n, ab); } catch (e) { }
             n.atkCd = 1.1;
-          } else if (td > 1.6) {
-            const spd = effSpd(n, n.spd * npcMoveMult(n) * (window.Status && window.Status.slowMult ? window.Status.slowMult(n) : ((performance.now() < (n.slowUntil || 0)) ? 0.5 : 1)));
+          // Toll keepers are artillery (v419): they never foot-chase. Chasing
+          // in on one tick and kiting out on the next read as a back-and-forth
+          // shiver, so keepers hold their ground and let the next cast answer
+          // (point-blank casts work fine). Everyone else keeps the old steel.
+          } else if (n.towerMage) {
+            n.gx = n.x; n.gy = n.y;
+          } else if (td > 1.9) {
+            const spd = effSpd(n, n.spd * npcMoveMult(n) * (window.Status && window.Status.slowMult ? window.Status.slowMult(n) : ((window.Time.liveMs(n.slowUntil, 60000)) ? 0.5 : 1)));
             const vx = (tx - n.x) / (td || 1), vy = (ty - n.y) / (td || 1);
             const nx = n.x + vx * spd * dt, ny = n.y + vy * spd * dt;
             let nblocked = false;
@@ -21238,17 +25813,42 @@ function takeAltarBlessing() {
             tryMelee(n);
             n.gx = n.x; n.gy = n.y;
           }
-        } else if (td > 1.7 || n.techFocus) {
-          const spd = effSpd(n, n.spd * npcMoveMult(n) * (window.Status && window.Status.slowMult ? window.Status.slowMult(n) : ((performance.now() < (n.slowUntil || 0)) ? 0.5 : 1)) * 0.9);
-          const vx = (tx - n.x) / (td || 1), vy = (ty - n.y) / (td || 1);
-          const nx = n.x + vx * spd * dt, ny = n.y + vy * spd * dt;
-          let nblocked2 = false;
-          if (npcWalkable(n, nx, n.y)) n.x = nx; else nblocked2 = true;
-          if (npcWalkable(n, n.x, ny)) n.y = ny; else nblocked2 = true;
-          if (!n.techFocus && nblocked2 && (n.atkCd || 0) <= 0) {
-            try { if (smashToward(n, tx, ty)) n.atkCd = 1.1; } catch (e) { }
+        // cooling-down chase: everyone but the keepers closes while cooling
+        // or gathering. Keepers hold in both cases (see above) — never
+        // chase, never shiver. (The techFocus arm must exclude them too:
+        // their whole kit channels, so "chase while gathering" read as a
+        // release-per-cast march straight onto the hero.)
+        } else if (!n.towerMage && (n.techFocus || td > 1.7)) {
+          // gathering casters close while channeling — but never march into
+          // contact: the step is clamped at a hold distance (1.7), and a
+          // gatherer already inside it holds still. Without the clamp the
+          // fixed stride overshot the target tile every tick and flipped
+          // back the next — the back-and-forth shiver every NPC had while
+          // closing on a spell gather (mobs park via their own 1.3 gate).
+          const holdD = 1.7;
+          const spd = effSpd(n, n.spd * npcMoveMult(n) * (window.Status && window.Status.slowMult ? window.Status.slowMult(n) : ((window.Time.liveMs(n.slowUntil, 60000)) ? 0.5 : 1)) * 0.9);
+          if (n.techFocus) {
+            if (td <= holdD) { n.gx = n.x; n.gy = n.y; }
+            else {
+              const step = Math.min(spd * dt, td - holdD);
+              const vx = (tx - n.x) / (td || 1), vy = (ty - n.y) / (td || 1);
+              const nx = n.x + vx * step, ny = n.y + vy * step;
+              let nblocked2 = false;
+              if (npcWalkable(n, nx, n.y)) n.x = nx; else nblocked2 = true;
+              if (npcWalkable(n, n.x, ny)) n.y = ny; else nblocked2 = true;
+              n.gx = n.x; n.gy = n.y;
+            }
+          } else {
+            const vx = (tx - n.x) / (td || 1), vy = (ty - n.y) / (td || 1);
+            const nx = n.x + vx * spd * dt, ny = n.y + vy * spd * dt;
+            let nblocked2 = false;
+            if (npcWalkable(n, nx, n.y)) n.x = nx; else nblocked2 = true;
+            if (npcWalkable(n, n.x, ny)) n.y = ny; else nblocked2 = true;
+            if (!n.techFocus && nblocked2 && (n.atkCd || 0) <= 0) {
+              try { if (smashToward(n, tx, ty)) n.atkCd = 1.1; } catch (e) { }
+            }
+            n.gx = n.x; n.gy = n.y;
           }
-          n.gx = n.x; n.gy = n.y;
         }
       } else if (n.armyBase) {
         // war parties march on their holding — no schedules, no sleep
@@ -21309,12 +25909,14 @@ function takeAltarBlessing() {
     try { if (window.Quests) window.Quests.tick(dt); } catch (e) { }
     // particles / dmg (delay lets choreographed beats land late: slam, then eruption)
     // lava globs feel gravity (pt.grav) so bellowed arcs rise and fall
+    // ambient desert drift: eases the sand-haze alpha (no particles)
+    try { tickSandHaze(dt); } catch (e) { }
     for (const pt of G.particles) { if ((pt.delay || 0) > 0) { pt.delay -= dt; continue; } pt.t += dt; if (pt.vx !== undefined) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; } if (pt.kind === "glob" && pt.grav) pt.vy += pt.grav * dt; }
     G.particles = G.particles.filter(pt => pt.t < (pt.life || 0.6));
-    for (const d of G.dmgNums) { d.t += dt; d.y -= dt * 1.2; }
-    G.dmgNums = G.dmgNums.filter(d => d.t < 1);
-    // player regen (base 5/s each — Fortitude +0.25 flat HP/s per pt,
-    // Intellect +0.25 flat MP/s per pt stack on top of the base)
+    for (const d of G.dmgNums) { d.t += dt; if (d.follow && (d.follow.x ?? d.follow.gx) != null) { d.x = d.follow.x ?? d.follow.gx; d.y = (d.follow.y ?? d.follow.gy) - 1.4; } else d.y -= dt * 1.2; }
+    G.dmgNums = G.dmgNums.filter(d => d.t < (d.life || (d.big ? 1.6 : 1)));
+    // player regen (base 5/s each — Fortitude +0.1% of max HP/s per pt,
+    // Intellect +0.1% of max MP/s per pt, Strength +0.1% of max stamina/s per pt stack on top)
     let hpB = 0, mpB = 0;
     try { if (window.Entities && window.Entities.hpRegenBonus) hpB = window.Entities.hpRegenBonus(p) || 0; } catch (e) { }
     try { if (window.Entities && window.Entities.mpRegenBonus) mpB = window.Entities.mpRegenBonus(p) || 0; } catch (e) { }
@@ -21323,10 +25925,41 @@ function takeAltarBlessing() {
     // racial passives: human cleanse + kinnatma mend run on their own clocks
     try { if (window.Races && window.Races.tickPlayer) window.Races.tickPlayer(p); } catch (e) { }
 
-    // streaming + spawns (throttled)
+    // streaming + spawns (throttled — and speed-adaptive: a fast hero
+    // outruns the 0.5s cruise cadence, so chunk changes and near-edge gaps
+    // a couple chunks ahead of motion stream immediately instead of waiting
+    // for the tick)
     G.streamTick = (G.streamTick || 0) - dt;
-    if (G.streamTick <= 0) {
-      G.streamTick = 0.5;
+    let streamNow = G.streamTick <= 0;
+    if (!streamNow && !p.inDungeon && G.mode === "playing") {
+      try {
+        const sm = G._sMove || {}, ssp = +sm.spd || 0;
+        if (ssp > 6) {
+          const ccx = Math.floor(p.x / CHUNK), ccy = Math.floor(p.y / CHUNK);
+          if (ccx !== G._streamCX || ccy !== G._streamCY) streamNow = true;
+          else {
+            const sl = Math.hypot(+sm.dx || 0, +sm.dy || 0);
+            if (sl > 0.01) {
+              const nx = (+sm.dx || 0) / sl, ny = (+sm.dy || 0) / sl;
+              // ultra-speed probe: lead scales with velocity so 1000-AGI feet
+              // trip the stream tick before the corridor edge arrives.
+              const lead = Math.min(160, ssp * 1.5 + 6);
+              const ax = Math.floor((p.x + nx * lead) / CHUNK);
+              const ay = Math.floor((p.y + ny * lead) / CHUNK);
+              outer: for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+                if (!G.chunks.has((ax + ox) + "," + (ay + oy))) { streamNow = true; break outer; }
+              }
+            }
+          }
+        }
+      } catch (e) { }
+    }
+    if (streamNow) {
+      try {
+        const ssp = +((G._sMove || {}).spd || 0);
+        G.streamTick = (ssp > 6 && !p.inDungeon) ? 0.12 : 0.5;
+      } catch (e) { G.streamTick = 0.5; }
+      try { G._streamCX = Math.floor(p.x / CHUNK); G._streamCY = Math.floor(p.y / CHUNK); } catch (e) { }
       ensureChunks();
       // multiplayer shared ground: stamp authoritative tile overrides
       // (smashed walls, chopped trees) + loot ops (opened chests, taken
@@ -21339,7 +25972,7 @@ function takeAltarBlessing() {
       // multiplayer thin-client: only the host spawns overworld mobs — joiners
       // materialize the host's replicas, so split parties never double-spawn
       // the same ground. (Shared delves elect one spawner per instance.)
-      if (p.inDungeon && G.dungeon) { spawnDungeonMobs(); ensureBoss(); try { spawnDungeonAdventurers(false); } catch (e) { } }
+      if (p.inDungeon && G.dungeon) { spawnDungeonMobs(); ensureBoss(); try { if (window.Sin && window.Sin.ensureDungeon) window.Sin.ensureDungeon(G.dungeon); } catch (eSin) {} try { spawnDungeonAdventurers(false); } catch (e) { } }
       else if (!window.MP || !window.MP.M || !window.MP.M.active || (window.MP.isHost && window.MP.isHost())) for (const ch of G.chunks.values()) spawnMobsForChunk(ch);
       try { enemyBaseTick(); } catch (e) { }
       try { marchingArmyTick(dt); } catch (e) { }
@@ -21347,22 +25980,81 @@ function takeAltarBlessing() {
       // in-game days as a backstop for anything that slipped through).
       // HOST: far means far from EVERY viewer bubble, not just the host —
       // a remote joiner's bubble keeps its own mobs alive.
+      // Overworld bodies past MOB_DESPAWN_R (60) blocks from the nearest
+      // viewer go at once (live mobs despawn, corpses decay on the spot) —
+      // far-away armies stop eating everyone's mob quota. Delves keep the
+      // old 100: one big instance, one shared cast. Bosses keep the previous
+      // rules (45-block cut + timed rot); NPC corpses live in G.npcs with
+      // their own timers and never pass through here.
       let vproxD = null;
       try { vproxD = remoteProxies(); } catch (e) { vproxD = null; }
-      G.mobs = G.mobs.filter(m => {
-        let vbd = Math.hypot(m.x - p.x, m.y - p.y);
+      const viewerDist = (mx, my) => {
+        let bd = Math.hypot(mx - p.x, my - p.y);
         try {
           if (vproxD) for (const q of vproxD) {
-            const qd = Math.hypot(m.x - q.x, m.y - q.y);
-            if (qd < vbd) vbd = qd;
+            const qd = Math.hypot(mx - q.x, my - q.y);
+            if (qd < bd) bd = qd;
           }
         } catch (e) { }
-        if (vbd >= 45) return false;
+        return bd;
+      };
+      G.mobs = G.mobs.filter(m => {
+        // v325: the calm Dancer waits in her halls — never culled for distance.
+        // She only takes the floor when someone is near (near-gate) and she
+        // never hunts while calm, so the 45-block cut would delete her the
+        // moment the hero walks back to the stairs (flag stayed set: the old
+        // empty-throne bug, second path). Hostile, she hunts and the normal
+        // cut applies.
+        try {
+          if (m && m.kind === "mirage_dancer" && m.mirageCalm && !m.corpse && G.dungeon && m.dungeonId === G.dungeon.id) return true;
+        } catch (e) {}
+        // v39: a calm Sin court waits for parley, never the cull — the trio
+        // holds its castle until challenged or struck. Hostile, normal rules.
+        try {
+          if (m && m.sinTrio && m.sinCalm && !m.sinHostile && !m.corpse) return true;
+        } catch (e) {}
+        if (m && isBossEnt(m)) { // previous rules only: 45-block cut, timed rot
+          let vbd = Math.hypot(m.x - p.x, m.y - p.y);
+          try {
+            if (vproxD) for (const q of vproxD) {
+              const qd = Math.hypot(m.x - q.x, m.y - q.y);
+              if (qd < vbd) vbd = qd;
+            }
+          } catch (e) { }
+          if (vbd >= 45) return false;
+          if (!m.corpse) return true;
+          noteDeadDay(m);
+          if (Date.now() > m.deadUntil) return false;
+          return !isRotted(m);
+        }
+        if (viewerDist(m.x, m.y) >= (G.player && G.player.inDungeon && G.dungeon ? 100 : MOB_DESPAWN_R)) return false; // far live mob or corpse: gone
         if (!m.corpse) return true;
         noteDeadDay(m);
         if (Date.now() > m.deadUntil) return false;
         return !isRotted(m);
       });
+      // pressure valve: past 100 bodies the oldest news rots first — drop
+      // corpses farthest from any viewer until back under the line. Boss
+      // corpses are exempt (previous rules); live mobs are never culled here.
+      try {
+        let bodies = 0;
+        for (const m of (G.mobs || [])) if (m && !isBossEnt(m)) bodies++;
+        if (bodies > MOB_PRESSURE_AT) {
+          let excess = bodies - MOB_PRESSURE_AT;
+          const far = [];
+          for (const m of G.mobs) {
+            if (!m || isBossEnt(m) || !m.corpse) continue;
+            far.push({ m, d: viewerDist(m.x, m.y) });
+          }
+          far.sort((a, b) => b.d - a.d);
+          const drop = new Set();
+          for (const c of far) {
+            if (excess <= 0) break;
+            drop.add(c.m); excess--;
+          }
+          if (drop.size) G.mobs = G.mobs.filter(m => !drop.has(m));
+        }
+      } catch (eValve) { }
       refreshNpcCache();
       try { doppelBetrayalTick(); } catch (e) { }
       G.interactTarget = nearestInteract();
@@ -21391,30 +26083,24 @@ function takeAltarBlessing() {
     // autosave (player-chosen interval; manual + event saves still fire anytime)
     if (Date.now() - G.lastSave > autosaveIntervalMs()) saveGame(true);
   }
-  // Fixed world scale: one modality-based base (touch vs desktop), no user
-  // multiplier, no key/button/wheel controls. Zooming is left entirely to
-  // the browser (Ctrl/Cmd +/-, Ctrl+wheel, pinch), which rescales CSS px.
-  // Default is deliberately a touch zoomed-out (2.5x): Chrome renders a
-  // little more zoomed-in than Firefox at the same CSS px, and 2.8x felt
-  // cramped there. Touch stays further out (1.3x) so phones see around
-  // the player instead of a close-up — small screens need the context.
-  const ZOOM_BASE_DESKTOP = 2.5, ZOOM_BASE_TOUCH = 1.3, ZOOM_TOUCH_TILES = 14, ZOOM_TOUCH_MIN = 0.7;
+  // Fixed world scale in DEVICE pixels: one zoom level everywhere.
+  // CSS px (innerWidth, clientWidth, …) stretch with the browser's
+  // text-size/page-zoom setting, so any zoom derived from them frames the
+  // world differently per browser. devicePixelRatio already folds the page
+  // zoom in, so dividing it out yields a constant physical tile size on
+  // every browser, desktop or touch: ~73 device px per tile edge
+  // (== the old desktop 2.5x at dpr 1, zoomed ~10% out to show more world).
+  // No viewport, modality, or text-size input — identical framing on all
+  // three browsers.
+  const ZOOM_PHYS_TILE = 72.7;
   function zoomBase() {
-    let touch = false;
-    try { if (window.UI && window.UI.touchDevice && window.UI.touchDevice()) touch = true; } catch (e) {}
-    try { if (!touch && window.matchMedia && window.matchMedia("(pointer: coarse)").matches) touch = true; } catch (e) {}
-    if (touch) {
-      // Narrow phone screens show far fewer tiles across than desktop
-      // (390px at 1.3x ~= 9 tiles vs 24 on desktop), so fit ~14 tiles
-      // across the smaller viewport dimension, capped at the default.
-      try {
-        const w = window.innerWidth || 0, h = window.innerHeight || 0;
-        const m = Math.min(w || Infinity, h || Infinity);
-        if (m && isFinite(m)) return Math.max(ZOOM_TOUCH_MIN, Math.min(ZOOM_BASE_TOUCH, m / (TILE * ZOOM_TOUCH_TILES)));
-      } catch (e) {}
-      return ZOOM_BASE_TOUCH;
-    }
-    return ZOOM_BASE_DESKTOP;
+    let dpr = 1;
+    try { dpr = window.devicePixelRatio || 1; } catch (e) { dpr = 1; }
+    if (!(dpr > 0) || !isFinite(dpr)) dpr = 1;
+    // Clamp the extremes (exotic sub-1 desktop factors, 4x phone panels,
+    // absurd stacked zooms) so the framing stays sane everywhere.
+    dpr = Math.min(4, Math.max(0.5, dpr));
+    return ZOOM_PHYS_TILE / (TILE * dpr);
   }
   function viewZoom() {
     return zoomBase();
@@ -21512,7 +26198,12 @@ function takeAltarBlessing() {
     const ox = Math.round(Wpx / 2 - camX + shx), oy = Math.round(Hpx / 2 - camY + shy);
     // sky/void
     const inD = !!G.player.inDungeon;
-    ctx.fillStyle = inD ? "#14141c" : "#1d3a24";
+    // Overworld clear color follows the live dimension (surf green, hell
+    // ember-dark, heaven dawn-blue) so unstreamed edges never flash green.
+    let dimNow = "surf";
+    try { const dd = G.player && G.player.dim; if (dd === "hell" || dd === "heaven") dimNow = dd; } catch (e) {}
+    const VOID_FILL = dimNow === "hell" ? "#231114" : dimNow === "heaven" ? "#8fb8d8" : "#1d3a24";
+    ctx.fillStyle = inD ? "#14141c" : VOID_FILL;
     ctx.fillRect(0, 0, Wpx, Hpx);
     const ts = TILE * zoom;
     const p = G.player;
@@ -21520,12 +26211,21 @@ function takeAltarBlessing() {
     // correct loop over global tile coords:
     const gx0 = Math.floor((camX - Wpx / 2) / ts) - 1, gx1 = Math.ceil((camX + Wpx / 2) / ts) + 1;
     const gy0 = Math.floor((camY - Hpx / 2) / ts) - 1, gy1 = Math.ceil((camY + Hpx / 2) / ts) + 1;
+    // Re-bake throttle: the checksum window is quantized to 4-tile blocks so
+    // steady travel re-bakes every ~3-4 tiles (the shifted blit + 3-tile cache
+    // margin cover the drift) instead of on EVERY tile-edge crossing — ground
+    // re-bake CPU used to scale linearly with move speed, which is why fast
+    // (high-AGI) heroes hitched once per tile. Tile edits still trip the sum
+    // immediately inside a block; leaving the cached bounds, version/zoom/
+    // seed changes and the 30-frame safety net re-bake exactly as before.
+    const qgx0 = Math.floor(gx0 / 4) * 4, qgx1 = Math.ceil((gx1 + 1) / 4) * 4 - 1;
+    const qgy0 = Math.floor(gy0 / 4) * 4, qgy1 = Math.ceil((gy1 + 1) / 4) * 4 - 1;
     // Static ground layer: world-anchored cache (viewport + 3-tile margin).
     // Re-renders only when the view leaves the cached area, zoom/dungeon/
     // version changes, or the visible tiles checksum changes (edits, shifts).
     // Otherwise one drawImage replaces hundreds of per-tile drawImages.
     try {
-      const inDKey = inD ? ("D" + ((G.dungeon && G.dungeon.id) || "?") + "L" + ((p && p.dungeonLevel) | 0 || 1)) : "O";
+      const inDKey = inD ? ("D" + ((G.dungeon && G.dungeon.id) || "?") + "L" + ((p && p.dungeonLevel) | 0 || 1)) : ("O-" + dimNow);
       const ver = G._groundVer || 0;
       // checksum throttle: the full visible-tile scan (hundreds of chunk
       // lookups) only re-runs when its inputs moved — new chunks (ver bump),
@@ -21536,9 +26236,22 @@ function takeAltarBlessing() {
      G._frameNo = (G._frameNo || 0) + 1;
       // Ground backing DPR: baked at the main dpr, clamped only so the
       // larger cache canvas (viewport + pad) also stays under MAX_TEX.
-      const pad0 = Math.ceil(ts * 2);
-      const gdpr = Math.min(dpr, MAX_TEX / (Wpx + pad0 * 2), MAX_TEX / (Hpx + pad0 * 2));
-      const sumKey = inDKey + "|" + ver + "|" + ts + "|" + gx0 + "," + gy0 + "," + gx1 + "," + gy1 + "|" + Wpx + "x" + Hpx + "|" + gdpr;
+      // Speed-adaptive overdraw: at 50+ tiles/s the ~120ms bake throttle
+      // lets feet travel 6+ tiles between bakes, so a fixed 2-tile pad
+      // exposes background at the leading edge (the black/dark strip).
+      // The pad grows with distance-traveled-per-throttle (2 + travel,
+      // capped) so the shifted blit stays covered until the next bake.
+      let _padSpd = 0;
+      try { _padSpd = +((G._sMove || {}).spd || 0); } catch (ePS) { }
+      const _padThrMs = _padSpd > 20 ? 120 : _padSpd > 10 ? 180 : 250;
+      const padTiles = 2 + Math.min(10, Math.ceil((_padSpd || 0) * _padThrMs / 1000));
+      const pad = Math.ceil(ts * padTiles);
+      const gdpr = Math.min(dpr, MAX_TEX / (Wpx + pad * 2), MAX_TEX / (Hpx + pad * 2));
+      // Elevation is seed-derived: a channel rehost/seed switch must re-bake
+      // the relief even if the tiles hash the same.
+      let seedNow = 0;
+      try { seedNow = (window.World && window.World.getWorldSeed ? window.World.getWorldSeed() : 0) >>> 0; } catch (eS) {}
+      const sumKey = seedNow + "|" + inDKey + "|" + ver + "|" + ts + "|" + qgx0 + "," + qgy0 + "," + qgx1 + "," + qgy1 + "|" + Wpx + "x" + Hpx + "|" + gdpr;
       let sum;
       const P0 = G._perf || (G._perf = {});
       const gcPrev = G._ground;
@@ -21547,7 +26260,7 @@ function takeAltarBlessing() {
         P0.groundSumSkip = (P0.groundSumSkip || 0) + 1;
       } else {
         sum = 0;
-        for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = qgy0; gy <= qgy1; gy++) for (let gx = qgx0; gx <= qgx1; gx++) {
           let t = 0;
           try { t = tileAtGx(gx, gy); } catch (e) { t = 0; }
           sum = ((sum * 31 + (t + 7)) | 0);
@@ -21555,19 +26268,45 @@ function takeAltarBlessing() {
         P0.groundSumRun = (P0.groundSumRun || 0) + 1;
       }
       const gc = G._ground;
-      const mg = 3;
+      // speed-adaptive margin: at 50+ tiles/s the 250ms throttle lets feet
+      // travel ~13 tiles between bakes, so a fixed 3-tile margin exposes
+      // void at the leading edge (the "side loading" flash). Grow the cached
+      // tile window with velocity; structural bakes still fire immediately
+      // when the view leaves it.
+      let _mgSpd = 0;
+      try { _mgSpd = +((G._sMove || {}).spd || 0); } catch (eM) { }
+      const mg = Math.max(3 + Math.min(12, Math.ceil((_mgSpd || 0) * 0.15)), padTiles);
       const cgx0 = gx0 - mg, cgy0 = gy0 - mg, cgx1 = gx1 + mg, cgy1 = gy1 + mg;
       // Overdraw: the cache canvas is PAD css-px larger than the viewport on
-      // every side, so sub-tile camera pans (shifted blit, no re-bake) never
-      // expose an unpainted strip at the screen edge. The old viewport-sized
-      // canvas clipped margin tiles at bake time, then shifted — leaving a
-      // sky-colored gap up to a tile wide that flickered while walking.
-      // PAD = 2 tiles comfortably covers the <1-tile drift between re-bakes
-      // (re-bake fires on any visible-tile change, i.e. every tile crossing).
-      const pad = pad0;
-      const needNew = !gc || !gc.cv || gc.ts !== ts || gc.key !== inDKey || gc.ver !== ver ||
-        gc.sum !== sum || gx0 < gc.gx0 || gy0 < gc.gy0 || gx1 > gc.gx1 || gy1 > gc.gy1 ||
+      // every side (2 tiles at rest, up to ~12 at 1000-AGI sprint), so
+      // camera pans between throttled re-bakes (shifted blit, no re-bake)
+      // never expose an unpainted strip at the screen edge. The old
+      // viewport-sized canvas clipped margin tiles at bake time, then
+      // shifted — leaving a sky-colored gap up to a tile wide that
+      // flickered while walking; the fixed 2-tile pad still left a dark
+      // strip at ultra speed once the per-bake travel passed 2 tiles.
+      // Bake throttle: content triggers (fresh chunk installs while streaming
+      // at speed, checksum flips) coalesce to ~4/s — the shifted blit covers
+      // the gap, and a pending bake always flushes on the trailing edge so no
+      // update is ever dropped. Structural changes (new area beyond the cache
+      // margin, resize, dim/seed/zoom) still re-bake immediately.
+      const structural = !gc || !gc.cv || gc.ts !== ts || gc.key !== inDKey || gc.seed !== seedNow ||
+        gx0 < gc.gx0 || gy0 < gc.gy0 || gx1 > gc.gx1 || gy1 > gc.gy1 ||
         gc.W !== Wpx || gc.H !== Hpx || gc.dpr !== gdpr || gc.pad !== pad;
+      const content = !structural && !!gc && !!gc.cv && (gc.ver !== ver || gc.sum !== sum);
+      let needNew = structural;
+      if (!needNew && (content || G._groundWantBake)) {
+        let nowB = 0;
+        try { nowB = performance.now(); } catch (eB) { nowB = 0; }
+        // speed-adaptive throttle: cruise stays at ~4/s (cheap), ultra-speed
+        // bakes up to ~8/s so the wider margin above stays fresh without
+        // melting the frame budget on every tile crossing.
+        let _thrSpd = 0;
+        try { _thrSpd = +((G._sMove || {}).spd || 0); } catch (eT) { }
+        const _thrMs = _thrSpd > 20 ? 120 : _thrSpd > 10 ? 180 : 250;
+        if (nowB - (G._groundBakeAt || 0) >= _thrMs) { needNew = true; G._groundWantBake = false; }
+        else { needNew = false; if (content) G._groundWantBake = true; }
+      }
       if (needNew) {
         let cv = gc && gc.cv ? gc.cv : null;
         if (!cv) { cv = document.createElement("canvas"); }
@@ -21576,19 +26315,21 @@ function takeAltarBlessing() {
         const g2 = cv.getContext("2d");
         g2.setTransform(gdpr, 0, 0, gdpr, 0, 0);
         g2.imageSmoothingEnabled = false;
-        g2.fillStyle = inD ? "#14141c" : "#1d3a24";
+        g2.fillStyle = inD ? "#14141c" : VOID_FILL;
         g2.fillRect(0, 0, Wpx + pad * 2, Hpx + pad * 2);
         const gox = Math.round(Wpx / 2 - camX), goy = Math.round(Hpx / 2 - camY);
        const atl = tileAtlas();
        for (let gy = cgy0; gy <= cgy1; gy++) for (let gx = cgx0; gx <= cgx1; gx++) {
          const t = tileAtGx(gx, gy);
          if (t === -1) continue;
-         drawGroundCell(g2, atl, t, gx, gy, gx * ts + gox + pad, gy * ts + goy + pad, ts);
+         drawGroundCell(g2, atl, t, gx, gy, gx * ts + gox + pad, gy * ts + goy + pad, ts, true);
        }
        try { drawBoundaryEdges(g2, cgx0, cgy0, cgx1, cgy1, ts, gox, goy, pad); } catch (e) {}
         try { drawBuildingEdges(g2, cgx0, cgy0, cgx1, cgy1, ts, gox, goy, pad); } catch (e) {}
         try { drawShoreShadow(g2, cgx0, cgy0, cgx1, cgy1, ts, gox, goy, pad); } catch (e) {}
-       G._ground = { cv, gx0: cgx0, gy0: cgy0, gx1: cgx1, gy1: cgy1, ts, key: inDKey, ver, sum, sumKey, W: Wpx, H: Hpx, dpr: gdpr, ox: gox, oy: goy, pad };
+        try { drawReliefShading(g2, cgx0, cgy0, cgx1, cgy1, ts, gox, goy, pad); } catch (e) {}
+       G._ground = { cv, gx0: cgx0, gy0: cgy0, gx1: cgx1, gy1: cgy1, ts, key: inDKey, ver, sum, sumKey, seed: seedNow, W: Wpx, H: Hpx, dpr: gdpr, ox: gox, oy: goy, pad };
+        try { G._groundBakeAt = performance.now(); } catch (eB) { }
         const P = G._perf || (G._perf = {}); P.groundMiss = (P.groundMiss || 0) + 1;
       } else {
         const P = G._perf || (G._perf = {}); P.groundHits = (P.groundHits || 0) + 1;
@@ -21598,21 +26339,183 @@ function takeAltarBlessing() {
       const dx = g.gx0 * ts + ox - (g.gx0 * ts + g.ox), dy = g.gy0 * ts + oy - (g.gy0 * ts + g.oy);
       // cache was painted with snapped (ox,oy) at bake time; blit it shifted
       // by the camera delta since (sub-tile smooth, no re-bake per pixel).
-      // The PAD overdraw keeps the viewport covered for drifts up to a tile.
+      // The speed-sized PAD overdraw keeps the viewport covered for the
+      // whole inter-bake travel at sprint speed.
       ctx.drawImage(g.cv, 0, 0, g.cv.width, g.cv.height, dx - gpad, dy - gpad, Wpx + gpad * 2, Hpx + gpad * 2);
     } catch (e) {
      const atlFb = tileAtlas();
      for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
        const t = tileAtGx(gx, gy);
        if (t === -1) continue;
-       drawGroundCell(ctx, atlFb, t, gx, gy, gx * ts + ox, gy * ts + oy, ts);
+       drawGroundCell(ctx, atlFb, t, gx, gy, gx * ts + ox, gy * ts + oy, ts, true);
      }
      try { drawBoundaryEdges(ctx, gx0, gy0, gx1, gy1, ts, ox, oy, 0); } catch (e2) {}
       try { drawBuildingEdges(ctx, gx0, gy0, gx1, gy1, ts, ox, oy, 0); } catch (e2) {}
       try { drawShoreShadow(ctx, gx0, gy0, gx1, gy1, ts, ox, oy, 0); } catch (e2) {}
+      try { drawReliefShading(ctx, gx0, gy0, gx1, gy1, ts, ox, oy, 0); } catch (e2) {}
     }
    // Animated water shimmer over the static ground bake (under entities).
    try { drawWaterFX(ctx, ts, ox, oy, gx0, gy0, gx1, gy1, Wpx, Hpx); } catch (e) {}
+   // Shallow skin for waterlogged dungeon floors: walkable ground keeps its
+   // collision, but wears water motifs + reflections like real water.
+   try { drawShallowWaterFX(ctx, ts, ox, oy, gx0, gy0, gx1, gy1, Wpx, Hpx); } catch (e) {}
+    // swaying canopies + meadow flora: wild-tree crowns live here, not in
+    // the ground bake (which keeps their underlay) — and meadow tufts /
+    // blooms live here too (the bake keeps only their grass base). Each
+    // visible crown draws from the tile atlas with a regionally-coherent
+    // base-anchored shear; each meadow tile draws its transparent flora
+    // overlay shifted by the SAME regional phase, so grass and flowers lean
+    // exactly when the trees sway. Runs over both dims, before entities
+    // (same layering as the old bake: heroes walk in front).
+    try {
+      const SpC = window.Sprites, TREESC = window.CFG && window.CFG.TREE_TILES;
+      const atlC = tileAtlas();
+      const swayHour = dayHour();
+      const swayCache = new Map();
+      const floraFor = SpC && SpC.floraFor;
+      if (SpC && TREESC && atlC && atlC.map) {
+        // Base canvas transform for the shear math below (usually a pure
+        // DPR scale — read fresh each frame, composed manually per tile so
+        // no save/restore churn).
+        let baseM = null;
+        try { const m0 = ctx.getTransform(); if (m0) baseM = { a: m0.a, b: m0.b, c: m0.c, d: m0.d, e: m0.e, f: m0.f }; } catch (e) { baseM = null; }
+        // Dragon weather: apex lair storms + recent storm casts bend trees
+        // even outside breeze windows. Sources are few (living ancients +
+        // a capped recent-cast list), so per-tile radius checks stay cheap.
+        // Storm sway is global (all storm-bent trees move as one), faster +
+        // harder than the breeze so dragon weather reads as weather.
+        let windSrc = null, stormC = 0, stormCTop = 0;
+        try {
+          windSrc = [];
+          if (G && G.mobs) for (const m of G.mobs) {
+            if (!m || m.hp <= 0 || m.corpse) continue;
+            let aw = null;
+            try { aw = apexAuraFor(m); } catch (e) { aw = null; }
+            if (!aw) continue;
+            const mx = m.x ?? m.gx, my = m.y ?? m.gy;
+            if (mx == null || my == null) continue;
+            windSrc.push({ x: mx, y: my, r: (aw.radius || 18) + 3 });
+          }
+          const nowW = performance.now();
+          if (G && G._stormWinds && G._stormWinds.length) {
+            for (const w of G._stormWinds) {
+              if (!w || !(w.until > nowW)) continue;
+              windSrc.push(w);
+            }
+          }
+          if (!windSrc.length) windSrc = null;
+          else {
+            const st = G.time, sg = 0.85 + 0.15 * Math.sin(st * 3.1);
+            stormC = (Math.sin(st * 3.4) * 0.13 * sg + Math.sin(st * 5.7) * 0.03) * ts;
+            stormCTop = (Math.sin(st * 3.4 + 1.1) * 0.15 * sg + Math.sin(st * 6.3) * 0.035) * ts;
+          }
+        } catch (e) { windSrc = null; stormC = 0; stormCTop = 0; }
+        for (let cgy = gy0 - 1; cgy <= gy1 + 1; cgy++) for (let cgx = gx0 - 1; cgx <= gx1 + 1; cgx++) {
+          let ct = -1;
+          try { ct = tileAtGx(cgx, cgy); } catch (e) { continue; }
+          if (ct == null || ct < 0) continue;
+          const isTree = TREESC.has(ct);
+          const isFlora = (ct === 0 || ct === 1 || ct === 2);
+          if (!isTree && !isFlora) continue;
+          // Regional breeze windows: each 24x24-tile region has fixed times
+          // of day when it sways (see swayForRegion) — outside them the
+          // trees stand dead still. Inside, every tree in the region shares
+          // one phase, so neighbours move as one. ONLY the canopy moves:
+          // trunk rows draw pixel-fixed while each species' canopy zone
+          // (sprite rows [0, B), B = SWAY_TOP trunk-top per tile — spires
+          // never move) bends in thin horizontal slices, each clamped to
+          // within STEP of its lower neighbor. Roughly ±7px at full gust.
+          // Cosmetic only — no gameplay reads it, so every client renders
+          // its own wind.
+          // Meadow flora reads the same regional phase as a bottom-pivoted
+          // shear (ground rows stay planted, stems/heads bend), so the
+          // field breathes with its trees and rests when they rest.
+          const srx = Math.floor(cgx / SWAY_REGION), sry = Math.floor(cgy / SWAY_REGION);
+          const skey = srx + "," + sry;
+          let sc = swayCache.get(skey);
+          if (!sc) { sc = swayForRegion(srx, sry, G.time, swayHour); swayCache.set(skey, sc); }
+          // Inside dragon weather the field never rests: storm-bent tiles
+          // use the global storm phase instead of the regional breeze.
+          let forced = false;
+          if (windSrc) {
+            const wx = cgx + 0.5, wy = cgy + 0.5;
+            for (const w of windSrc) {
+              const dxw = wx - w.x, dyw = wy - w.y;
+              if (dxw * dxw + dyw * dyw < w.r * w.r) { forced = true; break; }
+            }
+          }
+          if (!isTree) {
+            if (!floraFor) continue;
+            let fcv = null;
+            try { fcv = floraFor(ct, cgx, cgy); } catch (e) { fcv = null; }
+            if (!fcv) continue;
+            // Bottom-pivoted lean: the overlay shears so ground rows stay
+            // planted (roots never slide) while stems/heads bend — one draw,
+            // stems stay connected (no detached tops). |D| < 0.5px draws
+            // plain at rest, pixel-identical to the bake.
+            const fdx = cgx * ts + ox, fdy = cgy * ts + oy;
+            const fD = forced ? stormC * 0.8 : sc.csw * ts * 0.6;
+            if (!baseM || Math.abs(fD) < 0.5) { ctx.drawImage(fcv, fdx, fdy, ts, ts); continue; }
+            try {
+              const fs = ts / 32, fk = (fD * 32 / ts) / 31, fe = fdx + fD, ff = fdy;
+              ctx.setTransform(baseM.a * fs, baseM.b * fs, baseM.a * -fk * fs + baseM.c * fs, baseM.b * -fk * fs + baseM.d * fs, baseM.a * fe + baseM.c * ff + baseM.e, baseM.b * fe + baseM.d * ff + baseM.f);
+              ctx.drawImage(fcv, 0, 0);
+              ctx.setTransform(baseM.a, baseM.b, baseM.c, baseM.d, baseM.e, baseM.f);
+            } catch (e) { try { if (baseM) ctx.setTransform(baseM.a, baseM.b, baseM.c, baseM.d, baseM.e, baseM.f); } catch (e2) {} ctx.drawImage(fcv, fdx, fdy, ts, ts); }
+            continue;
+          }
+          let cidx = 0;
+          try { cidx = SpC.tileVariantIndex(ct, cgx, cgy); } catch (e) { cidx = 0; }
+          const ccell = atlC.map[ct + ":" + cidx] || atlC.map[ct + ":0"];
+          if (!ccell) continue;
+          const cdx = cgx * ts + ox, cdy = cgy * ts + oy, csc = ts / 32;
+          const swayB = (SpC.SWAY_TOP && SpC.SWAY_TOP[ct] != null) ? SpC.SWAY_TOP[ct] : 14;
+          // Relief shade for the crown itself: the same edge gradients the
+          // ground bake drew under this tree, as a cached 32x32 sprite with
+          // the shade clipped to painted pixels (source-atop), so the tree
+          // reads as standing IN the slope. Flat ground → drops all zero →
+          // null → the plain atlas cell, exactly as before.
+          let shadeCv = null;
+          try {
+            if (!inD && window.World && window.World.elevationLevelAt) {
+              const drops = reliefDropsAt(cgx, cgy);
+              if (drops[0] || drops[1] || drops[2] || drops[3] || drops[4] || drops[5] || drops[6] || drops[7]) shadeCv = shadedCanopySprite(atlC, ccell, ct, cidx, drops);
+            }
+          } catch (eSh) { shadeCv = null; }
+          const srcCv = shadeCv || atlC.cv;
+          const srcX = shadeCv ? 0 : ccell.sx, srcY = shadeCv ? 0 : ccell.sy;
+          if (swayB > 0) {
+            // Trunk rows stay pixel-fixed; the canopy draws shifted INSTEAD
+            // of the static canopy — never on top of it (a static + shifted
+            // overlay would double the baked outline into a smeared ghost).
+            // The canopy goes up in thin horizontal slices (4px), bottom-up,
+            // each clamped to within STEP of its lower neighbor (and the
+            // bottom slice within STEP of the fixed trunk) — so adjacent
+            // slices can never land on opposite sides: the crown bends like
+            // a beam instead of ripping in two. The vacated edge shows the
+            // baked underlay, exactly as if the crown had moved there.
+            const restH = 32 - swayB;
+            if (restH > 0) ctx.drawImage(srcCv, srcX, srcY + swayB, 32, restH, cdx, cdy + swayB * csc, ts, restH * csc);
+            const lean = forced ? stormC : sc.csw * ts;
+            const lead = (forced ? stormCTop : sc.cswTop * ts) - lean;
+            const SL = 4, nsl = Math.ceil(swayB / SL), step = Math.max(1, ts * 0.05);
+            let prev = 0;
+            for (let s = 0; s < nsl; s++) {
+              const y0 = Math.max(0, swayB - (s + 1) * SL), y1 = swayB - s * SL, hh = y1 - y0;
+              if (hh <= 0) continue;
+              const f = (s + 1) / nsl; // 0 at the trunk → 1 at the crown top
+              const raw = lean * (0.25 + 0.75 * f) + lead * f * f;
+              let o = raw;
+              if (o > prev + step) o = prev + step; else if (o < prev - step) o = prev - step;
+              prev = o;
+              ctx.drawImage(srcCv, srcX, srcY + y0, 32, hh, cdx + o, cdy + y0 * csc, ts, hh * csc);
+            }
+          } else {
+            ctx.drawImage(srcCv, srcX, srcY, 32, 32, cdx, cdy, ts, ts);
+          }
+        }
+      }
+    } catch (e) {}
     // torches + day tint below (lighting overlay with torch holes).
     const hour = dayHour();
     // POIs: stairs/chests/signs
@@ -21620,10 +26523,15 @@ function takeAltarBlessing() {
       const sx = wx * ts + ox - ts / 2, sy = wy * ts + oy - ts / 2;
       draw(sx, sy);
     };
+    // world-tree crowns collected below (roots draw at once, in the POI
+    // pass) so trunks/canopies/doors can render over entities afterwards.
+    const gtRest = [];
     if (inD && G.dungeon) {
       for (const c of G.dungeon.chests) {
         drawPoi(c.x + 0.5, c.y + 0.5, (sx, sy) => ctx.drawImage(window.Sprites.chestSprite(c.opened), sx, sy, ts, ts));
       }
+      // v326 Mirage palace furniture (dining sets, beds, kitchen, bath, throne...) — walk-through overlays
+      try { if (G.dungeon.furn && G.dungeon.furn.length && window.Buildings && window.Buildings.drawPlacedList) { const _fl = []; for (const _f of G.dungeon.furn) { if (!_f) continue; const _fx = (_f.gx != null ? _f.gx : _f.x), _fy = (_f.gy != null ? _f.gy : _f.y); if (_fx < gx0 - 1 || _fx > gx1 + 1 || _fy < gy0 - 1 || _fy > gy1 + 1) continue; _fl.push({ gx: _fx, gy: _fy, kind: _f.kind }); } if (_fl.length) window.Buildings.drawPlacedList(ctx, ts, ox, oy, _fl); } } catch (eF) {}
       // lorebooks lying open on the dungeon floor (deterministic per delve)
       try {
         if (window.Lorebooks) {
@@ -21683,13 +26591,70 @@ function takeAltarBlessing() {
         ctx.fillText("🌀", cxp, cyp + fs * 0.35);
       };
       for (const ch of G.chunks.values()) for (const poi of ch.pois) {
-        if (poi.gx < gx0 - 1 || poi.gx > gx1 + 1 || poi.gy < gy0 - 1 || poi.gy > gy1 + 1) continue;
+        // cull margin: 1 tile normally, wider for mirages — the castle
+        // stands ~5 wide/~5 tall with a spilling halo, so its mass can be
+        // on screen while its tile is still screens away.
+        const mgX = (poi.type === "mirage" && !poi.taken) ? 7 : 1;
+        const mgTop = (poi.type === "mirage" && !poi.taken) ? 8 : 1;
+        const mgBot = (poi.type === "mirage" && !poi.taken) ? 3 : 1;
+        // great world-trees stand ~6 wide/~7 tall with roots spreading
+        // ~3 tiles out: widen the cull on all sides so the whole mass
+        // stays on screen while any of it is visible.
+        const isGT = (poi.type === "greattree" && !poi.taken);
+        const gmgX = isGT ? 4 : 0, gmgTop = isGT ? 8 : 0, gmgBot = isGT ? 2 : 0;
+        if (poi.gx < gx0 - mgX - gmgX || poi.gx > gx1 + mgX + gmgX || poi.gy < gy0 - mgTop - gmgTop || poi.gy > gy1 + mgBot + gmgBot) continue;
         if (poi.type === "dungeon") {
           drawPoi(poi.gx + 0.5, poi.gy + 0.5, (sx, sy) => {
             let key = "stairs", seed = poi.gx * 1.7 + poi.gy;
             try { key = dungeonEntranceInfo(poi).key; } catch (e) { }
             drawDungeonEntrance(ctx, sx, sy, ts, key, G.time, seed);
           });
+        } else if (poi.type === "mirage" && !poi.taken) {
+          // v29 the veil: nearer than ~5 tiles the castle simply isn't
+          // drawn (it was never there) — the camera only spans ~7 tiles
+          // each way, so the whole 5-wide mass fills the screen on
+          // approach, then dissolves away. From afar a 5-wide great castle
+          // shimmers, beckoning — plus a light-hole below so it glows
+          // at night.
+          // Day fade: alpha + wind-shear + blowing sand ramp over
+          // VEIL_R..VEIL_R+FADE_W (Mirage.draw), hitting exactly 0 at the
+          // veil so the cull below is seamless — slow melt on approach,
+          // slow rebuild out of the sand on the way out.
+          // v325: at night the veil drops — the castle stands no matter how
+          // close you get (walk right up to the gate; E still only bites at
+          // night). By day the shimmer still melts away up close.
+          let md = 1e9;
+          try { md = Math.hypot((G.player.x || 0) - (poi.gx + 0.5), (G.player.y || 0) - (poi.gy + 0.5)); } catch (e) {}
+          try {
+            const veilBase = (window.Mirage && window.Mirage.VEIL_R) || 10;
+            let nightV = false;
+            try { nightV = (window.Mirage && window.Mirage.mirageOpen) ? window.Mirage.mirageOpen() : isNight(); } catch (eN) {}
+            const veil = nightV ? 0 : veilBase;
+            if (md >= veil && window.Mirage) {
+              const seed = poi.gx * 1.7 + poi.gy;
+              // at night draw at full shimmer no matter the distance, so the
+              // gate stays solid when you stand on it (day keeps the fade).
+              // fadeTop must clear VEIL_R + FADE_W or nights would go hazy.
+              const fadeTop = veilBase + ((window.Mirage && window.Mirage.FADE_W) || 8);
+              const drawDist = nightV ? fadeTop : md;
+              drawPoi(poi.gx + 0.5, poi.gy + 0.5, (sx, sy) => window.Mirage.draw(ctx, sx, sy, ts, G.time, seed, drawDist));
+            }
+          } catch (e) {}
+        } else if (poi.type === "greattree" && !poi.taken) {
+          // the great world-tree: roots + trunk foot + hollow door now
+          // (under entities), trunk + canopy over entities (see the
+          // gtRest pass after the entity loop) — the player stands ON
+          // the doorway and its step but walks behind the bole and the
+          // leaves. The low bole parts around the arch, so the door
+          // reads OVER the trunk while the hero reads OVER the door.
+          // Glows day and night.
+          try {
+            if (window.Grove && window.Grove.draw) {
+              const seed = (poi.gx || 0) * 1.7 + (poi.gy || 0);
+              drawPoi(poi.gx + 0.5, poi.gy + 0.5, (sx, sy) => window.Grove.draw(ctx, sx, sy, ts, G.time, seed, "under"));
+              gtRest.push({ poi, seed });
+            }
+          } catch (e) {}
         } else if (poi.type === "chest" && !poi.opened) {
           drawPoi(poi.gx + 0.5, poi.gy + 0.5, (sx, sy) => ctx.drawImage(window.Sprites.chestSprite(false), sx, sy, ts, ts));
         } else if (poi.type === "quest" && !poi.taken) {
@@ -21766,41 +26731,66 @@ function takeAltarBlessing() {
     // entities sorted by y
     // quest target beacons (active slay/deliver/fetch sites in view)
     try {
-      if (!inD && window.Quests && G.player) {
-        const qs = window.Quests.active(G.player);
-        for (const q of qs) {
-          if (q.type === "clear") continue;
-          const tp = window.Quests.targetPos(q);
-          if (!tp || tp.x < gx0 - 1 || tp.x > gx1 + 1 || tp.y < gy0 - 1 || tp.y > gy1 + 1) continue;
-          const pulse = 0.35 + 0.25 * Math.sin(G.time * 3 + (((q.id || "q").charCodeAt(1)) || 0));
-          const bx = tp.x * ts + ox - ts / 2, by = tp.y * ts + oy - ts / 2;
-          ctx.fillStyle = `rgba(255,217,61,${pulse.toFixed(2)})`; ctx.fillRect(bx, by, ts, ts);
-          ctx.fillStyle = "#fff"; ctx.font = `${Math.round(13 * zoom / 1.8)}px sans-serif`; ctx.textAlign = "center";
-          ctx.fillText("❗", bx + ts / 2, by + 6);
-        }
-        // guild contract grounds get the same gold beacons (🏛️ glyph)
+     if (!inD && window.Quests && G.player) {
+       const qs = window.Quests.active(G.player);
+       for (const q of qs) {
+         if (q.type === "clear") continue;
+         const tp = window.Quests.targetPos(q);
+         if (!tp || tp.x < gx0 - 1 || tp.x > gx1 + 1 || tp.y < gy0 - 1 || tp.y > gy1 + 1) continue;
+          // dim-local beacons — same numbers exist in every world, so a
+          // surface errand must never glow on heaven/hell ground and vice
+          // versa (mirrors the world-map + minimap rules below).
+          try {
+            const td = (tp.dim === "hell" || tp.dim === "heaven") ? tp.dim : "surf";
+            if (td !== playerDim()) continue;
+          } catch (e) {}
+         const pulse = 0.35 + 0.25 * Math.sin(G.time * 3 + (((q.id || "q").charCodeAt(1)) || 0));
+         const bx = tp.x * ts + ox - ts / 2, by = tp.y * ts + oy - ts / 2;
+         ctx.fillStyle = `rgba(255,217,61,${pulse.toFixed(2)})`; ctx.fillRect(bx, by, ts, ts);
+         ctx.fillStyle = "#fff"; ctx.font = `${Math.round(13 * zoom / 1.8)}px sans-serif`; ctx.textAlign = "center";
+         ctx.fillText("❗", bx + ts / 2, by + 6);
+       }
+       // guild contract grounds get the same gold beacons (🏛️ glyph)
+       try {
+         if (window.Guild && window.Guild.active) {
+           for (const q of (window.Guild.active(G.player) || [])) {
+             const t = q && q.target;
+             if (!t || t.gx < gx0 - 1 || t.gx > gx1 + 1 || t.gy < gy0 - 1 || t.gy > gy1 + 1) continue;
+              try {
+                const gd = (t.dim === "hell" || t.dim === "heaven") ? t.dim : "surf";
+                if (gd !== playerDim()) continue;
+              } catch (e) {}
+             const seed = (((q.gid || q.id || "q").charCodeAt(1)) || 0);
+             const pulse = 0.35 + 0.25 * Math.sin(G.time * 3 + seed);
+             const bx = t.gx * ts + ox - ts / 2, by = t.gy * ts + oy - ts / 2;
+             ctx.fillStyle = `rgba(255,217,61,${pulse.toFixed(2)})`; ctx.fillRect(bx, by, ts, ts);
+             ctx.fillStyle = "#fff"; ctx.font = `${Math.round(13 * zoom / 1.8)}px sans-serif`; ctx.textAlign = "center";
+             ctx.fillText("🏛️", bx + ts / 2, by + 6);
+           }
+         }
+       } catch (eG) { }
+        // goddess errands get the same gold beacons (🌅 glyph, dim-local)
         try {
-          if (window.Guild && window.Guild.active) {
-            for (const q of (window.Guild.active(G.player) || [])) {
-              const t = q && q.target;
-              if (!t || t.gx < gx0 - 1 || t.gx > gx1 + 1 || t.gy < gy0 - 1 || t.gy > gy1 + 1) continue;
-              const seed = (((q.gid || q.id || "q").charCodeAt(1)) || 0);
+          if (window.Heaven && window.Heaven.questMarkers) {
+            for (const m of (window.Heaven.questMarkers(G.player) || [])) {
+              if (m == null || m.x < gx0 - 1 || m.x > gx1 + 1 || m.y < gy0 - 1 || m.y > gy1 + 1) continue;
+              const seed = (((m.heavenId || m.title || "q").charCodeAt(0)) || 0);
               const pulse = 0.35 + 0.25 * Math.sin(G.time * 3 + seed);
-              const bx = t.gx * ts + ox - ts / 2, by = t.gy * ts + oy - ts / 2;
+              const bx = m.x * ts + ox - ts / 2, by = m.y * ts + oy - ts / 2;
               ctx.fillStyle = `rgba(255,217,61,${pulse.toFixed(2)})`; ctx.fillRect(bx, by, ts, ts);
               ctx.fillStyle = "#fff"; ctx.font = `${Math.round(13 * zoom / 1.8)}px sans-serif`; ctx.textAlign = "center";
-              ctx.fillText("🏛️", bx + ts / 2, by + 6);
+              ctx.fillText("🌅", bx + ts / 2, by + 6);
             }
           }
-        } catch (eG) { }
+        } catch (eH) { }
       }
     } catch (e) { }
     const ents = [];
     for (const n of G.npcs) {
-      // delves are party-only ground: leaked overworld villagers (stale cache
+      // delves are party + this-delve session ground: leaked overworld villagers (stale cache
       // entries whose world coords numerically overlap dungeon tiles) must
       // never render down here — mirrors the nearestInteract guard below.
-      if (inD && G.player && G.player.inDungeon && !n.inParty) continue;
+      if (inD && G.player && G.player.inDungeon && !n.inParty && !(G.dungeon && n.dungeonId && n.dungeonId === G.dungeon.id)) continue;
       const nx = n.x ?? n.gx, ny = n.y ?? n.gy;
       if (nx < gx0 - 2 || nx > gx1 + 2 || ny < gy0 - 2 || ny > gy1 + 2) continue;
       ents.push({ y: ny, kind: "npc", o: n });
@@ -21909,6 +26899,10 @@ function takeAltarBlessing() {
     // keep their exterior masks. Interiors draw under entities.
     let insideB = null;
     try { if (!inD && window.Buildings) insideB = window.Buildings.playerBuilding(); } catch (e) { insideB = null; }
+    // Hollow treehouses: same X-ray contract as surface buildings — the hut
+    // the player stands inside lifts its exterior, the rest keep theirs.
+    let insideHut = null;
+    try { if (inD && window.Grove && window.Grove.isGroveDelve()) insideHut = window.Grove.hutAt(p.x, p.y); } catch (e) { insideHut = null; }
     try {
       if (!inD && insideB && window.Buildings) window.Buildings.drawInterior(ctx, ts, ox, oy, insideB);
     } catch (e) { }
@@ -21930,7 +26924,45 @@ function takeAltarBlessing() {
     // skips torches, roofs AND the darkness pass, i.e. a daylight flash.
     // (The offscreen single-blit present is the backstop: a throw anywhere
     // above leaves the last complete frame up.)
-    for (const e of ents) { try { drawEntity(ctx, e.o, e.kind, ox, oy, ts); } catch (e2) { reportFrameError("drawEntity", e2); } }
+    // Two-pass entity render (bridge fix): water -> ALL mirrors -> plank cuts
+    // -> ALL bodies. Per-entity plank repaints used to run interleaved
+    // (mirror+planks+body per entity), so a southerly entity's plank cut
+    // painted OVER a northerly entity's already-drawn legs — anyone sharing
+    // bridge tiles rendered under the deck (see kelpie screenshot). Now the
+    // reflection pass collects bridge tiles, one deduped plank repaint cuts
+    // every mirror at once, and only then do bodies draw — always on deck.
+    try {
+      const plankSink = [];
+      for (const e of ents) { try { drawEntity(ctx, e.o, e.kind, ox, oy, ts, { onlyReflection: true, plankSink }); } catch (e2) { reportFrameError("drawEntity-refl", e2); } }
+      if (plankSink.length && window.Sprites && window.Sprites.drawBridgePlanks) {
+        try {
+          const seenP = {};
+          for (const c of plankSink) {
+            if (!c) continue;
+            const k = c.gx + "," + c.gy;
+            if (seenP[k]) continue;
+            seenP[k] = 1;
+            window.Sprites.drawBridgePlanks(ctx, c.gx, c.gy, c.gx * ts + ox, c.gy * ts + oy, ts);
+          }
+          try { ctx.globalAlpha = 1; } catch (eA) {}
+        } catch (ePC) { try { ctx.globalAlpha = 1; } catch (eG) {} }
+      }
+      for (const e of ents) { try { drawEntity(ctx, e.o, e.kind, ox, oy, ts, { skipReflection: true }); } catch (e2) { reportFrameError("drawEntity", e2); } }
+    } catch (ePass) { try { for (const e of ents) { try { drawEntity(ctx, e.o, e.kind, ox, oy, ts); } catch (e2) {} } } catch (eF) {} }
+    // world-tree over-pass: trunks, limbs, canopies, flames and fireflies
+    // draw on top of entities (roots + hollow door already drew
+    // underneath in the POI pass), so anyone walking behind the mass
+    // disappears behind bole and leaves — but stays visible on the step.
+    try {
+      if (gtRest.length && window.Grove && window.Grove.draw) {
+        for (const t of gtRest) {
+          try {
+            const sx = t.poi.gx * ts + ox, sy = t.poi.gy * ts + oy;
+            window.Grove.draw(ctx, sx, sy, ts, G.time, t.seed, "rest");
+          } catch (e2) {}
+        }
+      }
+    } catch (e) {}
     // lingering spellfields draw their bodies: whirlpools spiral, fire-lines
     // burn as fissures, volcanoes vent as magma pools, prisons sheet the
     // ground in ice, dawns dome in gold, blood moons hang red. (Ticks only
@@ -22499,16 +27531,8 @@ function takeAltarBlessing() {
         ctx.globalAlpha = 1;
       }
     }
-    // damage numbers
-    ctx.textAlign = "center";
-    for (const d of G.dmgNums) {
-      const sx = d.x * ts + ox, sy = d.y * ts + oy;
-      ctx.globalAlpha = 1 - d.t;
-      ctx.font = `bold ${Math.round(13 * zoom / 1.5)}px sans-serif`;
-      ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.strokeText(String(d.n), sx, sy);
-      ctx.fillStyle = d.color; ctx.fillText(String(d.n), sx, sy);
-      ctx.globalAlpha = 1;
-    }
+    // damage numbers draw AFTER roofs/cracks (see below) so floating
+    // text always reads above buildings.
     // hit flash: a fullscreen color wash that dies in ~a tenth of a second
     try {
       const nowFl = performance.now();
@@ -22525,6 +27549,7 @@ function takeAltarBlessing() {
       // pass the render loop's exact visible tile bounds so building lookup
       // matches the tile loop pixel-for-pixel (no edge flicker).
       if (!inD && window.Buildings) window.Buildings.drawRoofs(ctx, ts, ox, oy, insideB, gx0 - 1, gx1 + 1, gy0 - 1, gy1 + 1);
+      else if (inD && window.Grove && window.Grove.isGroveDelve()) window.Grove.drawHutExteriors(ctx, ts, ox, oy, insideHut, gx0 - 1, gx1 + 1, gy0 - 1, gy1 + 1);
     } catch (e) { }
     try {
       if (window.Buildings) {
@@ -22556,8 +27581,20 @@ function takeAltarBlessing() {
         }
       }
     } catch (e) { }
+    // damage numbers (above roofs/cracks/signposts, below lighting washes
+    // so they dim with the world at night like every other overlay)
+    ctx.textAlign = "center";
+    for (const d of G.dmgNums) {
+      const sx = d.x * ts + ox, sy = d.y * ts + oy;
+      const dlife = d.life || (d.big ? 1.6 : 1);
+      ctx.globalAlpha = Math.max(0, 1 - d.t / dlife);
+      ctx.font = d.big ? `bold ${Math.round(28 * zoom / 1.5)}px sans-serif` : `bold ${Math.round(13 * zoom / 1.5)}px sans-serif`;
+      ctx.lineWidth = d.big ? 4 : 3; ctx.strokeStyle = "#000"; ctx.strokeText(String(d.n), sx, sy);
+      ctx.fillStyle = d.color; ctx.fillText(String(d.n), sx, sy);
+      ctx.globalAlpha = 1;
+    }
     // stable signposts (ABOVE the roofs, which draw just above): a floating
-    // 🐴 over every lodge in view, so the beast lodge reads from across the
+    // 🐴 over every lodge in view, so the hatchery reads from across the
     // hearth (answers "where are the stables?" at a glance). Pulse-glow when
     // the hero is near enough to use (E at the pen nexus inside).
     try {
@@ -22604,7 +27641,20 @@ function takeAltarBlessing() {
             const wx = fu.x + 0.5, wy = fu.y + 0.5;
             const dd = Math.hypot(wx - ppx, wy - ppy);
             if (dd > 13) continue;
-            chips.push({ wx, wy, d: dd, text: isBed ? "💤 press E to sleep" : info.tag });
+            let tagTxt = isBed ? "💤 press E to sleep" : info.tag;
+            try {
+              if (!isBed && fu.kind === "altar" && b && b.classKey && window.Buildings.altarRulesFor) {
+                const rr = window.Buildings.altarRulesFor(b.classKey);
+                if (rr && (!rr.blessing || !rr.vestry || !rr.upgrade)) {
+                  const pp = [];
+                  if (rr.blessing) pp.push("bless");
+                  if (rr.vestry) pp.push("vestry");
+                  if (rr.upgrade) pp.push("upgrade habitus");
+                  tagTxt = pp.length ? `✨ altar — ${pp.join(" + ")}` : info.tag;
+                }
+              }
+            } catch (e) {}
+            chips.push({ wx, wy, d: dd, text: tagTxt });
             if (chips.length >= 14) break;
           }
           // lorebooks resting on shelves get their own quiet chip
@@ -22687,6 +27737,58 @@ function takeAltarBlessing() {
         }
         if (t.x < gx0 - 1 || t.x > gx1 + 1 || t.y < gy0 - 1 || t.y > gy1 + 1) continue;
         torchInView.push(t);
+      }
+    } catch (e) { }
+    // street lamps + lantern furniture glow at night (previously nothing
+    // punched a darkness hole for them, so lamp-lined streets sat fully
+    // dark). Tile scan runs on the already-computed visible range; capped
+    // so a lamp-dense plaza can't blow the per-frame blit budget.
+    const lampInView = [];
+    try {
+      if (!inD) {
+        for (let gy = gy0; gy <= gy1 && lampInView.length < 80; gy++) {
+          for (let gx = gx0; gx <= gx1 && lampInView.length < 80; gx++) {
+            let t = null;
+            try { t = tileAtGx(gx, gy); } catch (e) { t = null; }
+            if (t === T.LANTERN) lampInView.push({ x: gx + 0.5, y: gy + 0.5, r: 2.6 });
+            // lava lakes cast dappled light (sampled 1-in-4 so big flows
+            // glow without blowing the 80-light budget)
+            else if (t === T.LAVA && (((gx * 7 + gy * 13) & 3) === 0)) lampInView.push({ x: gx + 0.5, y: gy + 0.5, r: 2.8 });
+          }
+        }
+      } else if (inD && G.dungeon) {
+        // dungeon glow: crystals + village lanterns punch light holes, so
+        // crystal grounds and the Root Hollow read moonlit, not pitch-black.
+        for (let gy = gy0; gy <= gy1 && lampInView.length < 80; gy++) {
+          for (let gx = gx0; gx <= gx1 && lampInView.length < 80; gx++) {
+            let t = null;
+            try { t = tileAtGx(gx, gy); } catch (e) { t = null; }
+            if (t === T.CRYSTAL) lampInView.push({ x: gx + 0.5, y: gy + 0.5, r: 3.0 });
+            else if (t === T.LAVA && (((gx * 7 + gy * 13) & 3) === 0)) lampInView.push({ x: gx + 0.5, y: gy + 0.5, r: 2.8 });
+          }
+        }
+        try {
+          for (const fu of (G.dungeon.furn || [])) {
+            if (!fu || (fu.kind !== "lantern_f" && fu.kind !== "chandelier" && fu.kind !== "candle")) continue;
+            const fx = (fu.gx != null ? fu.gx : fu.x), fy = (fu.gy != null ? fu.gy : fu.y);
+            if (fx < gx0 - 1 || fx > gx1 + 1 || fy < gy0 - 1 || fy > gy1 + 1) continue;
+            lampInView.push({ x: fx + 0.5, y: fy + 0.5, r: fu.kind === "chandelier" ? 3.0 : 2.2 });
+            if (lampInView.length >= 80) break;
+          }
+        } catch (eF) {}
+      }
+      if (window.Buildings && window.Buildings.buildingsInView && G.player && lampInView.length < 80) {
+        const blist = window.Buildings.buildingsInView(gx0 - 1, gx1 + 1, gy0 - 1, gy1 + 1) || [];
+        for (const b of blist) {
+          if (!b || (window.Buildings.buildingCollapsed && window.Buildings.buildingCollapsed(b))) continue;
+          for (const fu of (b.furniture || [])) {
+            if (!fu || (fu.kind !== "lantern_f" && fu.kind !== "chandelier")) continue;
+            try { if (window.Buildings.isFurnGone && window.Buildings.isFurnGone(fu.x, fu.y)) continue; } catch (e) {}
+            lampInView.push({ x: fu.x + 0.5, y: fu.y + 0.5, r: fu.kind === "chandelier" ? 3.0 : 2.2 });
+            if (lampInView.length >= 80) break;
+          }
+          if (lampInView.length >= 80) break;
+        }
       }
     } catch (e) { }
     for (const t of torchInView) {
@@ -22793,20 +27895,128 @@ function takeAltarBlessing() {
       const nightA = 0.45 * (1 - daylight);
       if (nightA > 0.03) {
         const holes = [{ x: p.x * ts + ox, y: p.y * ts + oy, r: 150 * zoom / 1.8 }];
+        // mirage castles + great world-trees glow: punch a light-hole over
+        // each visible shimmer / hollow trunk so they read at night instead
+        // of drowning in the dark wash. Visual only — no terrain/collision
+        // change, no regen bump.
+        try {
+          // v325: the night veil is down, so the glow stays even standing on
+          // the gate (day still culls the shimmer up close).
+          const veil = 0;
+          for (const ch of G.chunks.values()) {
+            if (!ch || !ch.pois) continue;
+            for (const poi of ch.pois) {
+              if (!poi || poi.taken) continue;
+              const isGT = poi.type === "greattree", isM = poi.type === "mirage";
+              if (!isGT && !isM) continue;
+              if (poi.gx < gx0 - 4 || poi.gx > gx1 + 4 || poi.gy < gy0 - 8 || poi.gy > gy1 + 2) continue;
+              let md = 1e9;
+              try { md = Math.hypot((p.x || 0) - (poi.gx + 0.5), (p.y || 0) - (poi.gy + 0.5)); } catch (eM) {}
+              if (isM && md < veil) continue;
+              holes.push({ x: (poi.gx + 0.5) * ts + ox, y: (poi.gy - 1.3) * ts + oy, r: 2.9 * ts });
+            }
+          }
+        } catch (eM) {}
         for (const t of torchInView) {
           const fl = 0.95 + 0.05 * Math.sin(G.time * 2.2 + t.x * 1.7 + t.y * 1.3);
           holes.push({ x: t.x * ts + ox, y: t.y * ts + oy, r: TORCH_LIGHT * ts * 0.62 * fl });
         }
+        for (const l of lampInView) {
+          const fl = 0.93 + 0.07 * Math.sin(G.time * 2.2 + l.x * 2.1 + l.y * 1.9);
+          holes.push({ x: l.x * ts + ox, y: l.y * ts + oy, r: l.r * ts * fl });
+        }
         drawDarkness(`rgba(8,12,50,${nightA.toFixed(3)})`, holes);
       }
     } else {
-      const holes = [{ x: p.x * ts + ox, y: p.y * ts + oy, r: 200 * zoom / 1.8 }];
+      // v325 per-theme dark: the mirage palace reads sunlit (bright, far
+      // sight), libraries/storm-spires dim-lit, shadow/abyss near-black.
+      let darkA = 0.62, sightR = 200;
+      try {
+        const dth = G.dungeon && G.dungeon.theme;
+        if (dth === "mirage") { darkA = 0.30; sightR = 260; }
+        else if (dth === "roothollow") { darkA = 0.55; sightR = 220; }
+        else if (dth === "library" || dth === "storm") { darkA = 0.52; sightR = 220; }
+        else if (dth === "shadow" || dth === "abyss") { darkA = 0.68; sightR = 180; }
+      } catch (eD) {}
+      const holes = [{ x: p.x * ts + ox, y: p.y * ts + oy, r: sightR * zoom / 1.8 }];
       for (const t of torchInView) {
         const fl = 0.95 + 0.05 * Math.sin(G.time * 2.2 + t.x * 1.7 + t.y * 1.3);
         holes.push({ x: t.x * ts + ox, y: t.y * ts + oy, r: TORCH_LIGHT * ts * 0.62 * fl });
       }
-      drawDarkness("rgba(4,4,14,0.62)", holes);
+      for (const l of lampInView) {
+        const fl = 0.93 + 0.07 * Math.sin(G.time * 2.2 + l.x * 2.1 + l.y * 1.9);
+        holes.push({ x: l.x * ts + ox, y: l.y * ts + oy, r: l.r * ts * fl });
+      }
+      // spirit motes (Root Hollow): one small roaming light-hole per
+      // visible mote, so the drifting glow lights the air around it.
+      try {
+        if (G.dungeon && G.dungeon.theme === "roothollow" && window.Grove && window.Grove.groveMotes) {
+          const _gm = window.Grove.groveMotes(gx0, gy0, gx1, gy1) || [];
+          for (const m of _gm) {
+            const fl = 0.9 + 0.1 * Math.sin(G.time * 2.4 + (m.ph || 0));
+            holes.push({ x: m.x * ts + ox, y: m.y * ts + oy, r: m.r * ts * fl });
+          }
+        }
+      } catch (eM2) {}
+      drawDarkness("rgba(4,4,14," + darkA.toFixed(2) + ")", holes);
     }
+    // breathing ember veins (ash ground) + pulsing crystal walls + traveling
+    // mycelia glow (moss ground) + surging lava glow: additive pulses AFTER
+    // darkness so they glow through night + dungeon dark, then fall dim
+    // again. Crystals re-roll their color every cycle, so the same block
+    // flares a different random color each time. Mycelia sweep a light-band
+    // outward through the roots once per cycle, then rest dark. Lava never
+    // fully cools — it simmers and flares.
+    try {
+      const SpE = window.Sprites;
+      if (SpE && (SpE.drawAshEmber || SpE.drawCrystalGlow || SpE.drawMossGlow || SpE.drawLavaGlow || SpE.drawBloodGlow)) {
+        const nowE = performance.now() / 1000;
+        const ashId = (T && T.ASH != null) ? T.ASH : 27;
+        const cryId = (T && T.CRYSTAL != null) ? T.CRYSTAL : 30;
+        const mossId = (T && T.MOSS != null) ? T.MOSS : 28;
+        const lavaId = (T && T.LAVA != null) ? T.LAVA : 19;
+        const bloodId = (T && T.BLOOD != null) ? T.BLOOD : 33;
+        const hasAsh = !!SpE.drawAshEmber, hasCry = !!SpE.drawCrystalGlow, hasMoss = !!SpE.drawMossGlow, hasLava = !!SpE.drawLavaGlow, hasBlood = !!SpE.drawBloodGlow;
+        ctx.globalCompositeOperation = "lighter";
+        for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+          let t = null;
+          try { t = tileAtGx(gx, gy); } catch (eT) { continue; }
+          if (hasAsh && t === ashId) {
+            const dx = gx * ts + ox, dy = gy * ts + oy;
+            if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+            try { SpE.drawAshEmber(ctx, gx, gy, dx, dy, ts, nowE); } catch (eD) {}
+          } else if (hasCry && t === cryId) {
+            const dx = gx * ts + ox, dy = gy * ts + oy;
+            if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+            try { SpE.drawCrystalGlow(ctx, gx, gy, dx, dy, ts, nowE); } catch (eD) {}
+          } else if (hasMoss && t === mossId) {
+            const dx = gx * ts + ox, dy = gy * ts + oy;
+            if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+            try { SpE.drawMossGlow(ctx, gx, gy, dx, dy, ts, nowE); } catch (eD) {}
+          } else if (hasLava && t === lavaId) {
+            const dx = gx * ts + ox, dy = gy * ts + oy;
+            if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+            try { SpE.drawLavaGlow(ctx, gx, gy, dx, dy, ts, nowE); } catch (eD) {}
+          } else if (hasBlood && t === bloodId) {
+            const dx = gx * ts + ox, dy = gy * ts + oy;
+            if (dx < -ts || dy < -ts || dx > Wpx + ts || dy > Hpx + ts) continue;
+            try { SpE.drawBloodGlow(ctx, gx, gy, dx, dy, ts, nowE); } catch (eD) {}
+          }
+        }
+        ctx.globalCompositeOperation = "source-over";
+        try { ctx.globalAlpha = 1; } catch (eA) {}
+      }
+    } catch (e) { try { ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; } catch (e2) {} }
+    // spirit motes (Root Hollow): multicolored drifting glow, drawn
+    // additively AFTER the darkness wash so each spark shines through the
+    // grove dark — the visible half of the mote light (the light-holes
+    // above are the other half).
+    try {
+      if (inD && G.dungeon && G.dungeon.theme === "roothollow" && window.Grove && window.Grove.groveMotes && window.Grove.drawGroveMotes) {
+        const _gm2 = window.Grove.groveMotes(gx0, gy0, gx1, gy1);
+        if (_gm2 && _gm2.length) window.Grove.drawGroveMotes(ctx, ts, ox, oy, _gm2);
+      }
+    } catch (e) { }
     // blindness: the edges of a blinded player's vision go black (HUD is DOM, unaffected).
     // The overlay eases toward its target instead of snapping: cures (notably
     // Collective Immunity) and re-blinds would otherwise strobe the whole
@@ -22860,6 +28070,77 @@ function takeAltarBlessing() {
         ctx.restore();
       }
     } catch (e) { }
+    // ambient desert drift (nerfed ground-dragon sandstorm), glued to the
+    // world: grain-swarm gusts sit on real sand tiles in world coords, so the
+    // camera slides past them instead of dragging them along. Every grain is
+    // a pure hash+time function — zero particles, zero per-frame allocation.
+    // Shape varies per gust: heading, length, spread, count, drift speed and
+    // palette all roll from the anchor hash. Alpha eases via tickSandHaze.
+    try {
+      const ha = G.sandHazeA || 0;
+      if (ha > 0.01) {
+        const t = G.time || 0;
+        const zsc = (typeof zoom === "number" && zoom > 0) ? zoom / 1.8 : 1;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ha) * 0.34;
+        ctx.fillStyle = "rgba(198,164,100,0.55)";
+        ctx.fillRect(0, 0, Wpx, Hpx);
+        const pl = G.player;
+        if (pl && pl.x != null && pl.y != null) {
+          const vw = Wpx / ts / 2 + 1.5, vh = Hpx / ts / 2 + 1.5;
+          const x0 = Math.floor(pl.x - vw), x1 = Math.ceil(pl.x + vw);
+          const y0 = Math.floor(pl.y - vh), y1 = Math.ceil(pl.y + vh);
+          const gxBase = x0 - (((x0 % 2) + 2) % 2);
+          const gyBase = y0 - (((y0 % 2) + 2) % 2);
+          for (let gy = gyBase; gy <= y1; gy += 2) {
+            const rowOff = Math.abs(gy / 2) % 2;
+            for (let gx = gxBase + rowOff; gx <= x1; gx += 2) {
+              if ((Math.abs(Math.sin(gx * 127.1 + gy * 311.7) * 43758.5453) % 1) > 0.45) continue;
+              let sand = false;
+              try { sand = tileAtGx(gx, gy) === window.CFG.T.SAND; } catch (eT) { }
+              if (!sand) continue;
+              const seed = gx * 74.7 + gy * 19.3;
+              const H1 = (n) => (Math.abs(Math.sin(n) * 43758.5453) % 1);
+              const th = H1(seed + 1.7) * 6.2832;
+              const dx = Math.cos(th), dy = Math.sin(th);
+              const px = -dy, py = dx;
+              const L = 3 + H1(seed + 9.2) * 3;
+              const bright = H1(seed + 61.3) < 0.5;
+              const sp = 0.4 + H1(seed + 4.4) * 1.1;
+              const spread = 0.14 + H1(seed + 27.9) * 0.3;
+              const curveK = (H1(seed + 71.7) - 0.5) * 0.6;
+              const n = 10 + ((H1(seed + 13.5) * 6) | 0) + ((L) | 0);
+              const ax = gx + H1(seed + 31.1), ay = gy + H1(seed + 47.7);
+              for (let d = 0; d < n; d++) {
+                const dh1 = H1(seed + d * 3.7 + 0.3);
+                const dh2 = H1(seed + d * 3.7 + 7.9);
+                const dh3 = H1(seed + d * 3.7 + 5.1);
+                const along0 = dh1 * L;
+                const travel = (along0 + t * sp) % L;
+                const f = travel / L;
+                const e0 = Math.min(1, Math.max(0, f / 0.18));
+                const e1 = Math.min(1, Math.max(0, (1 - f) / 0.25));
+                const fade = (e0 * e0 * (3 - 2 * e0)) * (e1 * e1 * (3 - 2 * e1));
+                const fan = 0.5 + f;
+                const arc = curveK * travel * travel / L + Math.sin(travel * 2.2 - t * 1.6) * 0.05;
+                const wx = ax + dx * (travel - 0.4) + px * ((dh2 - 0.5) * 2 * spread * fan + arc);
+                const wy = ay + dy * (travel - 0.4) + py * ((dh2 - 0.5) * 2 * spread * fan + arc);
+                const sz = (1.5 + dh3 * 2) * zsc;
+                const scx = wx * ts + ox, scy = wy * ts + oy;
+                const edge = Math.min(scx, Wpx - scx, scy, Hpx - scy);
+                const ef0 = Math.min(1, Math.max(0, edge / 90));
+                const ef = ef0 * ef0 * (3 - 2 * ef0);
+                ctx.globalAlpha = Math.min(1, ha) * (0.65 + dh3 * 0.35) * fade * ef;
+                ctx.fillStyle = bright ? (dh1 < 0.5 ? "#fff3d0" : "#ffe9a8") : (dh1 < 0.5 ? "#ffb03a" : "#ff9a2e");
+                ctx.fillRect(scx - sz / 2, scy - sz / 2, sz, sz);
+              }
+            }
+          }
+        }
+        ctx.restore();
+        ctx.globalAlpha = 1;
+      }
+    } catch (e) { try { ctx.restore(); ctx.globalAlpha = 1; } catch (e2) { } }
     // Present: single blit of the fully-composed frame. The visible canvas
     // is resized (if needed) immediately before this blit, so the
     // clear-to-present window is two adjacent ops — never a whole render
@@ -22997,7 +28278,16 @@ function takeAltarBlessing() {
       wctx.globalAlpha = 1;
     } catch (e) { try { wctx.globalAlpha = 1; } catch (e2) { } }
   }
- function drawEntity(ctx, o, kind, ox, oy, ts) {
+ function drawEntity(ctx, o, kind, ox, oy, ts, mode) {
+    // Bridge fix: two-pass entity render (reflections -> planks -> bodies).
+    // onlyReflection: draw ONLY the water mirror, collecting bridge-plank tiles
+    // into mode.plankSink instead of repainting (repaint happens once, before
+    // any body draws, so a southerly entity's plank cut can never erase a
+    // northerly entity's already-drawn legs). skipReflection: draw everything
+    // EXCEPT the mirror (body pass). Legacy callers omit mode (both, as before).
+    const onlyRefl = !!(mode && (mode.onlyReflection || mode === "refl"));
+    const skipRefl = !!(mode && (mode.skipReflection || mode === "body"));
+    const plankSink = (mode && mode.plankSink) || null;
     const zoom = viewZoom();
     const ex = o.x ?? o.gx, ey = o.y ?? o.gy;
     const sx = ex * ts + ox;
@@ -23006,28 +28296,47 @@ function takeAltarBlessing() {
     // shadow drawn at the feet below so the height reads at a glance).
     let airLift = 0;
     try { if (o && o.airborne && !o.corpse && (o.hp || 0) > 0) airLift = 1; } catch (e) { airLift = 0; }
-    const APEX_SCALE = { peak_dragon: 2.3, frostwyrm: 2.3, mire_hydra: 2.3, tempest_roc: 2.3, prism_colossus: 2.3, umbral_wyrm: 2.3 };
-    // canonically-huge horrors, biggest first: the two leviathans tower over
-    // everything, the great drakes + broodmother + frostwyrm run a step down,
-    // the mire hydra a step below them. Everything else keeps the old sizes.
-    const HUGE_SCALE = { leviathan: 3.4, reservoir_leviathan: 3.4, peak_dragon: 2.9, divine_dragon: 2.9, hydra_broodmother: 2.9, frostwyrm: 2.9, mire_hydra: 2.5 };
+    const APEX_SCALE = { tempest_roc: 2.3, prism_colossus: 2.3, mire_hydra: 2.3 };
+    // lore body sizes: every boss kind has its own scale in CFG.BOSS_SCALE
+    // (humanoid warlords 1.0 = player size, brutes 1.3-1.7, arch-demons and
+    // gates 1.8-2.2, true monsters up to leviathan 3.4). Non-boss giants
+    // below keep their old sizes. Hit logic reads the same table through
+    // bossVisualScale, so visuals and collision can never drift.
+    const HUGE_SCALE = { peak_dragon: 2.9, frostwyrm: 2.9, umbral_wyrm: 2.9, lesser_wyvern: 2.0, wyvern_fledgling: 1.3, black_dragon: 2.9, bone_dragon: 2.9, void_dragon: 2.9, cloud_dragon: 2.9, ground_dragon: 2.9, lindworm: 2.9, mire_hydra: 2.5 };
     let bossScale = 1;
+    // Mistresses of Sin stand 1.5x player size in EVERY form — enthroned
+    // boss or walking party member. Set directly (no BOSS_SIZE_MULT on top)
+    // so the sprite and its hitbox can never drift apart or between forms.
+    let isMistressBody = false;
+    try { isMistressBody = !!(o && (o.sinMistress || o.sinMistressJoin)); } catch (eMB) {}
     try {
-      if (HUGE_SCALE[o.kind]) bossScale = HUGE_SCALE[o.kind];
+      if (isMistressBody) bossScale = 1.5;
+      else {
+      const BS = (window.CFG && window.CFG.BOSS_SCALE) || {};
+      if (BS[o.kind] != null) bossScale = BS[o.kind];
+      else if (HUGE_SCALE[o.kind]) bossScale = HUGE_SCALE[o.kind];
       else if (o.isBoss && o.kind !== "peter_the_fallen" && o.kind !== "goddess") bossScale = 2.3;
       else if (APEX_SCALE[o.kind]) bossScale = APEX_SCALE[o.kind];
-      else if (o.kind === "phoenix" || o.kind === "lesser_wyvern" || o.kind === "lindworm") bossScale = 1.6;
-      else if (o.kind === "wyvern_fledgling") bossScale = 1.4;
-    } catch (e) { bossScale = 1; }
+      else if (o.kind === "phoenix") bossScale = 1.6;
+      // 1.2x boss bodies — same bossSizeMult gate as the hit logic above,
+      // so the sprite and its hitbox can never drift apart.
+      try { bossScale *= bossSizeMult(o); } catch (eM) {}
+      }
+    } catch (e) { bossScale = isMistressBody ? 1.5 : 1; }
     // v207 Peter renders at player scale (1x), like his dialogue portrait; the Goddess of Dawn duels at player scale too (one fighter, her true size)
-    const w = 32 * zoom / 1.8 * 1.1 * bossScale, h = 40 * zoom / 1.8 * 1.1 * bossScale;
+    const w = 32 * zoom / 1.8 * 1.1 * bossScale;
+    let h = 40 * zoom / 1.8 * 1.1 * bossScale;
     if (airLift) {
       // flying shadow stays on the ground while the body (bar, tag, sprite —
       // everything below keys off sy) lifts nearly a full body-length.
+      // Body pass only (reflection pass must still lift sy identically so the
+      // mirror anchors match, but must not double-draw the shadow).
+      if (!onlyRefl) {
       try {
         ctx.fillStyle = "rgba(0,0,0,0.30)";
         ctx.beginPath(); ctx.ellipse(sx, sy + 2, w * 0.32, Math.max(2, h * 0.07), 0, 0, 7); ctx.fill();
       } catch (e) { }
+      }
       sy -= h * 0.9;
     }
     // canonical look: spriteRefFor mirrors the portrait renderer so the
@@ -23082,10 +28391,13 @@ function takeAltarBlessing() {
       // renderer failed — fall back to the legacy hard-coded look, never blank
       try {
         if (kind === "player") spr = window.Sprites.actor("player", "#4da3ff", "p", window.Sprites.gearFor ? window.Sprites.gearFor(o) : null, (o && (o.appearance || o.app)) || null, (o && o.gender) || "");
-        else if (kind === "npc") spr = window.Sprites.actor(o.role === "guard" ? "guard" : o.role, o.tint, o.id, null, (o && (o.appearance || o.app)) || null, (o && o.gender) || "");
+        else if (kind === "npc") spr = window.Sprites.actor(o.role === "guard" ? "guard" : o.role, o.tint, o.id, window.Sprites.gearFor ? window.Sprites.gearFor(o) : null, (o && (o.appearance || o.app)) || null, (o && o.gender) || "");
         else spr = window.Sprites.actor(o.kind, o.tint || "#8a5a33", o.kind, null, null, (o && o.gender) || "");
       } catch (e2) { spr = null; }
     }
+    // tall sprites (48px humanoids): grow the box from the sprite's own
+    // aspect so nothing squishes — feet-anchored, tags/bars ride along.
+    try { if (spr && spr.width && spr.height) h = (w * spr.height) / spr.width; } catch (e) {}
     const dead = o.hp <= 0;
     // spawn fade-in: fresh wild/delve/holding mobs and delvers used to pop
     // into view mid-frame — at night, inside the light radius, each pop reads
@@ -23110,16 +28422,46 @@ function takeAltarBlessing() {
     // unseen Voidstalker: no bar, no name — only a shimmer where it breathes
     // (flyby streaks count as unseen too: a glimpse, no bar/tag, hittable)
     const vHid = !dead && (isVoidHidden(o) || (o.kind === "voidstalker" && !!o.voidFly && !o.corpse && o.hp > 0));
-    // hp bar
+    // hp bar + nametags (body pass only — reflection pass draws no UI)
+    // mounted riders sit lifted (rideBox below): lift bars/tags by the same
+    // amount so the HP bar + nametag clear the rider's head instead of
+    // sitting on their face (unmounted anchor sy-h would land mid-rider).
+    var tagTop = null;
+    var mountLift = 0;
+    try {
+      if (!dead && !o.sleeping && !o.sailing) {
+        let mkL = null;
+        if (kind === "npc" && o.mount && o.mount.kind) mkL = o.mount.kind;
+        else if (kind === "player" && G.player && G.player.activeMountId && G.player.mounted) {
+          try { const amL = activeMount(); if (amL && amL.kind) mkL = amL.kind; } catch (eAL) {}
+        }
+        if (mkL) {
+          let mscL = 1;
+          try {
+            const BSL = (window.CFG && window.CFG.BOSS_SCALE) || {};
+            if (BSL[mkL] != null) mscL = BSL[mkL];
+            else {
+              const htsL = { leviathan: 3.4, reservoir_leviathan: 3.4, peak_dragon: 2.9, divine_dragon: 2.9, hydra_broodmother: 2.9, frostwyrm: 2.9, umbral_wyrm: 2.9, lesser_wyvern: 2.0, wyvern_fledgling: 1.3, wyvern_matriarch: 2.9, black_dragon: 2.9, bone_dragon: 2.9, void_dragon: 2.9, cloud_dragon: 2.9, ground_dragon: 2.9, lindworm: 2.9, mire_hydra: 2.5 };
+              const axsL = { tempest_roc: 2.3, prism_colossus: 2.3, mire_hydra: 2.3 };
+              if (htsL[mkL]) mscL = htsL[mkL];
+              else if (axsL[mkL]) mscL = axsL[mkL];
+              else if (mkL === "phoenix") mscL = 1.6;
+            }
+          } catch (eML) { mscL = 1; }
+          const mhL = 40 * zoom / 1.8 * 1.1 * mscL;
+          mountLift = Math.max(0, mhL - h * 0.75);
+        }
+      }
+    } catch (eMLO) { mountLift = 0; }
+    var tagY = sy - h - 18 - mountLift;
+    if (!onlyRefl) {
     const pct = Math.max(0, o.hp / o.maxHp);
     const bw = 30 * zoom / 1.8;
     if ((kind !== "player" || true) && !vHid) {
-      ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(sx - bw / 2, sy - h - 12, bw, 5);
+      ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(sx - bw / 2, sy - h - 12 - mountLift, bw, 5);
       ctx.fillStyle = pct > 0.5 ? "#5dd66b" : pct > 0.25 ? "#ffd93d" : "#ff5b5b";
-      ctx.fillRect(sx - bw / 2, sy - h - 12, bw * pct, 5);
+      ctx.fillRect(sx - bw / 2, sy - h - 12 - mountLift, bw * pct, 5);
     }
-    var tagTop = null;
-    var tagY = sy - h - 18;
     if (vHid) {
       tagTop = null;
     } else if (o.isBoss) {
@@ -23150,6 +28492,7 @@ function takeAltarBlessing() {
       var airPre = (!dead && o.airborne) ? '✈️ ' : '';
       tagTop = drawNameTag(ctx, sx, tagY, airPre, tagName(o, tagKindName(o)), tagLv(o), 'bold 12px sans-serif', 'bold 11px sans-serif', mfg, dead ? '#999999' : '#ffd93d', mborder);
     }
+    } // end if (!onlyRefl) — bars/tags
     // ridden mount: the SAME beast sprite as the wild one (identical cache
     // key), drawn at the SAME size as the standing beast — no bigger when
     // mounted. While sailing the raft hull wins the slot (the ridden
@@ -23196,17 +28539,22 @@ function takeAltarBlessing() {
           // standing render above — a tamed peak dragon doesn't shrink).
           let msc = 1;
           try {
-            const hts = { leviathan: 3.4, reservoir_leviathan: 3.4, peak_dragon: 2.9, divine_dragon: 2.9, hydra_broodmother: 2.9, frostwyrm: 2.9, mire_hydra: 2.5 };
-            const axs = { peak_dragon: 2.3, frostwyrm: 2.3, mire_hydra: 2.3, tempest_roc: 2.3, prism_colossus: 2.3, umbral_wyrm: 2.3 };
-            if (hts[mk]) msc = hts[mk];
-            else if (axs[mk]) msc = axs[mk];
-            else if (mk === "phoenix" || mk === "lesser_wyvern" || mk === "lindworm") msc = 1.6;
-            else if (mk === "wyvern_fledgling") msc = 1.4;
+            const BS = (window.CFG && window.CFG.BOSS_SCALE) || {};
+            if (BS[mk] != null) msc = BS[mk];
+            else {
+              const hts = { leviathan: 3.4, reservoir_leviathan: 3.4, peak_dragon: 2.9, divine_dragon: 2.9, hydra_broodmother: 2.9, frostwyrm: 2.9, umbral_wyrm: 2.9, lesser_wyvern: 2.0, wyvern_fledgling: 1.3, wyvern_matriarch: 2.9, black_dragon: 2.9, bone_dragon: 2.9, void_dragon: 2.9, cloud_dragon: 2.9, ground_dragon: 2.9, lindworm: 2.9, mire_hydra: 2.5 };
+              const axs = { tempest_roc: 2.3, prism_colossus: 2.3, mire_hydra: 2.3 };
+              if (hts[mk]) msc = hts[mk];
+              else if (axs[mk]) msc = axs[mk];
+              else if (mk === "phoenix") msc = 1.6;
+            }
           } catch (e) { msc = 1; }
           const mw = 32 * zoom / 1.8 * 1.1 * msc, mh = 40 * zoom / 1.8 * 1.1 * msc;
+          if (!onlyRefl) {
           if (flipM) { ctx.save(); ctx.translate(sx, 0); ctx.scale(-1, 1); ctx.translate(-sx, 0); }
           ctx.drawImage(mspr, sx - mw / 2 + anDX, sy - mh + anDY, mw, mh);
           if (flipM) ctx.restore();
+          }
           // rider sits astride at full size, lifted so the beast reads below
           rideBox = { x: sx - w / 2, y: sy - mh - h * 0.25, ww: w, hh: h };
         } catch (e) { rideBox = null; flipM = false; }
@@ -23217,7 +28565,7 @@ function takeAltarBlessing() {
     // moles hump the soil brown instead — a fresh diggings mound).
     // Water divers show a faint submerged silhouette + bubbles that sit
     // ON the water surface and pop in place (no rising into the air)
-    if (!dead && o.submerged && !o.corpse) {
+    if (!dead && !onlyRefl && o.submerged && !o.corpse) {
       try {
         let lavaD = false, burrowed = false;
         try { const tplB = ((window.CFG.MOB_TEMPLATES || {})[o.kind || kind] || {}); lavaD = !!tplB.lavaBorn; burrowed = !!tplB.burrower; } catch (ee) { }
@@ -23304,7 +28652,7 @@ function takeAltarBlessing() {
       } catch (e) {}
     }
     // yielding beast: golden heart over the head
-    if (!dead && kind === "mob" && o.tameOffer && o.hp > 0) {
+    if (!dead && !onlyRefl && kind === "mob" && o.tameOffer && o.hp > 0) {
       try {
         ctx.fillStyle = "#ffd93d"; ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center";
         ctx.lineWidth = 4; ctx.strokeStyle = "rgba(0,0,0,0.9)";
@@ -23326,6 +28674,8 @@ function takeAltarBlessing() {
     // shore) recomputed from screen position every frame, so it tracks the
     // body when it moves and can never detach or drift. Shallows mirror
     // bright and clear, the deeps stay dim.
+    // Body pass skips the mirror entirely (it already drew in the reflection pass).
+    if (!skipRefl) {
     try {
       if (!dead && spr && !o.submerged && !vHid && !(o.kind === "voidstalker" && (o.voidHidden || o.voidFly)) && window.Sprites && window.Sprites.drawReflection) {
         const egx = Math.floor(ex), egy = Math.floor(ey);
@@ -23333,9 +28683,17 @@ function takeAltarBlessing() {
         try { ft = effGroundId(egx, egy); } catch (eFT) { ft = -1; }
         // bridge tiles ARE water for mirrors (the current runs under the
         // planks): full-strength reflection, planks repainted over it below.
-        const wDeep = (ft === 6), wShal = (ft === 5 || ft === 16), wBrid = (ft === 16);
-        const isMirrorWater = (t) => t === 5 || t === 6 || t === 16;
-        const isShalWater = (t) => t === 5 || t === 16;
+        // Shallow-water dungeon floors: walkable ground in flooded / wreck /
+        // leviathan / glacier delves mirrors like real shallows (cosmetic
+        // only — collision never changes).
+        let shallowActive = false;
+        try { shallowActive = isShallowWaterDungeon(); } catch (eSA) { shallowActive = false; }
+        let shallowHere = false;
+        try { shallowHere = shallowActive && isShallowGroundTile(ft); } catch (eSH) { shallowHere = false; }
+        const wDeep = (ft === 6), wShal = (ft === 5 || ft === 16 || shallowHere), wBrid = (ft === 16);
+        const wBlood = (ft === 33);
+        const isMirrorWater = (t) => t === 5 || t === 6 || t === 16 || (shallowActive && isShallowGroundTile(t));
+        const isShalWater = (t) => t === 5 || t === 16 || (shallowActive && isShallowGroundTile(t));
         // bridge tiles touched by this entity's mirror — their opaque plank
         // bands repaint over the reflection (under the body, drawn after).
         let plankCut = [];
@@ -23346,7 +28704,7 @@ function takeAltarBlessing() {
         // tile away — so there is no hard pop, and never a strong mirror
         // floating detached across a gap.
         let casts = [];
-        if (!wDeep && !wShal) {
+        if (!wDeep && !wShal && !wBlood) {
           try {
             const gapS = (egy + 1 - ey), gapN = (ey - egy);
             if (gapS >= 0 && gapS <= 1) {
@@ -23354,7 +28712,7 @@ function takeAltarBlessing() {
               for (let ddx = -1; ddx <= 1; ddx++) {
                 let tt = -1;
                 try { tt = effGroundId(egx + ddx, egy + 1); } catch (e2) { tt = -1; }
-                if (isMirrorWater(tt)) tiles.push({ gx: egx + ddx, gy: egy + 1, t: tt });
+                if (isMirrorWater(tt) || tt === 33) tiles.push({ gx: egx + ddx, gy: egy + 1, t: tt });
               }
               if (tiles.length) casts.push({ tiles, dir: 1, edge: 0, gap: gapS });
             }
@@ -23363,13 +28721,13 @@ function takeAltarBlessing() {
               for (let ddx = -1; ddx <= 1; ddx++) {
                 let tt = -1;
                 try { tt = effGroundId(egx + ddx, egy - 1); } catch (e2) { tt = -1; }
-                if (isMirrorWater(tt)) tiles.push({ gx: egx + ddx, gy: egy - 1, t: tt });
+                if (isMirrorWater(tt) || tt === 33) tiles.push({ gx: egx + ddx, gy: egy - 1, t: tt });
               }
               if (tiles.length) casts.push({ tiles, dir: -1, edge: egy * ts + oy, gap: gapN });
             }
           } catch (eCT) { casts = []; }
         }
-        if (wDeep || wShal || casts.length) {
+        if (wDeep || wShal || wBlood || casts.length) {
           const keepA = ctx.globalAlpha;
           const rT = performance.now() / 1000, rPh = (ex || 0) * 1.7 + (ey || 0) * 2.3;
           // reflection box: the mount's feet-box while riding (whole-body
@@ -23383,7 +28741,8 @@ function takeAltarBlessing() {
           } catch (eRB) {}
           // clear shallow mirror; the deeps stay dim. Feet-in-water uses full
           // strength; shore casts fade with the feet-to-water gap.
-          const rO = wShal ? { alpha: 0.68, tint: "rgba(70,140,220,0.20)" }
+          const rO = wBlood ? { alpha: 0.45, tint: "rgba(140,25,20,0.38)" }
+            : wShal ? { alpha: 0.68, tint: "rgba(70,140,220,0.20)" }
             : { alpha: 0.42, tint: "rgba(8,24,54,0.30)" };
           rO.squash = 0.9; rO.flip = flipM; rO.time = rT; rO.phase = rPh;
           if (casts.length) {
@@ -23392,9 +28751,10 @@ function takeAltarBlessing() {
               const fade = Math.max(0, Math.min(1, 1 - cs.gap));
               if (fade <= 0.02) continue;
               const sh = cs.tiles.some(c => isShalWater(c.t));
+              const bl = !sh && cs.tiles.length > 0 && cs.tiles.every(c => c.t === 33);
               const o2 = {
-                alpha: (sh ? 0.68 : 0.42) * fade,
-                tint: sh ? "rgba(70,140,220,0.20)" : "rgba(8,24,54,0.30)",
+                alpha: (sh ? 0.68 : bl ? 0.45 : 0.42) * fade,
+                tint: sh ? "rgba(70,140,220,0.20)" : bl ? "rgba(140,25,20,0.38)" : "rgba(8,24,54,0.30)",
                 squash: 0.9, flip: flipM, time: rT, phase: rPh, dir: cs.dir
               };
               if (cs.dir === -1) o2.anchorY = cs.edge;
@@ -23410,7 +28770,7 @@ function takeAltarBlessing() {
                 try {
                   const wy = (cs.dir === 1) ? (egy + 1) * ts + oy : cs.edge;
                   ctx.globalAlpha = 0.4 * fade;
-                  ctx.fillStyle = "#e8f7ff";
+                  ctx.fillStyle = bl ? "#ffd0c0" : "#e8f7ff";
                   for (const c of cs.tiles) {
                     const tx0 = c.gx * ts + ox;
                     const lx = Math.max(tx0, rbx.x), rx = Math.min(tx0 + ts, rbx.x + rbx.ww);
@@ -23428,7 +28788,7 @@ function takeAltarBlessing() {
               for (let r = 0; r <= 2; r++) for (let ddx = -1; ddx <= 1; ddx++) {
                 let tt2 = -1;
                 try { tt2 = effGroundId(egx + ddx, egy + r); } catch (e2c) { tt2 = -1; }
-                if (isMirrorWater(tt2)) clipTiles.push({ gx: egx + ddx, gy: egy + r, t: tt2 });
+                if (isMirrorWater(tt2) || tt2 === 33) clipTiles.push({ gx: egx + ddx, gy: egy + r, t: tt2 });
               }
             } catch (eCT2) { clipTiles = []; }
             const drawHullMirror = () => {
@@ -23460,8 +28820,13 @@ function takeAltarBlessing() {
             }
           }
           // bridge overlay: the opaque plank band repaints over the mirror.
-          // The body draws after this block, so it stays on top of the deck.
+          // Two-pass render: reflection pass only COLLECTS tiles (repaint
+          // happens once after ALL mirrors, before ANY body, so one entity's
+          // cut can never erase another's legs). Legacy single-pass callers
+          // repaint immediately (body draws right after, still on top).
           if (plankCut.length && window.Sprites.drawBridgePlanks) {
+            if (plankSink) { for (const c of plankCut) { try { plankSink.push(c); } catch (ePS) {} } }
+            else {
             try {
               const seenPC = {};
               for (const c of plankCut) {
@@ -23472,6 +28837,7 @@ function takeAltarBlessing() {
               }
               ctx.globalAlpha = keepA;
             } catch (ePC) { try { ctx.globalAlpha = keepA; } catch (eG) {} }
+            }
           }
           // ripple ring spreading from the waterline contact (feet IN water;
           // none on the bridge deck — the planks are opaque, no water shows)
@@ -23479,8 +28845,8 @@ function takeAltarBlessing() {
             try {
               const feetY = rbx.y + rbx.hh;
               const cyc = ((rT * 0.8 + rPh * 0.13) % 1 + 1) % 1;
-              ctx.globalAlpha = (1 - cyc) * (wDeep ? 0.30 : 0.45);
-              ctx.strokeStyle = "#cfeaff";
+              ctx.globalAlpha = (1 - cyc) * (wDeep ? 0.30 : wBlood ? 0.35 : 0.45);
+              ctx.strokeStyle = wBlood ? "#c22e2e" : "#cfeaff";
               ctx.lineWidth = Math.max(1, 1.5 * (1 - cyc) + 0.6);
               ctx.beginPath();
               ctx.ellipse(sx, feetY - 1, 4 + cyc * (6 + w * 0.28), Math.max(1.2, (4 + cyc * (6 + w * 0.28)) * 0.32), 0, 0, 7);
@@ -23492,6 +28858,10 @@ function takeAltarBlessing() {
         }
       }
     } catch (e) { try { ctx.globalAlpha = (dead ? 0.45 : 1); } catch (e2) {} }
+    } // end if (!skipRefl)
+    // Reflection-only pass ends here: mirrors (and collected plank tiles) are
+    // done; bodies/tags/markers draw in the body pass, after the one plank cut.
+    if (onlyRefl) { try { ctx.globalAlpha = 1; } catch (eR) {} return; }
     // sailing: the raft's lashed-log hull rides under the hero's feet
     // (same mask treatment as mounts — no more canoe emoji). Remote heroes
     // arrive as kind "npc" views, so match on the flag, not the kind.
@@ -23720,14 +29090,93 @@ function takeAltarBlessing() {
       ctx.fillText('\u25BC E', sx, mY - mStack);
     }
     if (kind === "player") {
-      // facing nub
+      // facing nub (rides with the mount lift so it stays on the rider)
       ctx.fillStyle = "#fff";
-      ctx.beginPath(); ctx.arc(sx + Math.cos(o.faceAng || 0) * 12, sy - 16 + Math.sin(o.faceAng || 0) * 12, 2.5, 0, 7); ctx.fill();
+      try { var nubLift = (typeof mountLift === "number" && isFinite(mountLift)) ? mountLift : 0; } catch (eNL) { var nubLift = 0; }
+      ctx.beginPath(); ctx.arc(sx + Math.cos(o.faceAng || 0) * 12, sy - 16 - (nubLift || 0) + Math.sin(o.faceAng || 0) * 12, 2.5, 0, 7); ctx.fill();
     }
   }
 
   // ---------- boot ----------
   function startLoop() { requestAnimationFrame(loop); }
+  // ---------- background keep-alive: hidden/minimized tabs get no rAF, so
+  // without this the whole world (clock included) froze whenever the host
+  // looked away. A 1s interval keeps stepping the sim on wall-clock time
+  // while hidden — the same update() the frames use, in 0.05s substeps —
+  // then pushes fresh snapshots so guests keep receiving. Coarse (~1Hz vs
+  // 60fps) but the world lives on instead of freezing. render() is skipped
+  // (nothing would paint anyway).
+  let _bgLastWall = 0, _bgHideT = 0, _bgCovered = 0;
+  function bgTick() {
+    try {
+      if (typeof document !== "undefined" && !document.hidden) return;
+      if (G.mode === "coliseum") { try { if (window.Coliseum) window.Coliseum.frame(Math.min(3000, _bgLastWall ? Date.now() - _bgLastWall : 1000)); } catch (eC) { } _bgLastWall = Date.now(); return; }
+      if (G.mode !== "playing" || !G.player) return;
+      const nowW = Date.now();
+      const el = _bgLastWall ? Math.min(3, Math.max(0, (nowW - _bgLastWall) / 1000)) : 1;
+      _bgLastWall = nowW;
+      _bgCovered += el;
+      // the clock rides the wall, not frames, while hidden
+      try { G.time += el; } catch (eT) { }
+      G.dayTime += el;
+      try { G.player.dayTime = G.dayTime; } catch (eP) { }
+      try { updateClock(); } catch (eU) { }
+      // fixed substeps match live-frame granularity; capped so a heavily
+      // throttled timer can't spiral into hundreds of updates at once
+      const n = Math.max(1, Math.min(60, Math.round(el / 0.05)));
+      for (let i = 0; i < n; i++) { try { update(0.05); } catch (eS) { break; } }
+      // lifeline broadcasts right after the step (the regular send timers
+      // also fire ~1Hz in background, but this guarantees fresh data per
+      // tick so guests see motion + clock instead of a frozen host)
+      try {
+        if (window.MP && window.MP.M && window.MP.M.active) {
+          try { if (window.MP.isHost && window.MP.isHost()) { try { window.MP.sendSnap(); } catch (eH) { } } } catch (eH2) { }
+          try { window.MP.sendPos(); } catch (eP2) { }
+        }
+      } catch (eM) { }
+    } catch (e) { }
+  }
+  try { if (!G._bgTickOn) { G._bgTickOn = true; setInterval(bgTick, 1000); } } catch (e) { }
+  // hiding the tab: bank a save (cheap insurance via the in-flight guard),
+  // silence combat noise from the unattended sim, and stamp the wall time
+  // so fully-frozen browsers (timers suspended, no bgTick) still get an
+  // honest clock catch-up on return. Showing again: restore sound, cover
+  // any un-stepped gap (capped — a sleeping laptop doesn't fast-forward
+  // days); guests skip the catch-up (host snapshots are authoritative).
+  try {
+    if (!G._bgVisOn) {
+      G._bgVisOn = true;
+      let _bgMuteMine = false;
+      document.addEventListener("visibilitychange", () => {
+        try {
+          if (document.hidden) {
+            _bgHideT = Date.now(); _bgLastWall = Date.now(); _bgCovered = 0;
+            try { _bgMuteMine = !!(window.Sfx && window.Sfx.isMuted && !window.Sfx.isMuted()); if (_bgMuteMine && window.Sfx.setMuted) window.Sfx.setMuted(true); } catch (eM) { _bgMuteMine = false; }
+            try { if (G.mode === "playing" && G.player) saveGame(true); } catch (eS) { }
+          } else {
+            try { if (_bgMuteMine && window.Sfx && window.Sfx.setMuted) window.Sfx.setMuted(false); } catch (eM) { }
+            _bgMuteMine = false;
+            try {
+              const gap = _bgHideT ? (Date.now() - _bgHideT) / 1000 : 0;
+              _bgHideT = 0; _bgLastWall = 0;
+              const miss = Math.min(120, Math.max(0, gap - _bgCovered));
+              _bgCovered = 0;
+              if (miss > 2 && G.mode === "playing" && G.player) {
+                let guest = false;
+                try { guest = !!(window.MP && window.MP.M && window.MP.M.active && window.MP.isHost && !window.MP.isHost()); } catch (eG) { }
+                if (!guest) {
+                  G.dayTime += miss;
+                  try { G.player.dayTime = G.dayTime; } catch (eP) { }
+                  try { updateClock(); } catch (eU) { }
+                  try { if (window.UI && window.UI.toast) window.UI.toast(`⏳ ${Math.round(miss)}s passed while you were away.`, 3000); } catch (eT) { }
+                }
+              }
+            } catch (eC) { }
+          }
+        } catch (e) { }
+      });
+    }
+  } catch (e) { }
   async function startPlaying() {
     G.mode = "playing";
     try { if (window.Threads && window.Threads.ensure()) { } } catch (e) { }
@@ -23747,6 +29196,17 @@ function takeAltarBlessing() {
     G.cam.x = G.player.x * TILE * viewZoom(); G.cam.y = G.player.y * TILE * viewZoom();
     await ensureChunks();
     await refreshNpcCache();
+    // Root Hollow: starting inside the grove (loaded save / slot switch)
+    // never walks the travel path, so settle the spirit villagers here too
+    // (idempotent — existing villagers are kept, the missing are remade).
+    try { if (window.Grove) window.Grove.onEnterFloor(); } catch (e) { }
+    // newly-solid world-tree roots: saves parked inside the footprint get
+    // shoved out to the doorstep instead of loading entombed.
+    try {
+      if (window.Grove && window.Grove.nudgeOutOfRoots && G.player && window.Grove.nudgeOutOfRoots(G.player)) {
+        G.cam.x = G.player.x * TILE * viewZoom(); G.cam.y = G.player.y * TILE * viewZoom();
+      }
+    } catch (e) {}
     // fresh spawn: settle onto proper town ground by the hearth center
     // (typed spawn towns vary — the middle of a fortress hall is no doorstep;
     // safeTownLanding prefers the hearth portal plaza, else outdoor walkable)
@@ -23796,28 +29256,28 @@ function takeAltarBlessing() {
    addParticles, addDmgNum,
     tryMelee, castAbility, castSupportOn, triggerHotbar, doDefaultAttack, doOffhandUse, tryParry, parryClashFX, dealDamage, spellWeightVs, mobTargetKey, mobMoveOf, trainMobMem, mobWeightedPick, applyTakenFeedback, addFloatText, throwBomb, npcThrowBomb, throwSmoke,
     flurryCadence, heldAttackFollowThrough,
-    shootBow, mobShootArrow, isMobArcher, equippedBow, nextArrowSlot, throwShuriken, shurikenDamage, gatherHerb, gatherHerbAt, herbTileInFront, herbTileAt, herbHintText, mouseTile, allyCare, summonParty,
+    shootBow, mobShootArrow, isMobArcher, isMobBomber, isMobHurler, isMobSmoker, mobThrowBomb, mobHurlShuriken, mobThrowSmoke, looseMobThrow, equippedBow, nextArrowSlot, throwShuriken, shurikenDamage, gatherHerb, gatherHerbAt, herbTileInFront, herbTileAt, herbHintText, mouseTile, allyCare, summonParty,
     raidCorpse, announceLoot, useFurniture, furnHint, openAltarModal, takeAltarBlessing, dungeonEntranceInfo, drawDungeonEntrance, mobLevelFor, overworldLevelFor, pickWildKind, bossLevelFor, townBell, bell, deathCause, onKill, learnTechnique,
-    spawnArmy, spawnBaseGarrison, nearestBaseTo, ruinEnemyBase, enemyBaseTick, marchingArmyTick, armyMarch, baseRuined, baseMobs, spawnMobsForChunk,
+    spawnArmy, spawnBaseGarrison, nearestBaseTo, ruinEnemyBase, enemyBaseTick, marchingArmyTick, armyMarch, baseRuined, baseMobs, spawnMobsForChunk, mobCapReached, mobCap, bubbleCapReached, bubbleMobCount, undeadCapReached, undeadCap, undeadCount,
     treeTileInFront, chopFacing, ensureStamina, spendStamina, hasStamina,
     wallTileInFront, smashFacing, smashToward, damageWallTileAt,
-    damageTreeAt, damageStructuresAt, clashProjectiles, isSpellLikeProjectile,
+    damageTreeAt, damageStructuresAt, damageStructuresRadius, clashProjectiles, isSpellLikeProjectile,
    doInteract, enterDungeon, exitDungeon, exitDungeonViaPortal, descendDungeon, travelDungeonTo, dungeonEffDepth, dungeonBaseOf, dungeonBaseCoords, delveEndLevel, unlockedDungeonMax, recordDungeonFloor, dungeonFloorEff, nearestInteract, spawnHellSuccubus, hellMobTick, hellSafeGround, hellTowerNear,
    hellCastleTick, peterIntroDialogue, peterBeginFight, peterDefeated, goddessSendHome,
     mimicAmbush, mimicRevealByAttack, mimicChestNear, mimicChestInFront, spawnMimicMob, isMimicKind, mimicInfoFor,
     doppelTrickPct, doppelRevealAmbush, doppelRevealExposed, doppelRevealBetrayal, doppelReviveHostile, doppelBetrayalTick, spawnDungeonAdventurers,
    portalMimicAmbush, portalMimicRevealByAttack, portalMimicNear, portalMimicInFront, spawnPortalMimicMob, portalMimicUnrevealed,
    dungeonShiftTick,
-    activeMount, playerMount, enforceMountRules, rideTameFromStable, mountSpeedMult, mountCanSwim, mountCanLava, mountRideBlurb, doTameMob, toggleMount, storeTameAtStable, retrieveTameFromStable, dismissTame, renameTame, stableBoxSync, stableBoxPlace, stableBoxClear, stableBoxMove, stableSlotMove, stableSetFav, stableNewBox, stableBoxGeom, stableUnlockEnsure, stableSlotPrice, stableBoxPrice, stableBuySlot, stableBuyBox, noteTameAcquired, horseKinds, isHorseKind, stableShopStock, stableShopPrice, stableSellPrice, stableBuyHorse, stableSellHorse, innEcon, innRoomsEnsure, innUnlockEnsure, innRoomPrice, innBuyRoom, innGuests, retireNpcToInn, retrieveNpcFromInn, dismissInnGuest, innOpenSlot, innFileGuest, innSwapRooms, stableHasOpenPen, assignMountToMember, unassignMountFromMember, validateNpcMount, npcMountTame, mobSwimWalk, partyAndTameCount, effectivePartyMax, isTamableMob, isAquaticKind, isLavaBornKind, isDiverKind, isBurrowerKind, diverInMedium, diveLiquidFor,
-    activeMount, playerMount, enforceMountRules, rideTameFromStable, mountSpeedMult, mountCanSwim, mountCanLava, mountRideBlurb, doTameMob, toggleMount, storeTameAtStable, retrieveTameFromStable, dismissTame, renameTame, stableBoxSync, stableBoxPlace, stableBoxClear, stableBoxMove, stableSlotMove, stableSetFav, stableNewBox, stableBoxGeom, stableUnlockEnsure, stableSlotPrice, stableBoxPrice, stableBuySlot, stableBuyBox, noteTameAcquired, horseKinds, isHorseKind, stableShopStock, stableShopPrice, stableSellPrice, stableBuyHorse, stableSellHorse, innEcon, innRoomsEnsure, innUnlockEnsure, innRoomPrice, innBuyRoom, innGuests, retireNpcToInn, retrieveNpcFromInn, dismissInnGuest, innOpenSlot, innFileGuest, innSwapRooms, stableHasOpenPen, breedJobsEnsure, breedKeyFor, breedNameFor, breedCostFor, breedDeposit, breedJobStatus, breedPlaceTame, breedCollect, breedCancel, assignMountToMember, unassignMountFromMember, validateNpcMount, npcMountTame, mobSwimWalk, partyAndTameCount, effectivePartyMax, isTamableMob, isAquaticKind, isLavaBornKind, isDiverKind, isBurrowerKind, diverInMedium, diveLiquidFor,
+    activeMount, playerMount, enforceMountRules, rideTameFromStable, mountSpeedMult, mountCanSwim, mountCanLava, mountRideBlurb, doTameMob, toggleMount, storeTameAtStable, retrieveTameFromStable, dismissTame, renameTame, stableBoxSync, stableBoxPlace, stableBoxClear, stableBoxMove, stableSlotMove, stableSetFav, stableNewBox, stableBoxGeom, stableUnlockEnsure, stableSlotPrice, stableBoxPrice, stableBuySlot, stableBuyBox, noteTameAcquired, horseKinds, isHorseKind, stableShopStock, stableShopPrice, stableSellPrice, stableBuyHorse, stableSellHorse, hatcheryShopStock, hatcheryBuyBeast, innEcon, innRoomsEnsure, innUnlockEnsure, innRoomPrice, innBuyRoom, innGuests, retireNpcToInn, retrieveNpcFromInn, dismissInnGuest, innOpenSlot, innFileGuest, innSwapRooms, stableHasOpenPen, assignMountToMember, unassignMountFromMember, validateNpcMount, npcMountTame, claimNpcPersonalMount, mobSwimWalk, partyAndTameCount, effectivePartyMax, isTamableMob, isAquaticKind, isLavaBornKind, isDiverKind, isBurrowerKind, diverInMedium, diveLiquidFor,
+    activeMount, playerMount, enforceMountRules, rideTameFromStable, mountSpeedMult, mountCanSwim, mountCanLava, mountRideBlurb, doTameMob, toggleMount, storeTameAtStable, retrieveTameFromStable, dismissTame, renameTame, stableBoxSync, stableBoxPlace, stableBoxClear, stableBoxMove, stableSlotMove, stableSetFav, stableNewBox, stableBoxGeom, stableUnlockEnsure, stableSlotPrice, stableBoxPrice, stableBuySlot, stableBuyBox, noteTameAcquired, horseKinds, isHorseKind, stableShopStock, stableShopPrice, stableSellPrice, stableBuyHorse, stableSellHorse, hatcheryShopStock, hatcheryBuyBeast, innEcon, innRoomsEnsure, innUnlockEnsure, innRoomPrice, innBuyRoom, innGuests, retireNpcToInn, retrieveNpcFromInn, dismissInnGuest, innOpenSlot, innFileGuest, innSwapRooms, stableHasOpenPen, breedJobsEnsure, breedKeyFor, breedNameFor, breedCostFor, breedDeposit, breedJobStatus, breedPlaceTame, breedCollect, breedCancel, assignMountToMember, unassignMountFromMember, validateNpcMount, npcMountTame, claimNpcPersonalMount, mobSwimWalk, partyAndTameCount, effectivePartyMax, isTamableMob, isAquaticKind, isLavaBornKind, isDiverKind, isBurrowerKind, diverInMedium, diveLiquidFor,
     npcMounted, npcMountTraits, npcMoveMult, npcWalkable, npcSlide,
     dayHour, dayCount, isNight, isDarkAt, dayPhase, clockText, clockFormat12, toggleClockFormat, updateClock,
     startTorchTarget, cancelTorchTarget, placeTorchAtScreen, collectTorch, torchList, torchViewList, remotePlaces,
     toggleRaft, waterTile, lavaTile,
     DAY_LEN,
     viewZoom, zoomBase,
-    allFighters, isAlly, setHostile, resolveTarget, combatAtk, combatDef, combatSdef,
-    invalidateGround, perfStats,
+    allFighters, isAlly, setHostile, resolveTarget, combatAtk, combatMatk, combatDef, combatSdef, gearGuardBoost,
+    invalidateGround, setDimVeil, shadeLevelAt, perfStats,
     remoteProxies, remoteCloneViews, dittoCopiesLive, dittoCopyNear, dittoCopyId, liveShadowClones, tryShadowSwap, noteRemoteHit, noteDungeonHit, applyRemoteHurt, playRemoteAct, applyRevive,
     handleHitIntent, applyKillCredit,
     despawnPeterEverywhere,
@@ -23825,6 +29285,7 @@ function takeAltarBlessing() {
    _test: { npcTryPotion, npcPickAbility, guardAssist, gearBonus },
    _shift: { dungeonShiftTick, ensureDungeonShift, fireShiftEvent, shiftSetTemp, queueShiftStrike, shiftPickSpot },
     _testFoes: { HUMAN_FOES, HUMAN_MIN_DIST, nearTown, pickWildKind, undeadKind, dungeonMobKind, bossKindFor, floorTierFor, protectorRoles: PROTECTOR_ROLES },
-    apexAuraFor, tickApexAuras,
+    apexAuraFor, tickApexAuras, tickSandHaze,
+    tickProjectiles, tickHazards, tickOrbs, tickPlagues, tickLocustSwarms, tickSlingerSpirals, tickShadowClones, tickSpellChannel, effSpd, drawEntity, abilityAfford, mobWeightedPick,
   };
 })();
