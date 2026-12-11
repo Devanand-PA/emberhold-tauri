@@ -77,8 +77,8 @@ fn short_head(dir: &Path) -> Option<String> {
 }
 
 /// Locate a real game checkout for the auto-update feature: a directory with
-/// a git metadata dir (the `game/` submodule or a standalone clone) or an
-/// index.html, whose HEAD we can read.
+/// a git metadata dir (a standalone clone) or an index.html, whose HEAD we can
+/// read.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn find_game_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
     let mut seeds: Vec<PathBuf> = Vec::new();

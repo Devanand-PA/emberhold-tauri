@@ -2,13 +2,13 @@
 
 This wraps the [Emberhold](https://github.com/Devanand-PA/emberhold) generator (a plain static HTML/JS game) in a [Tauri v2](https://v2.tauri.app/) shell so it runs as a native desktop app.
 
-The game is **linked, not copied**: `game/` is a git submodule pointing at the upstream game repository. When the game updates you no longer have to pull files into this repo by hand — see [Keeping the game up to date](#keeping-the-game-up-to-date).
+The game sources are **vendored** in `game/`: they are regular tracked files, kept in sync with the upstream game repository. See [Keeping the game up to date](#keeping-the-game-up-to-date).
 
 ## Layout
 
 ```
-game/              git submodule -> github.com/Devanand-PA/emberhold (the live game,
-                   including the Tauri bridge, update checker and bundled logo)
+game/              vendored game source (the live game, including the Tauri bridge,
+                   update checker and bundled logo)
 scripts/
   sync-frontend.mjs  copies game/ into frontend/ (plain copy, no patches)
   patch-android-fullscreen.mjs  immersive system-bar patch for the generated Android project
@@ -40,7 +40,7 @@ The Perchance-specific `main.pjs` comes along in `game/` for reference only; the
 
 ## Requirements
 
-- Git (with submodule support)
+- Git
 - [Rust](https://www.rust-lang.org/tools/install) (1.77.2+)
 - Node.js + npm (only to run the Tauri CLI)
 - Tauri v2 [system prerequisites](https://v2.tauri.app/start/prerequisites/)
@@ -49,17 +49,11 @@ The Perchance-specific `main.pjs` comes along in `game/` for reference only; the
 ## Run
 
 ```bash
-git clone --recurse-submodules <this-repo>
+git clone <this-repo>
 npm install      # installs the Tauri CLI locally
 npm run dev      # syncs frontend/, then launches the app in development mode
 npm run build    # syncs frontend/, then produces installers in src-tauri/target/release/bundle/
 npm test         # unit-test the tauri-bridge save-export logic (plain node)
-```
-
-If you already cloned without submodules:
-
-```bash
-git submodule update --init --recursive
 ```
 
 `npm run tauri -- <args>` passes any arguments through to the Tauri CLI.
@@ -74,12 +68,14 @@ save dialog.
 ## Keeping the game up to date
 
 ```bash
-npm run update-game   # pull upstream master into game/ and regenerate frontend/
+npm run update-game   # replace game/ with upstream master and regenerate frontend/
 ```
 
-That is the whole update — one command, no copying files, no merge conflicts
-from game changes in this repo. It is equivalent to `git submodule update
---remote game && npm run sync`.
+That is the whole update — one command. It clones the upstream game repository
+into a temporary directory, replaces the vendored `game/` with that checkout,
+and rebuilds `frontend/`. Commit the resulting `game/` changes to pin the new
+version for CI and release builds. Requires read access to the upstream
+repository.
 
 **Packaged app (no `game/` checkout):** the app can't `git pull` from inside a
 static bundle. Clicking **Reload to update** instead clones the upstream game
@@ -89,12 +85,13 @@ on-disk checkout later calls `fetch` + `git merge --ff-only origin/master` on.
 To actually play the update, install the latest app build (the toast says the
 game dir it prepared).
 
-To pin a specific game version instead, check out the desired commit inside
-`game/`, run `npm run sync`, and commit the submodule pointer in this repo.
-CI builds use the pinned commit for reproducible releases.
+To pin a specific game version instead, replace the files in `game/` with the
+desired upstream commit, run `npm run sync`, and commit the changes. CI builds
+use the committed game files for reproducible releases.
 
 If you would rather every build use upstream HEAD automatically, change the
-`sync` script in `package.json` to `node scripts/sync-frontend.mjs --latest`.
+`sync` script in `package.json` to `node scripts/sync-frontend.mjs --latest`
+(CI would then need read access to the upstream repository).
 
 ## Notes
 
