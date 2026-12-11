@@ -8,11 +8,22 @@ import { fileURLToPath } from "node:url";
 const INDEX = fileURLToPath(new URL("../frontend/index.html", import.meta.url));
 const html = readFileSync(INDEX, "utf8");
 
+// Script tags carry a ?v=<game-version> cache-buster, so match the src prefix
+// and allow an optional query string.
+const scriptAt = (name) =>
+  html.search(new RegExp(`<script\\s+src="src/${name}(?:\\?[^"]*)?"`, "i"));
+const firstGameScriptAt = html.search(
+  /<script\s+src="src\/(?!tauri-bridge\.js|update-check\.js)[^"?]+/i,
+);
+const bridgeAt = scriptAt("tauri-bridge\\.js");
+const updateAt = scriptAt("update-check\\.js");
+
 const checks = {
-  // upstream keeps a UTF-8 BOM ahead of the doctype (legacy-charset hosts)
+  // upstream keeps a UTF-8 BOM ahead of the doctype (legacy-charset hosts);
+  // sync-frontend.mjs restores the doctype/head wrapper the export drops
   html5_doctype: /^\uFEFF?<!DOCTYPE html>/i.test(html),
-  bridge_loaded_first: html.includes('<script src="src/tauri-bridge.js"></script>'),
-  update_check_loaded: html.includes('<script src="src/update-check.js"></script>'),
+  bridge_loaded_first: bridgeAt !== -1 && bridgeAt < firstGameScriptAt,
+  update_check_loaded: updateAt !== -1,
   bundled_logo: html.includes('src="assets/logo.jpg"'),
   race_picker_present: html.includes('id="hcRaces"'),
   gender_picker_present: html.includes('id="hcGenders"'),

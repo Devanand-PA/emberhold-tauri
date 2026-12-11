@@ -5,12 +5,15 @@
  *   game/  plain tracked files, kept in sync with
  *          https://github.com/Devanand-PA/emberhold
  *
- * Upstream already carries everything the desktop build needs — the Tauri
- * bridge (src/tauri-bridge.js), the update checker (src/update-check.js),
- * the bundled title logo (assets/logo.jpg), the HTML5 head wrapper and the
- * unwrapped race/gender pickers — so this is a plain copy: no overlay, no
- * patches. Keep it that way: desktop-only additions belong upstream in
- * emberhold, guarded to no-op in a plain browser.
+ * Upstream carries the Tauri bridge (src/tauri-bridge.js), the update checker
+ * (src/update-check.js) and the unwrapped race/gender pickers, so those need no
+ * patching. The Perchance export still drops two things the desktop build
+ * needs, which this script restores in the generated index.html:
+ *
+ *   1. the HTML5 doctype / <head> wrapper, so the webview does not render in
+ *      quirks mode (exports start directly at <style>);
+ *   2. the title logo pointed at the bundled assets/logo.jpg instead of a
+ *      remote upload URL, so the title screen works offline.
  *
  * `frontend/` is generated output and is gitignored — never edit it by hand.
  *
@@ -19,7 +22,15 @@
  *   node scripts/sync-frontend.mjs --latest   replace game/ with upstream master,
  *                                             then copy
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -28,6 +39,7 @@ import path from "node:path";
 const root = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const gameDir = path.join(root, "game");
 const outDir = path.join(root, "frontend");
+const indexOut = path.join(outDir, "index.html");
 const UPSTREAM_URL = "https://github.com/Devanand-PA/emberhold.git";
 
 function die(message) {
@@ -81,6 +93,41 @@ cpSync(gameDir, outDir, {
   recursive: true,
   filter: (src) => !src.split(path.sep).includes(".git"),
 });
+
+// Patch the generated index.html (never the vendored source). Upstream exports
+// the Perchance HTML panel, which is a body fragment: no doctype/head wrapper.
+let html = readFileSync(indexOut, "utf8");
+
+if (!/^\uFEFF?\s*<!DOCTYPE html>/i.test(html)) {
+  html =
+    "<!DOCTYPE html>\n" +
+    '<html lang="en">\n' +
+    "<head>\n" +
+    '<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    "<title>Emberhold — Living World Dungeon Crawler</title>\n" +
+    "</head>\n<body>\n" +
+    html +
+    "\n</body>\n</html>\n";
+}
+
+// Point the title logo at the bundled copy so the title screen works offline.
+// Match the <img> by its class, then swap its src regardless of attribute order.
+if (!html.includes('src="assets/logo.jpg"')) {
+  const logoTags = html.match(/<img\b[^>]*\bclass="[^"]*\bttl-logo\b[^"]*"[^>]*>/gi);
+  if (logoTags && logoTags.length) {
+    for (const tag of logoTags) {
+      html = html.replace(
+        tag,
+        tag.replace(/\bsrc="[^"]*"/i, 'src="assets/logo.jpg"'),
+      );
+    }
+  } else {
+    console.warn("sync-frontend: title logo <img class=\"ttl-logo\"> not found; logo stays remote");
+  }
+}
+
+writeFileSync(indexOut, html, "utf8");
 
 console.log(`sync-frontend: frontend/ rebuilt from game/ @ ${sourceCommit}` +
   (process.argv.includes("--latest") ? " (latest)" : ""));

@@ -10,7 +10,8 @@ The game sources are **vendored** in `game/`: they are regular tracked files, ke
 game/              vendored game source (the live game, including the Tauri bridge,
                    update checker and bundled logo)
 scripts/
-  sync-frontend.mjs  copies game/ into frontend/ (plain copy, no patches)
+  sync-frontend.mjs  rebuilds frontend/ from game/ and applies the two
+                     desktop-only index.html fixups
   patch-android-fullscreen.mjs  immersive system-bar patch for the generated Android project
 frontend/          GENERATED + gitignored — served by Tauri. Never edit by hand.
 src-tauri/         Rust/Tauri project, config, icons
@@ -18,21 +19,23 @@ package.json       Tauri CLI as an npm dev-dependency (no frontend build step)
 test/              unit tests for the bridge (plain node)
 ```
 
-`npm run sync` copies `game/` into `frontend/` as-is. Everything the desktop
-shell needs lives upstream in the game repo, so there is no overlay and no
-patch step:
+`npm run sync` copies `game/` into `frontend/`, then patches only the
+generated `index.html` for two things the Perchance export drops:
 
-1. the HTML5 doctype / `<head>` wrapper (ahead of it, a UTF-8 BOM for hosts
-   that send legacy charset headers),
-2. the title logo bundled at `assets/logo.jpg` instead of a remote URL,
-3. `<script src="src/tauri-bridge.js"></script>` and `src/update-check.js`
-   before all game scripts (both no-op in a plain browser),
-4. race/gender button groups unwrapped from `<label>` — browsers otherwise
-   forward a re-rendered button click back to the first button, snapping the
-   pick back to Human/Male.
+1. the HTML5 doctype / `<head>` wrapper — the export starts at `<style>`, which
+   makes the webview render in quirks mode;
+2. the title logo pointing at the bundled `assets/logo.jpg` instead of a remote
+   upload URL, so the title screen works offline.
+
+Everything else comes from upstream: `src/tauri-bridge.js` and
+`src/update-check.js` load before the game scripts (both no-op in a plain
+browser), and the race/gender button groups are already unwrapped from
+`<label>` — browsers otherwise forward a re-rendered button click back to the
+first button, snapping the pick back to Human/Male.
 
 Desktop-only additions belong upstream in emberhold, guarded to no-op outside
-Tauri — never patch them in here.
+Tauri. The vendored `game/` is never edited by sync; the two fixups above are
+applied to the generated copy only.
 
 `npm run dev` and `npm run build` run this automatically (via `predev` / `prebuild`).
 
