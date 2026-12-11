@@ -1,0 +1,433 @@
+{
+ "items": {
+  "rusted_sword": {
+   "bonus": {
+    "atk": 12
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "steel_sword": {
+   "bonus": {
+    "atk": 56,
+    "maxHp": 120
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "dragonbone_sword": {
+   "bonus": {
+    "atk": 274
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "dawnstone_sword": {
+   "bonus": {
+    "atk": 652
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "rusted_whip": {
+   "bonus": {
+    "atk": 8
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "steel_whip": {
+   "bonus": {
+    "atk": 49
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "dragonbone_whip": {
+   "bonus": {
+    "atk": 259
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "dawnstone_whip": {
+   "bonus": {
+    "atk": 627
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.38
+  },
+  "staff_quartz": {
+   "bonus": {
+    "atk": 9,
+    "matk": 18,
+    "maxMp": 22
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.45
+  },
+  "staff_sapphire": {
+   "bonus": {
+    "atk": 55,
+    "matk": 110,
+    "maxMp": 150
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.45
+  },
+  "staff_dragonhorn": {
+   "bonus": {
+    "atk": 249,
+    "matk": 498,
+    "maxMp": 525
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.45
+  },
+  "staff_dawnstone": {
+   "bonus": {
+    "atk": 571,
+    "matk": 1142,
+    "maxMp": 1125
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.45
+  },
+  "wand_quartz": {
+   "bonus": {
+    "atk": 8,
+    "matk": 16
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.4
+  },
+  "wand_sapphire": {
+   "bonus": {
+    "atk": 54,
+    "matk": 108
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.4
+  },
+  "wand_dragonhorn": {
+   "bonus": {
+    "atk": 248,
+    "matk": 496
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.4
+  },
+  "wand_dawnstone": {
+   "bonus": {
+    "atk": 570,
+    "matk": 1140
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": 0.4
+  },
+  "cloth_robe": {
+   "bonus": {
+    "def": 6,
+    "sdef": 15,
+    "matk": 9,
+    "maxMp": 30
+   },
+   "resPhys": 0.0035,
+   "resMagic": 0.007,
+   "weaponCd": null
+  },
+  "archmage_robe": {
+   "bonus": {
+    "def": 36,
+    "sdef": 48,
+    "matk": 83,
+    "maxHp": 165,
+    "maxMp": 300
+   },
+   "resPhys": 0.0035,
+   "resMagic": 0.0245,
+   "weaponCd": null
+  },
+  "wyrmshroud_robe": {
+   "bonus": {
+    "def": 54,
+    "sdef": 173,
+    "matk": 143,
+    "maxHp": 315,
+    "maxMp": 540
+   },
+   "resPhys": 0.0056,
+   "resMagic": 0.0315,
+   "weaponCd": null
+  },
+  "dawnshroud_robe": {
+   "bonus": {
+    "def": 108,
+    "sdef": 353,
+    "matk": 270,
+    "maxHp": 600,
+    "maxMp": 1080
+   },
+   "resPhys": 0.0084,
+   "resMagic": 0.0406,
+   "weaponCd": null
+  },
+  "ranger_garb": {
+   "bonus": {
+    "def": 30,
+    "sdef": 31,
+    "maxHp": 90,
+    "maxMp": 60,
+    "maxStamina": 300,
+    "spd": 0.15
+   },
+   "resPhys": 0.014,
+   "resMagic": 0.007,
+   "weaponCd": null
+  },
+  "eclipse_garb": {
+   "bonus": {
+    "def": 173,
+    "sdef": 173,
+    "matk": 60,
+    "maxHp": 630,
+    "maxMp": 300,
+    "maxStamina": 540,
+    "spd": 0.3
+   },
+   "resPhys": 0.0224,
+   "resMagic": 0.0175,
+   "weaponCd": null
+  },
+  "dawnweave_garb": {
+   "bonus": {
+    "def": 300,
+    "sdef": 300,
+    "matk": 120,
+    "maxHp": 1400,
+    "maxMp": 600,
+    "maxStamina": 1080,
+    "spd": 0.3
+   },
+   "resPhys": 0.032,
+   "resMagic": 0.016,
+   "weaponCd": null
+  },
+  "steel_plate": {
+   "bonus": {
+    "def": 48,
+    "sdef": 14,
+    "maxHp": 180,
+    "maxStamina": 300,
+    "spd": -0.1
+   },
+   "resPhys": 0.0245,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "dragonbone_plate": {
+   "bonus": {
+    "def": 173,
+    "sdef": 54,
+    "maxHp": 720,
+    "maxStamina": 540,
+    "spd": -0.2
+   },
+   "resPhys": 0.035,
+   "resMagic": 0.007,
+   "weaponCd": null
+  },
+  "dawnstone_plate": {
+   "bonus": {
+    "def": 353,
+    "sdef": 132,
+    "maxHp": 1650,
+    "maxStamina": 1080,
+    "spd": -0.2
+   },
+   "resPhys": 0.0406,
+   "resMagic": 0.0126,
+   "weaponCd": null
+  },
+  "wooden_buckler": {
+   "bonus": {
+    "def": 8,
+    "sdef": 2,
+    "maxHp": 15
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "steel_shield": {
+   "bonus": {
+    "def": 45,
+    "sdef": 14,
+    "maxHp": 180
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "dragonbone_shield": {
+   "bonus": {
+    "def": 173,
+    "sdef": 54,
+    "maxHp": 720
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "dawnstone_aegis": {
+   "bonus": {
+    "def": 353,
+    "sdef": 132,
+    "maxHp": 1650
+   },
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "strength_ring": {
+   "bonus": {},
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  },
+  "obsidian_ring": {
+   "bonus": {},
+   "resPhys": 0,
+   "resMagic": 0,
+   "weaponCd": null
+  }
+ },
+ "bonus": {
+  "human": {
+   "str": 1,
+   "end": 1,
+   "agi": 1,
+   "int": 1,
+   "cha": 1,
+   "luk": 1,
+   "for": 1
+  },
+  "werewolf": {
+   "str": 4,
+   "agi": 3
+  },
+  "grenouille": {
+   "int": 4,
+   "agi": 3
+  },
+  "kinnatma": {
+   "luk": 4,
+   "for": 3
+  },
+  "quansalbar": {
+   "str": 4,
+   "end": 3
+  },
+  "usaghito": {
+   "cha": 4,
+   "luk": 3
+  },
+  "shin": {
+   "int": 9,
+   "luk": -2
+  },
+  "wose": {
+   "for": 5,
+   "end": 5,
+   "agi": -3
+  }
+ },
+ "tunables": {
+  "critBaseCh": 0.05,
+  "critChPerPt": 0.02,
+  "critBaseMult": 1.8,
+  "critMultPerPt": 0.01,
+  "dodgePerPt": 0.005,
+  "dodgeCap": 0.95,
+  "SHIN_MAX": 15,
+  "SHIN_MS": 5000,
+  "SHIN_DEALT_STEP": 0.2,
+  "SHIN_TAKEN_STEP": 0.1,
+  "SHIN_DEALT_MAX": 3,
+  "SHIN_TAKEN_MIN": -0.5,
+  "WOLF_TIERS": [
+   {
+    "hp": 0.85,
+    "mult": 1.2,
+    "stam": 0.05,
+    "leech": 0.05
+   },
+   {
+    "hp": 0.65,
+    "mult": 1.5,
+    "stam": 0.15,
+    "leech": 0.15
+   },
+   {
+    "hp": 0.4,
+    "mult": 2,
+    "stam": 0.3,
+    "leech": 0.3
+   },
+   {
+    "hp": 0.2,
+    "mult": 2.75,
+    "stam": 0.5,
+    "leech": 0.5
+   },
+   {
+    "hp": 0.08,
+    "mult": 3.5,
+    "stam": 0.8,
+    "leech": 0.8
+   },
+   {
+    "hp": 0.03,
+    "mult": 5,
+    "stam": 1,
+    "leech": 1
+   }
+  ],
+  "KINNA_INTERVAL_MS": 2000,
+  "KINNA_CHANCE": 0.75,
+  "KINNA_FRAC": 0.15,
+  "USAG_PERIOD_S": 12,
+  "USAG_FRAC": 0.325,
+  "QUAN_MEND_CHANCE": 0.5,
+  "QUAN_MEND_FRAC": 0.05,
+  "HUMAN_AFFLICTED_MULT": 1.2,
+  "GRENOUILLE_SLOWED_MULT": 1.5,
+  "GRENOUILLE_HASTE_MULT": 1.5,
+  "WOSE_TAKEN": 0.5,
+  "WOSE_PARRY_HEAL": 0.3
+ },
+ "mobs": {},
+ "bulk": null,
+ "meta": {
+  "engine": "ArenaSim-baseline",
+  "gameVersion": 356,
+  "pinned": "2026-11-29",
+  "note": "Tunables verified live via page_eval; items/bonus from scratch/gear_dump.json (live ITEMS snapshot). Refresh: run dump_live_data.js in page_eval."
+ }
+}

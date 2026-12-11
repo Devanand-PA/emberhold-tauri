@@ -1,0 +1,853 @@
+/* ArenaSim3 — PROPER-BUILDS hero-race 1v1 tournament harness, v3 (gren frostbite slow).
+ *
+ * WHAT THIS IS
+ *   Face-tank duels (no movement/range/mana costs; infinite MP) between
+ *   hero-equivalent fighters built from LIVE game formulas (game v356,
+ *   verified in source 2026-11-29). Replays the 8-race round-robin at
+ *   lv1 (no gear, zero ranks), lv30 (steel, partial ranks), lv70 (dragonbone
+ *   maxed: gear x3.5 + maxed ranks), lv100 (dawnstone maxed). N=100 per pairing
+ *   INCLUDING mirrors. Reports full W-D-L tables.
+ *
+ * WHAT IT MIRRORS (SRC tags = live file/line-shape, values pinned in GEAR/RANKS)
+ *   - src/world/entities.js recalcDerived/equipBonuses: base HP40 ATK8 MATK8 DEF3
+ *     SDEF3, +(stat-5)*10; armor-slot DEF spills to SDEF; shield guard +1/rank
+ *     (+2 aegis); armor/robe/kasaya/habitus tree flats; gear upgrades +50%/level
+ *     x5 max = 3.5x on weapon/armor/shield ("maxed" bands; trinkets never upgrade).
+ *   - Weapon ATK: round((WTYPE.base*MAT.mult + MELEE_FLAT)*(1+TYPE_DMG_BONUS)).
+ *   - Strike: ATK*1.25*strM*ringPhys*kasayaMult -> finishHit(raw,DEF): (raw-DEF*0.55)
+ *     *variance; then combatDmg: x tierMult x dmgTypeMult x famDmg x ring AGAIN
+ *     (double-dip, live meleeMult+strikeDmg both read ring) x weaponMeleeMult
+ *     (1+0.08r, capstone 1.25, execute 1+0.15r vs <30% HP). Heroes carry no mob
+ *     kind, so dmgTypeMult = 1 in hero-vs-hero duels (no triangle).
+ *   - Fireball: MATK*2.0*spellPowerMult -> finishHit vs SDEF. spellPowerMult =
+ *     (1+0.15pot+0.08sur) x lukM x wielded wand/staff tree x hotbar staff power
+ *     x ring x habitus. Fireball mastery = range + 6s burn (NO damage).
+ *     CD = 2.0*(1-0.08sur)*0.8mas*agiCd*quicken.
+ *   - DUAL BURN: (a) flat burnUntil 4s (6s mastery): 2 dmg/0.8s unmitigated;
+ *     (b) 35% status burn: dps=round(4*spellPow), defDown=round(2*spellPow), LONG
+ *     (whole duel), 1s ticks via physical pipeline (dodgeable, DEF-mitigated,
+ *     crittable). Burn defDown lowers DEF/SDEF while burning.
+ *   - Parry (auto only): instinct 4%/rank +5% master (steel 4%, maxed 17%; wose
+ *     hero uses instinct too — 12% is the NPC branch). Cuts: shield
+ *     1/20*parryMult*0.9^bulwark*0.5perfect; weapon 1/10; fists 1/5.
+ *     parryMults: steel .8, dragonbone .2, dawnstone .08. Rebound 8%/rank half
+ *     (aegis: full +25% chance); wose 20% splinter on EVERY parry.
+ *   - Wose: guard 3s post-parry (DEF/SDEF 1.5x, taken .7; still .8; both .5;
+ *     duelists always still); parry mends 30% max; still ticks +20% max/3s.
+ *   - Kinna 2s/75%/15%; usag heal-weave proxy 32.5%/12s (Heal+Blassing, since
+ *     duelists otherwise cast no heals); quan mend 50%/+5% per landed unarmed
+ *     hit, drive leech 10/20/30% w/ 1s ICD, focus +8%crit/+3%dodge/rank; wolf
+ *     ATK mult tiered on own HP (melee ONLY — combatMatk has no wolf factor),
+ *     leech on physical direct only; human +20% while foe afflicted (dynamic);
+ *     gren slow/haste = 0 (no slow source in a fireball duel — honest zero);
+ *     shin stacks on hostile magic hits (5s each, cap 15): dealt min(3,1+.2n)
+ *     SPELLS only, taken max(-.5,1-.1n) SPELLS only (negative = mend);
+ *     human cleanse 10s/50% clears own burn (foe-transfer skipped).
+ *   - Crit 5%+2%/pt, mult 1.8+1%/pt; dodge .5%/pt cap .95 (+fleet/focus);
+ *     resists capped .05 total; dealDamage order: flat DEF*0.4 subtract, then
+ *     v350 percentage cut amount/(amount+DEF*1.5); wose taken; parry last.
+ *   - Echoes: twin/flurry 15%/rank @.6 (.8 capstone); crescent every 5th (4th)
+ *     wave .6/.8/1.0; snapback every 6th (4th) @.6; staff echo = MP refund
+ *     (worthless, infinite MP — ignored).
+ *
+ * DELIBERATE SIMPLIFICATIONS (read before quoting)
+ *   - No movement/range/stamina/mana; infinite MP; no blind/bulky/heritage
+ *     (heroes have none); no techniques/warcry/drugs; no status trees
+ *     (Immolation etc. assumed 0); no gear beyond listed kits; no slow source
+ *     (gren racial dormant — real gren opens with frost; noted as caveat).
+ *   - Whip tier+tree stuns share one 8s ICD per side (live: separate procs).
+ *   - Parried spell hits still burn (live: burn application is not parry-gated).
+ *   - Burn ticks skip parry (live: isStatus burns through) but roll dodge+crit.
+ *   - Usag heal-weave is a proxy (real trigger is Heal casts + Blessing).
+ *   - Consequence: TTK runs short vs live play; first-burn snowball + dodge are
+ *     OVERVALUED here. Use for DIRECTION + kit comparison, not gospel.
+ *
+ * LOADING (same as v1): classic script, no imports, no window at load.
+ *   In execute_js: const src = await fs.readTextFile('src/tools/arena_sim/arena_sim_v2.js');
+ *                  eval(src); // defines globalThis.ArenaSim2
+ */
+
+(function (root) {
+  'use strict';
+
+  const VERSION = 'v358.0';
+
+  const RACES8 = ['human', 'werewolf', 'grenouille', 'kinnatma', 'quansalbar', 'usaghito', 'shin', 'wose'];
+  const SHORT = { human: 'Hum', werewolf: 'Were', grenouille: 'Gren', kinnatma: 'Kin', quansalbar: 'Quan', usaghito: 'Usag', shin: 'Shin', wose: 'Wose' };
+
+  const RACE_BONUS = {
+    human: { str: 1, end: 1, agi: 1, int: 1, cha: 1, luk: 1, for: 1 },
+    werewolf: { str: 4, agi: 3 }, grenouille: { int: 4, agi: 3 },
+    kinnatma: { luk: 4, for: 3 }, quansalbar: { str: 4, end: 3 },
+    usaghito: { cha: 4, luk: 3 }, shin: { int: 9, luk: -2 },
+    wose: { for: 5, end: 5, agi: -3 }
+  };
+
+  const SPLITS = {
+    human:     { str: 0.35, end: 0.20, for: 0.20, int: 0.10, agi: 0.10, luk: 0.05, cha: 0 },
+    werewolf:  { str: 0.40, agi: 0.20, end: 0.20, for: 0.15, luk: 0.05, cha: 0 },
+    grenouille:{ int: 0.40, luk: 0.25, agi: 0.15, for: 0.10, end: 0.05, str: 0.05 },
+    kinnatma:  { luk: 0.28, str: 0.20, for: 0.20, end: 0.12, agi: 0.10, int: 0.10 },
+    quansalbar:{ str: 0.40, end: 0.25, for: 0.15, agi: 0.10, luk: 0.10, cha: 0 },
+    usaghito:  { luk: 0.30, str: 0.25, for: 0.15, end: 0.10, agi: 0.10, cha: 0.05, int: 0.05 },
+    shin:      { int: 0.45, luk: 0.20, for: 0.15, end: 0.10, agi: 0.05, str: 0.05 },
+    wose:      { for: 0.32, end: 0.32, str: 0.20, agi: 0.03, luk: 0.08, int: 0.05 }
+  };
+
+  // Gear flat bonuses {atk,matk,def,sdef,hp,resP,resM,parry,weaponCd,tier,fam,dmgType,staffPow,ring}
+  // SRC: items.js ARMORS/SHIELDS/FOCI/RINGS tables (verified live 2026-11-29) +
+  //   weapon formula round((base*mult+flat)*(1+typeBonus)).
+  const GEAR = {
+    steel_sword:      { atk: 56, hp: 120, tier: 1.5, fam: 'sword', dmgType: 'blade', wcd: 0.38 },
+    dragonbone_sword: { atk: 274, tier: 3, fam: 'sword', dmgType: 'blade', wcd: 0.38 },
+    dawnstone_sword:  { atk: 652, tier: 4.5, fam: 'sword', dmgType: 'blade', wcd: 0.38 },
+    steel_whip:       { atk: 49, tier: 1.5, fam: 'whip', dmgType: 'lash', wcd: 0.38 },
+    dragonbone_whip:  { atk: 259, tier: 3, fam: 'whip', dmgType: 'lash', wcd: 0.38 },
+    dawnstone_whip:   { atk: 627, tier: 4.5, fam: 'whip', dmgType: 'lash', wcd: 0.38 },
+    staff_sapphire:   { atk: 55, matk: 110, fam: 'staff', dmgType: 'blunt', wcd: 0.45, staffPow: 1.5 },
+    staff_dragonhorn: { atk: 249, matk: 498, fam: 'staff', dmgType: 'blunt', wcd: 0.45, staffPow: 3 },
+    staff_dawnstone:  { atk: 571, matk: 1142, fam: 'staff', dmgType: 'blunt', wcd: 0.45, staffPow: 4.5 },
+    wand_sapphire:    { atk: 54, matk: 108, fam: 'wand', dmgType: 'pierce', wcd: 0.40 },
+    wand_dragonhorn:  { atk: 248, matk: 496, fam: 'wand', dmgType: 'pierce', wcd: 0.40 },
+    wand_dawnstone:   { atk: 570, matk: 1140, fam: 'wand', dmgType: 'pierce', wcd: 0.40 },
+    steel_plate:      { def: 48, sdef: 14, hp: 180, resP: 0.0245, resM: 0, cls: 'armor' },
+    dragonbone_plate: { def: 173, sdef: 54, hp: 720, resP: 0.035, resM: 0.007, cls: 'armor' },
+    dawnstone_plate:  { def: 353, sdef: 132, hp: 1650, resP: 0.0406, resM: 0.0126, cls: 'armor' },
+    archmage_robe:    { def: 36, sdef: 48, matk: 83, hp: 165, resP: 0.0035, resM: 0.0245, cls: 'robe' },
+    wyrmshroud_robe:  { def: 54, sdef: 173, matk: 143, hp: 315, resP: 0.0056, resM: 0.0315, cls: 'robe' },
+    dawnshroud_robe:  { def: 108, sdef: 353, matk: 270, hp: 600, resP: 0.0084, resM: 0.0406, cls: 'robe' },
+    ranger_garb:      { def: 30, sdef: 31, hp: 90, resP: 0.014, resM: 0.007, cls: 'armor' },
+    eclipse_garb:     { def: 173, sdef: 173, matk: 60, hp: 630, resP: 0.0224, resM: 0.0175, cls: 'armor' },
+    dawnweave_garb:   { def: 300, sdef: 300, matk: 120, hp: 1400, resP: 0.032, resM: 0.016, cls: 'armor' },
+    ironthread_kasaya:{ atk: 24, def: 12, sdef: 12, hp: 90, resP: 0.0084, resM: 0, cls: 'kasaya' },
+    dragonhide_kasaya:{ atk: 90, def: 45, sdef: 36, hp: 450, resP: 0.021, resM: 0.0056, cls: 'kasaya' },
+    dawnsilk_kasaya:  { atk: 192, def: 102, sdef: 87, hp: 1050, resP: 0.0266, resM: 0.0084, cls: 'kasaya' },
+    canon_habit:      { def: 12, sdef: 48, matk: 30, resP: 0, resM: 0.0126, cls: 'habitus' },
+    seraph_habit:     { def: 36, sdef: 173, matk: 113, resP: 0, resM: 0.028, cls: 'habitus' },
+    dawnchoir_habit:  { def: 93, sdef: 353, matk: 240, resP: 0.007, resM: 0.0392, cls: 'habitus' },
+    steel_shield:      { def: 45, sdef: 14, hp: 180, parry: 0.8 },
+    dragonbone_shield: { def: 173, sdef: 54, hp: 720, parry: 0.2 },
+    dawnstone_aegis:   { def: 353, sdef: 132, hp: 1650, parry: 0.08 },
+    strength_ring: { ring: 'physical' }, obsidian_ring: { ring: 'fire' }
+  };
+  const FAM_DMG = { sword: 1.9802, whip: 1.9802, wand: 1.0526, staff: 1.1842 };
+  const WHIP_TIER = {
+    steel: { ch: 0.25, dur: 0.8 }, dragon: { ch: 0.45, dur: 1.5 }, dawn: { ch: 0.6, dur: 2.2 }
+  };
+  const WOLF_TIERS = [
+    { hp: 0.85, mult: 1.2, leech: 0.05 }, { hp: 0.65, mult: 1.5, leech: 0.15 },
+    { hp: 0.40, mult: 2.0, leech: 0.30 }, { hp: 0.20, mult: 2.75, leech: 0.50 },
+    { hp: 0.08, mult: 3.5, leech: 0.80 }, { hp: 0.03, mult: 5.0, leech: 1.00 }
+  ];
+  const STAFF_HOT = { steel: 1.5, dragon: 3, dawn: 4.5, rust: 1, none: 1 };
+
+  // Rank sets. Steel = partial (~lv30 earnable), MAX = dragon/dawn.
+  const RANKS_ZERO = {};
+  const RANKS_STEEL = {
+    sword: { edge: 3, twin: 1, execute: 1 },
+    whip: { lash: 3, sting: 1, coils: 2, snapback: 1 },
+    unarmed: { stance: 3, flurry: 1, palm: 2, focus: 1, drive: 1 },
+    wand: { focus: 2, quicken: 1 }, staff: { power: 3, burst: 1, echo: 1 },
+    parry: { instinct: 1 }, shield: { guard: 2, rebound: 1, bulwark: 1 },
+    armor: { iron_skin: 3, tempered: 1, vigor: 2 },
+    robe: { wardweave: 3, spellward: 1, deep_font: 2 },
+    kasaya: { strong_thread: 3, forceful: 1 }, habitus: { prayer_weave: 3, empowered: 1 },
+    fireball: { potency: 3, surge: 1, mastery: 1 }
+  };
+  const RANKS_MAX = {
+    sword: { edge: 5, twin: 3, execute: 3, crescent: 3, master: 1 },
+    whip: { lash: 5, sting: 3, coils: 3, snapback: 3, crackmaster: 1 },
+    unarmed: { stance: 5, flurry: 3, palm: 3, focus: 3, drive: 3, grandmaster: 1 },
+    wand: { channel: 5, focus: 3, quicken: 3, archmage: 1 },
+    staff: { power: 5, burst: 3, echo: 3, archon: 1 },
+    parry: { instinct: 3, master: 1 },
+    shield: { guard: 5, rebound: 3, bulwark: 3, aegis: 1 },
+    armor: { iron_skin: 5, tempered: 3, vigor: 3, second_wind: 3, adamant: 1 },
+    robe: { wardweave: 5, spellward: 3, deep_font: 3, mindveil: 3, archward: 1 },
+    kasaya: { strong_thread: 5, forceful: 3, enduring: 3, iron_will: 3, warrior_monk: 1 },
+    habitus: { prayer_weave: 5, empowered: 3, litany: 3, clarity: 3, seraph_voice: 1 },
+    fireball: { potency: 5, surge: 3, mastery: 1 }
+  };
+
+  // Kits: w/a/s/t ids + hotbar staff key. ALT armor ids for shootouts via kitOverride.
+  const KITS = {
+    steel: {
+      human:      { w: 'steel_sword', a: 'steel_plate', s: 'steel_shield', t: 'strength_ring', hot: 'steel' },
+      werewolf:   { w: 'steel_sword', a: 'steel_plate', s: 'steel_shield', t: 'strength_ring', hot: 'steel' },
+      grenouille: { w: 'staff_sapphire', a: 'archmage_robe', s: 'steel_shield', t: 'obsidian_ring', hot: 'steel' },
+      kinnatma:   { w: 'steel_sword', a: 'steel_plate', s: 'steel_shield', t: 'strength_ring', hot: 'steel' },
+      quansalbar: { w: null, a: 'steel_plate', s: 'steel_shield', t: 'strength_ring', hot: 'steel' },
+      usaghito:   { w: 'steel_whip', a: 'ranger_garb', s: 'steel_shield', t: 'strength_ring', hot: 'steel' },
+      shin:       { w: 'wand_sapphire', a: 'steel_plate', s: 'steel_shield', t: 'obsidian_ring', hot: 'steel' },
+      wose:       { w: 'steel_sword', a: 'steel_plate', s: 'steel_shield', t: 'strength_ring', hot: 'steel' }
+    },
+    dragon: {
+      human:      { w: 'dragonbone_sword', a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' },
+      werewolf:   { w: 'dragonbone_sword', a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' },
+      grenouille: { w: 'staff_dragonhorn', a: 'wyrmshroud_robe', s: 'dragonbone_shield', t: 'obsidian_ring', hot: 'dragon' },
+      kinnatma:   { w: 'dragonbone_sword', a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' },
+      quansalbar: { w: null, a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' },
+      usaghito:   { w: 'dragonbone_whip', a: 'eclipse_garb', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' },
+      shin:       { w: 'wand_dragonhorn', a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'obsidian_ring', hot: 'dragon' },
+      wose:       { w: 'dragonbone_sword', a: 'dragonbone_plate', s: 'dragonbone_shield', t: 'strength_ring', hot: 'dragon' }
+    },
+    dawn: {
+      human:      { w: 'dawnstone_sword', a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' },
+      werewolf:   { w: 'dawnstone_sword', a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' },
+      grenouille: { w: 'staff_dawnstone', a: 'dawnshroud_robe', s: 'dawnstone_aegis', t: 'obsidian_ring', hot: 'dawn' },
+      kinnatma:   { w: 'dawnstone_sword', a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' },
+      quansalbar: { w: null, a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' },
+      usaghito:   { w: 'dawnstone_whip', a: 'dawnweave_garb', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' },
+      shin:       { w: 'wand_dawnstone', a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'obsidian_ring', hot: 'dawn' },
+      wose:       { w: 'dawnstone_sword', a: 'dawnstone_plate', s: 'dawnstone_aegis', t: 'strength_ring', hot: 'dawn' }
+    }
+  };
+  const LEVELS = [
+    { lv: 1, band: 'none' }, { lv: 30, band: 'steel' },
+    { lv: 70, band: 'dragon' }, { lv: 100, band: 'dawn' }
+  ];
+
+  function mulberry32(seed) {
+    let a = (seed >>> 0) || 1;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function ROf(R, tree, node) { try { return (R[tree] && R[tree][node]) | 0; } catch (e) { return 0; } }
+
+  // ---- fighter build ---------------------------------------------------------
+  // opts: {kitOverride: {race: {w,a,s,t}}, ranksOverride}
+  function buildFighter(race, lv, band, opts) {
+    opts = opts || {};
+    const pts = 3 * Math.max(0, lv - 1);
+    const st = { str: 5, end: 5, agi: 5, int: 5, cha: 5, luk: 5, for: 5 };
+    const rb = RACE_BONUS[race] || {};
+    for (const k in st) st[k] += (rb[k] || 0);
+    const sp = SPLITS[race], keys = Object.keys(sp);
+    let acc = 0;
+    keys.forEach(function (k, i) {
+      const v = (i === keys.length - 1) ? pts - acc : Math.floor(pts * sp[k]);
+      acc += v; st[k] += v;
+    });
+    const R = band === 'none' ? RANKS_ZERO : (band === 'steel' ? RANKS_STEEL : RANKS_MAX);
+    if (opts.ranksOverride) for (const t in opts.ranksOverride) R[t] = opts.ranksOverride[t];
+    let kit = band === 'none' ? { w: null, a: null, s: null, t: null, hot: 'none' }
+      : Object.assign({}, KITS[band][race]);
+    if (opts.kitOverride && opts.kitOverride[race]) Object.assign(kit, opts.kitOverride[race]);
+    const up = (band === 'dragon' || band === 'dawn') ? 3.5 : 1; // maxed gear work
+    function G(id) { return (id && GEAR[id]) || {}; }
+    const gw = G(kit.w), ga = G(kit.a), gs = G(kit.s), gt = G(kit.t);
+    const fam = gw.fam || 'unarmed';
+    const cls = ga.cls || null;
+    // flats
+    let bAtk = (gw.atk || 0) * up + (ga.atk || 0) * up;
+    let bMatk = (gw.matk || 0) * up + (ga.matk || 0) * up;
+    let bDef = (ga.def || 0) * up + (gs.def || 0) * up;
+    let bSdef = (ga.sdef || 0) * up + (gs.sdef || 0) * up + (ga.def || 0) * up; // legacy armor spill
+    let bHp = (gw.hp || 0) * up + (ga.hp || 0) * up + (gs.hp || 0) * up;
+    // tree statics
+    if (cls === 'armor') {
+      bDef += 3 * ROf(R, 'armor', 'iron_skin') + (ROf(R, 'armor', 'adamant') ? 8 : 0);
+      bHp += 25 * ROf(R, 'armor', 'vigor');
+    } else if (cls === 'robe') {
+      bSdef += 3 * ROf(R, 'robe', 'wardweave') + (ROf(R, 'robe', 'archward') ? 8 : 0);
+      bMatk += 6 * ROf(R, 'robe', 'deep_font');
+    } else if (cls === 'kasaya') {
+      bAtk += 4 * ROf(R, 'kasaya', 'strong_thread') + (ROf(R, 'kasaya', 'warrior_monk') ? 10 : 0);
+    } else if (cls === 'habitus') {
+      bMatk += 4 * ROf(R, 'habitus', 'prayer_weave') + (ROf(R, 'habitus', 'seraph_voice') ? 10 : 0);
+    }
+    if (fam === 'whip') bDef += 2 * ROf(R, 'whip', 'coils'); // Coiled Guard
+    if (kit.s) { bDef += ROf(R, 'shield', 'guard') + (ROf(R, 'shield', 'aegis') ? 2 : 0); bSdef += ROf(R, 'shield', 'guard') + (ROf(R, 'shield', 'aegis') ? 2 : 0); }
+    if (race === 'usaghito') { const c = st.cha; bAtk += c; bMatk += c; bDef += c; bSdef += c; } // Charm voice (self)
+    const atk = Math.max(1, Math.round(8 + (st.str - 5) * 10 + bAtk));
+    const matk = Math.max(1, Math.round(8 + (st.int - 5) * 10 + bMatk));
+    const def = Math.max(0, Math.round(3 + (st.end - 5) * 10 + bDef));
+    const sdef = Math.max(0, Math.round(3 + (st.for - 5) * 10 + bSdef));
+    const maxHp = Math.max(1, Math.round(40 + (st.for - 5) * 10 + bHp));
+    const lukOver = Math.max(0, st.luk - 5), strOver = Math.max(0, st.str - 5), agiOver = Math.max(0, st.agi - 5);
+    const agiCd = 1 / (1 + agiOver * 0.005);
+    const strM = (1 + strOver * 0.01) * (cls === 'kasaya' ? ((1 + 0.03 * ROf(R, 'kasaya', 'forceful')) * (ROf(R, 'kasaya', 'warrior_monk') ? 1.05 : 1)) : 1);
+    const lukM = 1 + lukOver * 0.01;
+    const habitusM = cls === 'habitus' ? ((1 + 0.03 * ROf(R, 'habitus', 'empowered')) * (ROf(R, 'habitus', 'seraph_voice') ? 1.05 : 1)) : 1;
+    // weapon base mult (static part)
+    let wBase = 1;
+    if (fam === 'sword') wBase = (1 + 0.08 * ROf(R, 'sword', 'edge')) * (ROf(R, 'sword', 'master') ? 1.25 : 1);
+    else if (fam === 'whip') wBase = (1 + 0.08 * ROf(R, 'whip', 'lash')) * (ROf(R, 'whip', 'crackmaster') ? 1.25 : 1);
+    else if (fam === 'unarmed') wBase = (1 + 0.08 * ROf(R, 'unarmed', 'stance')) * (ROf(R, 'unarmed', 'grandmaster') ? 1.25 : 1);
+    // wielded focus trees (spells)
+    let wieldM = 1;
+    if (fam === 'wand') wieldM = (1 + 0.06 * ROf(R, 'wand', 'focus')) * (ROf(R, 'wand', 'archmage') ? 1.15 : 1);
+    else if (fam === 'staff') wieldM = (1 + 0.08 * ROf(R, 'staff', 'power')) * (ROf(R, 'staff', 'archon') ? 1.2 : 1);
+    const fb = R.fireball || {};
+    const spellPow = (1 + 0.15 * (fb.potency | 0) + 0.08 * (fb.surge | 0)) * lukM * wieldM * (STAFF_HOT[kit.hot] || 1) * (gt.ring === 'fire' ? 1.5 : 1) * habitusM;
+    const ringPhys = gt.ring === 'physical' ? 1.5 : 1;
+    const wcd = gw.wcd || 0.38;
+    const tierMult = gw.tier || 1;
+    const tierSwing = Math.min(1.05, Math.max(0.85, 1 - 0.05 * (tierMult - 1)));
+    let meleeInt = wcd * tierSwing * agiCd;
+    if (race === 'quansalbar' && fam === 'unarmed') meleeInt *= 0.5;
+    let spellCD = 2.0 * (1 - 0.08 * (fb.surge | 0)) * (fb.mastery ? 0.8 : 1) * agiCd;
+    const hasFrost = (race === 'grenouille' && band !== 'none');
+    const frostPow = lukM * wieldM * (STAFF_HOT[kit.hot] || 1) * habitusM;
+    const frostCD = 2.2 * agiCd;
+    if (fam === 'wand') spellCD *= 1 - 0.06 * ROf(R, 'wand', 'quicken');
+    // parry
+    const instinct = ROf(R, 'parry', 'instinct'), perfect = ROf(R, 'parry', 'master') ? 0.5 : 1;
+    const parryCh = Math.min(0.5, 0.04 * instinct + (ROf(R, 'parry', 'master') ? 0.05 : 0));
+    const hasShield = !!kit.s;
+    const parryKind = hasShield ? 'shield' : 'fists';
+    let parryFrac = parryKind === 'shield' ? (1 / 20) * (gs.parry || 1) * Math.pow(0.9, ROf(R, 'shield', 'bulwark')) * perfect
+      : (1 / 10) * perfect; // wielded-weapon offhand never happens headless (shield or fists)
+    if (!hasShield && fam !== 'unarmed' && kit.w) parryFrac = (1 / 10) * perfect;
+    if (!hasShield && fam === 'unarmed' && !kit.w) parryFrac = (1 / 5) * perfect;
+    const reboundCh = hasShield ? Math.min(0.75, 0.08 * ROf(R, 'shield', 'rebound') + (ROf(R, 'shield', 'aegis') ? 0.25 : 0)) : 0;
+    const reboundPow = hasShield ? (ROf(R, 'shield', 'aegis') ? 1 : 0.5) : 0;
+    // resists capped .05
+    let resP = Math.min(0.05, (ga.resP || 0) + (cls === 'armor' ? Math.min(0.015, 0.002 * ROf(R, 'armor', 'tempered') + (ROf(R, 'armor', 'adamant') ? 0.004 : 0)) : 0));
+    let resM = Math.min(0.05, (ga.resM || 0) + (cls === 'robe' ? Math.min(0.015, 0.002 * ROf(R, 'robe', 'spellward') + (ROf(R, 'robe', 'archward') ? 0.004 : 0)) : 0));
+    // echoes / periodic / stuns
+    let twinCh = 0, twinMult = 0.6;
+    if (fam === 'sword' && ROf(R, 'sword', 'twin')) { twinCh = 0.15 * ROf(R, 'sword', 'twin'); twinMult = ROf(R, 'sword', 'master') ? 0.8 : 0.6; }
+    if (fam === 'unarmed' && ROf(R, 'unarmed', 'flurry')) { twinCh = 0.15 * ROf(R, 'unarmed', 'flurry'); twinMult = ROf(R, 'unarmed', 'grandmaster') ? 0.8 : 0.6; }
+    const crescent = fam === 'sword' && ROf(R, 'sword', 'crescent') ? { every: ROf(R, 'sword', 'master') ? 4 : 5, mult: [0, 0.6, 0.8, 1][ROf(R, 'sword', 'crescent')] || 1 } : null;
+    const snap = fam === 'whip' && ROf(R, 'whip', 'snapback') ? { every: ROf(R, 'whip', 'crackmaster') ? 4 : 6, mult: 0.6 } : null;
+    const execR = fam === 'sword' ? ROf(R, 'sword', 'execute') : 0;
+    const palm = fam === 'unarmed' && ROf(R, 'unarmed', 'palm') ? { ch: 0.12 * ROf(R, 'unarmed', 'palm'), dur: ROf(R, 'unarmed', 'grandmaster') ? 1.5 : 1 } : null;
+    let whipTree = null;
+    if (fam === 'whip' && ROf(R, 'whip', 'sting')) {
+      whipTree = { ch: 0.12 * ROf(R, 'whip', 'sting'), dur: 0.5 + 0.25 * ROf(R, 'whip', 'sting') + (ROf(R, 'whip', 'crackmaster') ? 0.5 : 0) };
+    }
+    const whipTier = fam === 'whip' && band !== 'none' ? WHIP_TIER[band] : null;
+    const driveFrac = [0, 0.10, 0.20, 0.30][ROf(R, 'unarmed', 'drive')] || 0;
+    let critCh = 0.05 + lukOver * 0.02 + (fam === 'unarmed' ? 0.08 * ROf(R, 'unarmed', 'focus') : 0);
+    const critMult = Math.max(1.2, 1.8 + lukOver * 0.01);
+    let dodge = Math.min(0.95, lukOver * 0.005 + (fam === 'unarmed' ? 0.03 * ROf(R, 'unarmed', 'focus') : 0));
+    return {
+      key: race, race: race, lv: lv, band: band, stats: st, kit: kit, fam: fam,
+      maxHp: maxHp, atk: atk, matk: matk, def: def, sdef: sdef,
+      lukOver: lukOver, strOver: strOver, strM: strM, lukM: lukM,
+      critCh: critCh, critMult: critMult, dodge: dodge,
+      wBase: wBase, execR: execR, twinCh: twinCh, twinMult: twinMult,
+      crescent: crescent, snap: snap, palm: palm, whipTree: whipTree, whipTier: whipTier,
+      driveFrac: driveFrac, parryCh: parryCh, parryKind: parryKind, parryFrac: parryFrac,
+      reboundCh: reboundCh, reboundPow: reboundPow,
+      resP: resP, resM: resM, ringPhys: ringPhys,
+      spellPow: spellPow, spellCD: spellCD, hasFrost: hasFrost, frostPow: frostPow, frostCD: frostCD,
+      burnDps: Math.max(1, Math.round(4 * spellPow)), burnDefDown: Math.max(1, Math.round(2 * spellPow)),
+      burnMs: fb.mastery ? 6000 : 4000,
+      meleeInt: meleeInt, tierMult: tierMult, famDmg: FAM_DMG[fam] || 1,
+      hasSpells: true
+    };
+  }
+
+  function wolfTierOf(frac) {
+    for (let i = WOLF_TIERS.length - 1; i >= 0; i--) if (frac <= WOLF_TIERS[i].hp) return i;
+    return -1;
+  }
+  function mit(raw, def) { // dealDamage core: flat then v350 percentage cut
+    const d = Math.max(1, Math.round(raw - def * 0.4));
+    return Math.max(1, Math.round(d * (raw / (raw + def * 1.5))));
+  }
+
+  // ---- duel ------------------------------------------------------------------
+  // MELEE_UNLOCK: closing distance takes ~2s (fireball range 8 vs melee 1.8,
+  // move ~3.4-4 tiles/s from ~8 tiles out). Spells fly from 0.5s; melee is
+  // locked until 2.0s. Without this, t=0 mutual melee makes every band a
+  // first-strike coin flip and casters never cast. Documented assumption.
+  const MELEE_UNLOCK = 2.0;
+  function duel(A0, B0, order, opts) {
+    opts = opts || {};
+    const rand = opts.rng || Math.random;
+    const timeout = 60, eps = 0.02;
+    function S(F) {
+      return {
+        hp: F.maxHp, burn: false, burnTick: 0, flatUntil: -1, flatTick: 0,
+        stunUntil: 0, freezeUntil: 0, slowUntil: 0, guardUntil: 0, driveNext: 0, whipIcd: 0, stacks: [],
+        nM: 0
+      };
+    }
+    const A = S(A0), B = S(B0);
+    let t = 0, cdMA = 0, cdMB = 0, cdSA = 0.5, cdSB = 0.5, cdFA = 0.5, cdFB = 0.5;
+    let kinT = 2, usT = 12, huT = 10, stT = 3;
+    A.burnTick = 1; B.burnTick = 1; A.flatTick = 0.8; B.flatTick = 0.8;
+    let guard = 0;
+
+    function prune(arr, now) {
+      let w = 0;
+      for (let i = 0; i < arr.length; i++) if (arr[i] > now) arr[w++] = arr[i];
+      arr.length = w; return arr;
+    }
+    function wolfM(F, hp) {
+      if (F.race !== 'werewolf') return 1;
+      const i = wolfTierOf(hp / F.maxHp);
+      return i >= 0 ? WOLF_TIERS[i].mult : 1;
+    }
+    function wolfL(F, hp) {
+      if (F.race !== 'werewolf') return 0;
+      const i = wolfTierOf(hp / F.maxHp);
+      return i >= 0 ? WOLF_TIERS[i].leech : 0;
+    }
+    function effDef(F, st) { return Math.max(0, (F.def) - (st.burn ? F.burnDefDown : 0)); }
+    function effSdef(F, st) { return Math.max(0, (F.sdef) - (st.burn ? F.burnDefDown : 0)); }
+    function guardDef(F, st, now) {
+      if (F.race === 'wose' && now < st.guardUntil) return 1.5;
+      return 1;
+    }
+    function woseTaken(S_, F, now) {
+      if (F.race !== 'wose') return 1;
+      const g = now < S_.guardUntil;
+      if (g) return 0.5; // guard + still (duelists always still)
+      return 0.8; // still only
+    }
+    function afflicted(F, st, now) { return st.burn || now < st.stunUntil || now < st.freezeUntil || now < st.slowUntil; }
+    function slowed(F, st, now) { return now < st.slowUntil; }
+    function shinStacks(F, st, now) {
+      if (F.race !== 'shin') return 0;
+      prune(st.stacks, now);
+      return Math.min(15, st.stacks.length);
+    }
+
+    function meleeDmg(att, aS, dh, dS, now) {
+      // returns {landed, parried, total} and applies defender-side state via caller
+      if (rand() < dh.dodge) return { miss: true };
+      const wM = wolfM(att, aS.hp);
+      let raw = att.atk * wM * 1.25 * att.strM * att.ringPhys;
+      if (att.race === 'human' && afflicted(dh, dS, now)) raw *= 1.2;
+      if (att.race === 'grenouille' && slowed(dh, dS, now)) raw *= 1.5;
+      if (att.execR && (dS.hp / dh.maxHp) < 0.30) raw *= 1 + 0.15 * att.execR;
+      raw *= att.wBase;
+      raw *= (0.9 + rand() * 0.2);
+      const gd = guardDef(dh, dS, now);
+      let d = mit(raw, effDef(dh, dS) * gd);
+      d = Math.max(1, Math.round(d * (1 - dh.resP)));
+      if (rand() < att.critCh) d = Math.max(1, Math.round(d * att.critMult));
+      d = Math.max(1, Math.round(d * att.tierMult * att.famDmg * att.ringPhys)); // meleeMult (hero: dtype 1)
+      if (dh.race === 'wose') d = Math.max(1, Math.round(d * woseTaken(dS, dh, now)));
+      if (rand() < dh.parryCh) {
+        const cut = Math.max(1, Math.round(d * dh.parryFrac));
+        return { parried: true, full: d, dealt: cut };
+      }
+      return { landed: true, dealt: d };
+    }
+    function spellDmg(att, aS, dh, dS, now) {
+      if (rand() < dh.dodge) return { miss: true };
+      const nAtt = shinStacks(att, aS, now);
+      const dealtM = att.race === 'shin' ? Math.min(3, 1 + 0.2 * nAtt) : 1;
+      let raw = att.matk * 2.0 * att.spellPow * dealtM;
+      if (att.race === 'human' && afflicted(dh, dS, now)) raw *= 1.2;
+      if (att.race === 'grenouille' && slowed(dh, dS, now)) raw *= 1.5;
+      raw *= (0.9 + rand() * 0.2);
+      const gd = guardDef(dh, dS, now);
+      let d = mit(raw, effSdef(dh, dS) * gd);
+      d = Math.max(1, Math.round(d * (1 - dh.resM)));
+      if (rand() < att.critCh) d = Math.max(1, Math.round(d * att.critMult));
+      if (dh.race === 'wose') d = Math.max(1, Math.round(d * woseTaken(dS, dh, now)));
+      if (dh.race === 'shin') {
+        prune(dS.stacks, now);
+        const n = Math.min(15, dS.stacks.length);
+        const tm = Math.max(-0.5, 1 - 0.1 * n);
+        if (tm < 0) return { mended: Math.max(1, Math.round(d * (-tm))), parryable: true };
+        d = Math.max(1, Math.round(d * tm));
+      }
+      if (rand() < dh.parryCh) {
+        const cut = Math.max(1, Math.round(d * dh.parryFrac));
+        return { parried: true, full: d, dealt: cut };
+      }
+      return { landed: true, dealt: d };
+    }
+    function frostDmg(att, aS, dh, dS, now) {
+      if (rand() < dh.dodge) return { miss: true };
+      const nAtt = shinStacks(att, aS, now);
+      const dealtM = att.race === 'shin' ? Math.min(3, 1 + 0.2 * nAtt) : 1;
+      let raw = att.matk * 1.8 * att.frostPow * dealtM;
+      if (att.race === 'human' && afflicted(dh, dS, now)) raw *= 1.2;
+      if (att.race === 'grenouille' && slowed(dh, dS, now)) raw *= 1.5;
+      raw *= (0.9 + rand() * 0.2);
+      const gd = guardDef(dh, dS, now);
+      let d = mit(raw, effSdef(dh, dS) * gd);
+      d = Math.max(1, Math.round(d * (1 - dh.resM)));
+      if (rand() < att.critCh) d = Math.max(1, Math.round(d * att.critMult));
+      if (dh.race === 'wose') d = Math.max(1, Math.round(d * woseTaken(dS, dh, now)));
+      if (dh.race === 'shin') {
+        prune(dS.stacks, now);
+        const n = Math.min(15, dS.stacks.length);
+        const tm = Math.max(-0.5, 1 - 0.1 * n);
+        if (tm < 0) return { mended: Math.max(1, Math.round(d * (-tm))), parryable: true };
+        d = Math.max(1, Math.round(d * tm));
+      }
+      if (rand() < dh.parryCh) {
+        const cut = Math.max(1, Math.round(d * dh.parryFrac));
+        return { parried: true, full: d, dealt: cut };
+      }
+      return { landed: true, dealt: d };
+    }
+    function applyFrostbeam(att, dS, now) {
+      if (rand() < 0.20) {
+        dS.freezeUntil = Math.max(dS.freezeUntil, now + 0.5);
+        dS.slowUntil = Math.max(dS.slowUntil, now + 0.5);
+      }
+    }
+    function onParry(defF, dS, attF, aS, full, now, isSpell) {
+      // returns damage to attacker (reflect) ; sets guard/mend
+      if (defF.race === 'wose') {
+        dS.guardUntil = now + 3;
+        if (dS.hp < defF.maxHp) dS.hp = Math.min(defF.maxHp, dS.hp + Math.max(1, Math.round(defF.maxHp * 0.30)));
+      }
+      let back = 0;
+      if (defF.race === 'wose') back += Math.max(1, Math.round(full * 0.20));
+      if (defF.parryKind === 'shield' && rand() < defF.reboundCh) {
+        back += Math.max(1, Math.round(full * defF.reboundPow * (defF.race === 'wose' ? 1.2 : 1)));
+      }
+      return back;
+    }
+
+    while (t < timeout && A.hp > 0 && B.hp > 0 && guard++ < 60000) {
+      let nt = Math.min(cdMA, cdMB, cdSA, cdSB, A0.hasFrost ? cdFA : 1e9, B0.hasFrost ? cdFB : 1e9, kinT, usT, huT, stT, A.burn ? A.burnTick : 1e9, B.burn ? B.burnTick : 1e9, (A.flatUntil > t ? A.flatTick : 1e9), (B.flatUntil > t ? B.flatTick : 1e9));
+      if (!(nt > t)) nt = t + 0.05;
+      t = nt;
+      if (t >= timeout) break;
+      // flat burn ticks (2 / 0.8s, unmitigated)
+      if (A.flatUntil > t && t >= A.flatTick - 1e-9) { A.hp -= 2; A.flatTick += 0.8; if (A.hp <= 0) { A.hp = 0; break; } }
+      if (B.flatUntil > t && t >= B.flatTick - 1e-9) { B.hp -= 2; B.flatTick += 0.8; if (B.hp <= 0) { B.hp = 0; break; } }
+      // status burn ticks (1s, physical pipeline)
+      if (A.burn && t >= A.burnTick - 1e-9) {
+        A.burnTick += 1;
+        if (A.hp > 0 && B.hp > 0 && rand() >= A0.dodge) {
+          let d = mit(B0.burnDps, effDef(A0, A));
+          d = Math.max(1, Math.round(d * (1 - A0.resP)));
+          if (rand() < B0.critCh) d = Math.max(1, Math.round(d * B0.critMult));
+          if (A0.race === 'wose') d = Math.max(1, Math.round(d * woseTaken(A, A0, t)));
+          A.hp -= d;
+          if (A.hp <= 0) { A.hp = 0; break; }
+        }
+      }
+      if (B.burn && t >= B.burnTick - 1e-9) {
+        B.burnTick += 1;
+        if (B.hp > 0 && A.hp > 0 && rand() >= B0.dodge) {
+          let d = mit(A0.burnDps, effDef(B0, B));
+          d = Math.max(1, Math.round(d * (1 - B0.resP)));
+          if (rand() < A0.critCh) d = Math.max(1, Math.round(d * A0.critMult));
+          if (B0.race === 'wose') d = Math.max(1, Math.round(d * woseTaken(B, B0, t)));
+          B.hp -= d;
+          if (B.hp <= 0) { B.hp = 0; break; }
+        }
+      }
+      // racial timers
+      if (Math.abs(t - kinT) < 1e-9) {
+        if (A0.race === 'kinnatma' && A.hp > 0 && A.hp < A0.maxHp && rand() < 0.75) A.hp = Math.min(A0.maxHp, A.hp + Math.max(1, Math.round(A0.maxHp * 0.15)));
+        if (B0.race === 'kinnatma' && B.hp > 0 && B.hp < B0.maxHp && rand() < 0.75) B.hp = Math.min(B0.maxHp, B.hp + Math.max(1, Math.round(B0.maxHp * 0.15)));
+        kinT += 2;
+      }
+      if (Math.abs(t - usT) < 1e-9) {
+        if (A0.race === 'usaghito' && A.hp > 0 && A.hp < A0.maxHp) A.hp = Math.min(A0.maxHp, A.hp + Math.max(1, Math.round(A0.maxHp * 0.325)));
+        if (B0.race === 'usaghito' && B.hp > 0 && B.hp < B0.maxHp) B.hp = Math.min(B0.maxHp, B.hp + Math.max(1, Math.round(B0.maxHp * 0.325)));
+        usT += 12;
+      }
+      if (Math.abs(t - huT) < 1e-9) {
+        if (A0.race === 'human' && (A.burn || t < A.stunUntil || t < A.freezeUntil || t < A.slowUntil) && rand() < 0.5) { A.burn = false; A.flatUntil = -1; A.stunUntil = 0; A.freezeUntil = 0; A.slowUntil = 0; }
+        if (B0.race === 'human' && (B.burn || t < B.stunUntil || t < B.freezeUntil || t < B.slowUntil) && rand() < 0.5) { B.burn = false; B.flatUntil = -1; B.stunUntil = 0; B.freezeUntil = 0; B.slowUntil = 0; }
+        huT += 10;
+      }
+      if (Math.abs(t - stT) < 1e-9) {
+        if (A0.race === 'wose' && A.hp > 0 && A.hp < A0.maxHp) A.hp = Math.min(A0.maxHp, A.hp + Math.max(1, Math.round(A0.maxHp * 0.20)));
+        if (B0.race === 'wose' && B.hp > 0 && B.hp < B0.maxHp) B.hp = Math.min(B0.maxHp, B.hp + Math.max(1, Math.round(B0.maxHp * 0.20)));
+        stT += 3;
+      }
+      const acts = [];
+      if (t >= cdMA - 1e-9) acts.push('MA');
+      if (t >= cdMB - 1e-9) acts.push('MB');
+      if (A0.hasFrost && t >= cdFA - 1e-9) acts.push('FA');
+      if (B0.hasFrost && t >= cdFB - 1e-9) acts.push('FB');
+      if (t >= cdSA - 1e-9) acts.push('SA');
+      if (t >= cdSB - 1e-9) acts.push('SB');
+      if (order === 1) acts.reverse();
+      for (const a of acts) {
+        if (A.hp <= 0 || B.hp <= 0) break;
+        if (a === 'MA' && t >= cdMA - 1e-9) {
+          if (t < MELEE_UNLOCK) { cdMA = MELEE_UNLOCK; continue; }
+          cdMA = t + A0.meleeInt;
+          if (t < A.stunUntil || t < A.freezeUntil) continue;
+          const r = meleeDmg(A0, A, B0, B, t);
+          if (r.miss) continue;
+          if (r.parried) {
+            A.nM++;
+            const back = onParry(B0, B, A0, A, r.full, t, false);
+            B.hp -= r.dealt;
+            if (back > 0) { A.hp -= back; if (A.hp <= 0) { A.hp = 0; break; } }
+            if (B.hp <= 0) { B.hp = 0; break; }
+            continue;
+          }
+          if (r.mended) { B.hp = Math.min(B0.maxHp, B.hp + r.mended); continue; }
+          A.nM++;
+          let total = r.dealt;
+          if (A0.twinCh > 0 && rand() < A0.twinCh) total += Math.round(r.dealt * A0.twinMult);
+          if (A0.crescent && (A.nM % A0.crescent.every === 0)) total += Math.round(r.dealt * A0.crescent.mult);
+          if (A0.snap && (A.nM % A0.snap.every === 0)) total += Math.round(r.dealt * A0.snap.mult);
+          B.hp -= total;
+          const l = wolfL(A0, A.hp);
+          if (l > 0 && total > 0) A.hp = Math.min(A0.maxHp, A.hp + total * l);
+          if (A0.fam === 'unarmed' && A0.race === 'quansalbar' && total > 0) {
+            if (rand() < 0.5) A.hp = Math.min(A0.maxHp, A.hp + Math.max(1, Math.round(A0.maxHp * 0.05)));
+            if (A0.driveFrac > 0 && t >= A.driveNext) { A.driveNext = t + 1; A.hp = Math.min(A0.maxHp, A.hp + total * A0.driveFrac); }
+          }
+          if (total > 0 && t >= A.whipIcd) {
+            if (A0.palm && rand() < A0.palm.ch) { B.stunUntil = t + A0.palm.dur; A.whipIcd = t + 8; B.slowUntil = Math.max(B.slowUntil, B.stunUntil); }
+            else if (A0.whipTree && rand() < A0.whipTree.ch) { B.stunUntil = t + A0.whipTree.dur; A.whipIcd = t + 8; B.slowUntil = Math.max(B.slowUntil, B.stunUntil); }
+            else if (A0.whipTier && rand() < A0.whipTier.ch) { B.stunUntil = t + A0.whipTier.dur; A.whipIcd = t + 8; B.slowUntil = Math.max(B.slowUntil, B.stunUntil); }
+          }
+          if (B.hp <= 0) { B.hp = 0; break; }
+        } else if (a === 'MB' && t >= cdMB - 1e-9) {
+          if (t < MELEE_UNLOCK) { cdMB = MELEE_UNLOCK; continue; }
+          cdMB = t + B0.meleeInt;
+          if (t < B.stunUntil || t < B.freezeUntil) continue;
+          const r = meleeDmg(B0, B, A0, A, t);
+          if (r.miss) continue;
+          if (r.parried) {
+            B.nM++;
+            const back = onParry(A0, A, B0, B, r.full, t, false);
+            A.hp -= r.dealt;
+            if (back > 0) { B.hp -= back; if (B.hp <= 0) { B.hp = 0; break; } }
+            if (A.hp <= 0) { A.hp = 0; break; }
+            continue;
+          }
+          if (r.mended) { A.hp = Math.min(A0.maxHp, A.hp + r.mended); continue; }
+          B.nM++;
+          let total = r.dealt;
+          if (B0.twinCh > 0 && rand() < B0.twinCh) total += Math.round(r.dealt * B0.twinMult);
+          if (B0.crescent && (B.nM % B0.crescent.every === 0)) total += Math.round(r.dealt * B0.crescent.mult);
+          if (B0.snap && (B.nM % B0.snap.every === 0)) total += Math.round(r.dealt * B0.snap.mult);
+          A.hp -= total;
+          const l = wolfL(B0, B.hp);
+          if (l > 0 && total > 0) B.hp = Math.min(B0.maxHp, B.hp + total * l);
+          if (B0.fam === 'unarmed' && B0.race === 'quansalbar' && total > 0) {
+            if (rand() < 0.5) B.hp = Math.min(B0.maxHp, B.hp + Math.max(1, Math.round(B0.maxHp * 0.05)));
+            if (B0.driveFrac > 0 && t >= B.driveNext) { B.driveNext = t + 1; B.hp = Math.min(B0.maxHp, B.hp + total * B0.driveFrac); }
+          }
+          if (total > 0 && t >= B.whipIcd) {
+            if (B0.palm && rand() < B0.palm.ch) { A.stunUntil = t + B0.palm.dur; B.whipIcd = t + 8; A.slowUntil = Math.max(A.slowUntil, A.stunUntil); }
+            else if (B0.whipTree && rand() < B0.whipTree.ch) { A.stunUntil = t + B0.whipTree.dur; B.whipIcd = t + 8; A.slowUntil = Math.max(A.slowUntil, A.stunUntil); }
+            else if (B0.whipTier && rand() < B0.whipTier.ch) { A.stunUntil = t + B0.whipTier.dur; B.whipIcd = t + 8; A.slowUntil = Math.max(A.slowUntil, A.stunUntil); }
+          }
+          if (A.hp <= 0) { A.hp = 0; break; }
+        } else if (a === 'FA' && t >= cdFA - 1e-9) {
+          cdFA = t + A0.frostCD;
+          const r = frostDmg(A0, A, B0, B, t);
+          if (r.miss) continue;
+          if (r.mended) {
+            B.hp = Math.min(B0.maxHp, B.hp + r.mended);
+            if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+            applyFrostbeam(A0, B, t);
+            continue;
+          }
+          if (r.parried) {
+            const back = onParry(B0, B, A0, A, r.full, t, true);
+            B.hp -= r.dealt;
+            applyFrostbeam(A0, B, t);
+            if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+            if (back > 0) { A.hp -= back; if (A.hp <= 0) { A.hp = 0; break; } }
+            if (B.hp <= 0) { B.hp = 0; break; }
+            continue;
+          }
+          B.hp -= r.dealt;
+          applyFrostbeam(A0, B, t);
+          if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+          if (B.hp <= 0) { B.hp = 0; break; }
+        } else if (a === 'FB' && t >= cdFB - 1e-9) {
+          cdFB = t + B0.frostCD;
+          const r = frostDmg(B0, B, A0, A, t);
+          if (r.miss) continue;
+          if (r.mended) {
+            A.hp = Math.min(A0.maxHp, A.hp + r.mended);
+            if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+            applyFrostbeam(B0, A, t);
+            continue;
+          }
+          if (r.parried) {
+            const back = onParry(A0, A, B0, B, r.full, t, true);
+            A.hp -= r.dealt;
+            applyFrostbeam(B0, A, t);
+            if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+            if (back > 0) { B.hp -= back; if (B.hp <= 0) { B.hp = 0; break; } }
+            if (A.hp <= 0) { A.hp = 0; break; }
+            continue;
+          }
+          A.hp -= r.dealt;
+          applyFrostbeam(B0, A, t);
+          if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+          if (A.hp <= 0) { A.hp = 0; break; }
+        } else if (a === 'SA' && t >= cdSA - 1e-9) {
+          cdSA = t + A0.spellCD;
+          if (t < A.stunUntil || t < A.freezeUntil) continue;
+          const r = spellDmg(A0, A, B0, B, t);
+          if (r.miss) continue;
+          if (r.mended) {
+            B.hp = Math.min(B0.maxHp, B.hp + r.mended);
+            if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+            continue;
+          }
+          if (r.parried) {
+            const back = onParry(B0, B, A0, A, r.full, t, true);
+            B.hp -= r.dealt;
+            B.flatUntil = t + B0.burnMs / 1000; B.flatTick = t + 0.8;
+            if (rand() < 0.35) { B.burn = true; B.burnTick = t + 1; }
+            if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+            if (back > 0) { A.hp -= back; if (A.hp <= 0) { A.hp = 0; break; } }
+            if (B.hp <= 0) { B.hp = 0; break; }
+            continue;
+          }
+          B.hp -= r.dealt;
+          B.flatUntil = t + A0.burnMs / 1000; B.flatTick = t + 0.8;
+          if (rand() < 0.35) { B.burn = true; B.burnTick = t + 1; }
+          if (B0.race === 'shin') { B.stacks.push(t + 5); while (B.stacks.length > 15) B.stacks.shift(); }
+          if (B.hp <= 0) { B.hp = 0; break; }
+        } else if (a === 'SB' && t >= cdSB - 1e-9) {
+          cdSB = t + B0.spellCD;
+          if (t < B.stunUntil || t < B.freezeUntil) continue;
+          const r = spellDmg(B0, B, A0, A, t);
+          if (r.miss) continue;
+          if (r.mended) {
+            A.hp = Math.min(A0.maxHp, A.hp + r.mended);
+            if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+            continue;
+          }
+          if (r.parried) {
+            const back = onParry(A0, A, B0, B, r.full, t, true);
+            A.hp -= r.dealt;
+            A.flatUntil = t + A0.burnMs / 1000; A.flatTick = t + 0.8;
+            if (rand() < 0.35) { A.burn = true; A.burnTick = t + 1; }
+            if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+            if (back > 0) { B.hp -= back; if (B.hp <= 0) { B.hp = 0; break; } }
+            if (A.hp <= 0) { A.hp = 0; break; }
+            continue;
+          }
+          A.hp -= r.dealt;
+          A.flatUntil = t + B0.burnMs / 1000; A.flatTick = t + 0.8;
+          if (rand() < 0.35) { A.burn = true; A.burnTick = t + 1; }
+          if (A0.race === 'shin') { A.stacks.push(t + 5); while (A.stacks.length > 15) A.stacks.shift(); }
+          if (A.hp <= 0) { A.hp = 0; break; }
+        }
+      }
+    }
+    const dur = Math.min(t, timeout);
+    if (A.hp > 0 && B.hp > 0) {
+      const fa = A.hp / A0.maxHp, fb = B.hp / B0.maxHp;
+      if (Math.abs(fa - fb) < eps) return { w: 'draw', dur: dur };
+      return { w: fa > fb ? 'A' : 'B', dur: dur };
+    }
+    if (A.hp <= 0 && B.hp <= 0) return { w: 'draw', dur: dur };
+    return { w: A.hp > 0 ? 'A' : 'B', dur: dur };
+  }
+
+  // ---- tournaments -------------------------------------------------------------
+  function fighterSummary(f) {
+    return {
+      hp: Math.round(f.maxHp), atk: Math.round(f.atk), matk: Math.round(f.matk),
+      def: Math.round(f.def), sdef: Math.round(f.sdef),
+      crit: (f.critCh * 100).toFixed(1), cm: f.critMult.toFixed(2),
+      meleeInt: +f.meleeInt.toFixed(3), spellCD: +f.spellCD.toFixed(2),
+      burn: f.burnDps + '/' + f.burnDefDown
+    };
+  }
+  // Full round-robin INCLUDING mirrors. table[a][b] = {w, d, l} from a's perspective.
+  function tournament(levels, N, opts) {
+    opts = opts || {};
+    const out = { meta: { version: VERSION, N: N, seed: opts.seed != null ? opts.seed : null }, levels: {} };
+    for (const L of levels) {
+      const fighters = [];
+      for (const r of RACES8) fighters.push(buildFighter(r, L.lv, L.band, opts));
+      const table = {};
+      for (const f of fighters) { table[f.key] = {}; for (const g of fighters) table[f.key][g.key] = { w: 0, d: 0, l: 0 }; }
+      let durSum = 0, durN = 0;
+      for (let i = 0; i < fighters.length; i++) {
+        for (let j = 0; j < fighters.length; j++) {
+          if (j < i) continue; // mirrors (i==j) + upper triangle; mirror table below
+          const a = fighters[i], b = fighters[j];
+          for (let k = 0; k < N; k++) {
+            const rng = opts.seed != null ? mulberry32(opts.seed + k * 7919 + i * 131 + j * 17) : null;
+            const r = duel(a, b, k % 2, { rng: rng || Math.random });
+            durSum += r.dur; durN++;
+            if (i === j) {
+              if (r.w === 'A') table[a.key][b.key].w++;
+              else if (r.w === 'B') table[a.key][b.key].l++;
+              else table[a.key][b.key].d++;
+            } else if (r.w === 'A') { table[a.key][b.key].w++; table[b.key][a.key].l++; }
+            else if (r.w === 'B') { table[b.key][a.key].w++; table[a.key][b.key].l++; }
+            else { table[a.key][b.key].d++; table[b.key][a.key].d++; }
+          }
+        }
+      }
+      const sums = {};
+      for (const f of fighters) sums[f.key] = fighterSummary(f);
+      out.levels['lv' + L.lv] = {
+        lv: L.lv, band: L.band, N: N, fighters: sums,
+        order: fighters.map(function (f) { return f.key; }), table: table,
+        avgDur: +(durSum / Math.max(1, durN)).toFixed(1)
+      };
+    }
+    return out;
+  }
+
+  function shortName(k) { return SHORT[k] || k.slice(0, 4); }
+  function cell(c, N) {
+    const w = Math.round(c.w / N * 100), d = Math.round(c.d / N * 100), l = Math.round(c.l / N * 100);
+    return w + '·' + d + '·' + l;
+  }
+  function renderTable(res) {
+    const order = res.order, N = res.N;
+    let s = '| |' + order.map(shortName).join('|') + '|Tot W-D-L|\n';
+    s += '|---'.repeat(order.length + 2) + '|\n';
+    const tot = {};
+    for (const a of order) {
+      let tw = 0, td = 0, tl = 0;
+      s += '|' + shortName(a) + '|';
+      for (const b of order) {
+        const c = res.table[a][b];
+        tw += c.w; td += c.d; tl += c.l;
+        s += (a === b ? '(' + cell(c, N) + ')' : cell(c, N)) + '|';
+      }
+      tot[a] = { w: tw, d: td, l: tl };
+      s += tw + '·' + td + '·' + tl + '|\n';
+    }
+    const rank = order.slice().sort(function (x, y) { return tot[y].w - tot[x].w; });
+    s += '\nRanking (wins): ' + rank.map(function (k) { return shortName(k) + '(' + tot[k].w + ')'; }).join(' ') + '\n';
+    s += 'Avg duel: ' + res.avgDur + 's. N=' + N + ' per cell (mirrors included; mirror cells in parens).\n';
+    s += '\nStats: ' + order.map(function (k) {
+      const f = res.fighters[k];
+      return shortName(k) + ' HP' + f.hp + ' ATK' + f.atk + ' MATK' + f.matk + ' DEF' + f.def + ' SDEF' + f.sdef + ' crit' + f.crit + '%x' + f.cm + ' mInt' + f.meleeInt + 's sCD' + f.spellCD + 's burn' + f.burn;
+    }).join('; ') + '\n';
+    return s;
+  }
+  function kitList(band) {
+    if (band === 'none') return 'no gear (bare fists + fireball only), zero tree ranks';
+    return RACES8.map(function (r) {
+      const k = KITS[band][r];
+      return r + ': ' + (k.w || 'unarmed') + ' + ' + k.a + ' + ' + k.s + ' + ' + k.t + ' + hotbar staff x' + STAFF_HOT[k.hot];
+    }).join('; ');
+  }
+  function renderMarkdown(all, title) {
+    let s = '# ' + (title || ('Race 1v1 arena (ArenaSim2 ' + VERSION + ')')) + '\n';
+    s += '\nModel: live-faithful face-tank duels (infinite MP, no movement/stamina/mana costs; 2s closing window: spells from 0.5s, melee locked until 2.0s). ';
+    s += 'Melee = strikeDmg x tierMult x famDmg x ring-double-dip x weapon trees; ';
+    s += 'fireball MATK x2.0 x full spellPowerMult incl. hotbar staff; dual burn (flat 2/0.8s 4-6s + 35% status burn dps~4xspellPow, whole-duel, DEF-shredding); ';
+    s += 'auto-parry cuts, wose guard/still, kinna 2s, usag heal-weave 12s, quan mend/drive, wolf fury, human burn-gated +20%, shin stacks, whip/palm stuns. ';
+    s += 'Gren runs proper frostbite+fireball rotation (slow/freeze live, 20% freeze 0.5s). See arena_sim_v3.js header.\n';
+    for (const lvKey of Object.keys(all.levels)) {
+      const res = all.levels[lvKey];
+      s += '\n## ' + lvKey.toUpperCase() + ' band=' + res.band + ' (N=' + res.N + ' each, mirrors incl.)\n';
+      s += 'Kits: ' + kitList(res.band) + '\n';
+      s += (res.band === 'none' ? 'Ranks: none. ' : res.band === 'steel' ? 'Ranks: partial (see RANKS_STEEL). Gear x1. ' : 'Ranks: MAXED (see RANKS_MAX). Gear x3.5 (maxed work). ') + '\n' + renderTable(res) + '\n';
+    }
+    return s;
+  }
+
+  root.ArenaSim3 = {
+    VERSION: VERSION, RACES8: RACES8, GEAR: GEAR, KITS: KITS, LEVELS: LEVELS,
+    RANKS_ZERO: RANKS_ZERO, RANKS_STEEL: RANKS_STEEL, RANKS_MAX: RANKS_MAX,
+    buildFighter: buildFighter, duel: duel, tournament: tournament,
+    renderTable: renderTable, renderMarkdown: renderMarkdown, mulberry32: mulberry32
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);
